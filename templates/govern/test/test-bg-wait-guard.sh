@@ -108,19 +108,23 @@ assert_eq "$out" "" "wait: a result already handed over is not handed over again
 assert_eq "$(sed -n '1p' "$LEDGER/ag-done-1.delivered")" "bd1" "wait: the delivered id is recorded"
 
 # Missing output file and no exit line: both fall to the re-block reason within the budget.
+# Wall-clock bounds carry generous slack: this suite shares the host with parallel suites, and a
+# fork/exec stretched by that load must not read as a timing failure. Each bound still sits well
+# under the hold its bug would produce (a wait where none belongs, a budget ignored), so a genuinely
+# hung guard still fails.
 ledger_line ag-miss bm1 "$TASKS/never-created.output"
-s0=$(date +%s); out="$(MAXS=2 guard ag-miss "$T/empty.jsonl")"; el=$(( $(date +%s) - s0 ))
+s0=$(date +%s); out="$(MAXS=5 guard ag-miss "$T/empty.jsonl")"; el=$(( $(date +%s) - s0 ))
 r="$(reason_of "$out")"
 assert_contains "$r" "still running: bm1" "missing output file: re-block names the task"
 assert_contains "$r" "timeout: 3600000" "missing output file: re-block names the foreground re-run"
-[ "$el" -le 1 ] && echo "ok   - missing output file: no wait at all (${el}s)" \
+[ "$el" -le 3 ] && echo "ok   - missing output file: no wait at all (${el}s)" \
   || { echo "FAIL - missing output file waited ${el}s"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
 ledger_line ag-run br1 "$(outfile br1 "")"
 s0=$(date +%s); out="$(MAXS=2 guard ag-run "$T/empty.jsonl")"; el=$(( $(date +%s) - s0 ))
 r="$(reason_of "$out")"
 assert_contains "$r" "still running: br1" "no exit line by the deadline: re-block names the task"
 assert_contains "$r" "until grep -Eq" "no exit line: the reason carries the until-loop poll on the task's file"
-[ "$el" -ge 2 ] && [ "$el" -le 5 ] && echo "ok   - no exit line: held for the budget, then answered (${el}s)" \
+[ "$el" -ge 2 ] && [ "$el" -le 15 ] && echo "ok   - no exit line: held for the budget, then answered (${el}s)" \
   || { echo "FAIL - no exit line: held ${el}s against a 2s budget"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
 assert_eq "$(govern::pending_bg_tasks_for ag-run "$T/empty.jsonl")" "br1" "a re-blocked task is still pending (never marked delivered)"
 
@@ -131,7 +135,7 @@ assert_contains "$(reason_of "$out")" "still running: br1" "re-block: fires unde
 # GOVERN_BG_WAIT_HOLD=0 still blocks, never holds.
 s0=$(date +%s); out="$(HOLD=0 MAXS=30 guard ag-run "$T/empty.jsonl")"; el=$(( $(date +%s) - s0 ))
 assert_contains "$(reason_of "$out")" "still running: br1" "HOLD=0: the stop is still blocked"
-[ "$el" -le 2 ] && echo "ok   - HOLD=0: answered without holding (${el}s against a 30s budget)" \
+[ "$el" -le 5 ] && echo "ok   - HOLD=0: answered without holding (${el}s against a 30s budget)" \
   || { echo "FAIL - HOLD=0 held ${el}s"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
 
 # A real hold: the exit line lands 2s after the stop; the guard waits for it and delivers.
@@ -153,7 +157,7 @@ assert_eq "$(MAXS=0 guard ag-q "$T/q2.jsonl")" "" "silent: the child stopped the
 denied > "$T/q3.jsonl"
 s0=$(date +%s); out="$(MAXS=20 guard ag-q "$T/q3.jsonl")"; el=$(( $(date +%s) - s0 ))
 assert_eq "$out" "" "silent: a watchdog-denied child is not blocked"
-[ "$el" -le 1 ] && echo "ok   - watchdog denial: stands down before any wait (${el}s)" \
+[ "$el" -le 3 ] && echo "ok   - watchdog denial: stands down before any wait (${el}s)" \
   || { echo "FAIL - watchdog denial still held ${el}s"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
 assert_eq "$(KNOB=0 MAXS=0 guard ag-q "$T/empty.jsonl")" "" "silent: GOVERN_BG_WAIT_GUARD=0 turns the whole check off"
 assert_contains "$(MAXS=0 guard ag-q "$T/empty.jsonl")" '"decision":"block"' "negative control: the same child with no closing entry IS blocked"

@@ -49,10 +49,14 @@ source "$DIR/../lib/common.sh"
 source "$T/scripts/worktree/lib/registry.sh"
 source "$SEM"
 
-# Wait until a path exists, so a just-forked subshell's claim is observed without a fixed sleep.
+# Wait until a path exists AND is non-empty, so a just-forked subshell's claim is observed without
+# a fixed sleep. Non-empty, not mere existence: the claim creates the holder file, then writes the
+# pid into it, and on a loaded host a reader can observe the file between those two steps and read
+# nothing. The ceiling is generous (15s) so a genuinely broken claim still fails the await instead
+# of hanging the suite.
 await() { # path
   local i=0
-  while [ ! -e "$1" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+  while [ ! -s "$1" ] && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i+1)); done
 }
 
 # ── each primitive stamps the claiming subshell's real pid ──
