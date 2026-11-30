@@ -301,8 +301,7 @@ Migrating meta-repo → Turborepo is only worth recommending once independent-de
 ## What the templates install
 
 The templates carry the governor's core pipeline (named dispatch → spawn worker in a worktree →
-open PR → green-or-none auto-merge → deterministic bookkeeping → escalations). The hardening that
-once sat outside the baseline is installed today:
+open PR → green-or-none auto-merge → deterministic bookkeeping → escalations). They also install:
 
 - **Monotonic ticket numbering.** `land-resolution.sh` allocates new numbers above the persisted
   high-water mark in `governor/.ticket-seq`, so deleting the top ticket never recycles its number.
