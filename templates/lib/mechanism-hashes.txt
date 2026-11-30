@@ -1024,6 +1024,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 05f67a2ad9d23e1d2f7d22629c5bf4293ab0e745ee6501248161ef24e03eabde  scripts/govern/test/test-bg-wait-guard.sh
 0634ab5906710b0b9ec935d03cfb766c13cee2a644716a4dc4da695b83e5bf4c  scripts/govern/test/test-na-permanent-nudge.sh
 06f2c5b5bdafa359b5a72f75084eb8e18cd10777454523cd9ac272b8af024085  scripts/govern/test/test-lesson-placement.sh
+077eb8e9ec9ae635685b532387550ea589bdaf8ce8a38ff8c3c8af0f35b226a6  scripts/govern/test/test-bg-wait-guard.sh
 07de304aa93fc63bf5ebc5cfdf8127ff963920908cf39b685862433914e84122  scripts/govern/test/test-resolve-ticket-group.sh
 07e403bc03a85705dcb720d35bdfe4238a4c2f544cda31119667774653ce0d1f  scripts/govern/test/test-govern-health.sh
 086eddb76f7bbd815bd489dfd6c2bc247d6c3231b0f7e0b188697b0fb8aed691  scripts/govern/test/test-govern-health.sh

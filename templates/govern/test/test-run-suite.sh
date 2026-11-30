@@ -38,7 +38,9 @@ bash -n "$RUNNER" || { echo "FAIL: run-suite.sh does not parse"; exit 1; }
 source "$RUNNER"
 
 T="$(mktemp -d)"
-trap 'rm -rf "$T"' EXIT
+# Reap a detached sleeper a fixture case left orphaned in its own process group:
+# the guard must not count it, so no sweep kills it on our behalf.
+trap 'if [ -f "$T/detach.pid" ]; then kill "$(cat "$T/detach.pid")" 2>/dev/null || true; fi; rm -rf "$T"' EXIT
 FX="$T/suite"
 LOGS="$T/logs"
 mkdir -p "$FX"
@@ -327,7 +329,167 @@ grep -q '^::error::test-la-leak leaked background fixture' "$T/labs-leak.out" \
   || { echo "FAIL: orphan leak not named in the labs subset summary"; cat "$T/labs-leak.out"; exit 1; }
 [ -f "$T/logs-leak/test-la-leak.orphans" ] \
   || { echo "FAIL: no .orphans record beside the rc file"; exit 1; }
+grep -q '^::error::test-la-leak leaked .*sleep 300' "$T/labs-leak.out" \
+  || { echo "FAIL: orphan error line does not carry the leaked command line"; cat "$T/labs-leak.out"; exit 1; }
+grep -Eq '[0-9]+ +1 +sleep 300' "$T/logs-leak/test-la-leak.orphans" \
+  || { echo "FAIL: .orphans record lacks pid, ppid and command"; cat "$T/logs-leak/test-la-leak.orphans"; exit 1; }
 echo "ok - no-orphans guard fires on a labs subset, named and recorded"
+
+# A transient orphan someone else reaps inside the sweep's settle window is
+# never recorded. The fixture below orphans its sleeper at birth (its parent
+# exits right after the spawn, so the sleeper is parented to init from the
+# start) and a concurrent reaper kills it within the guard's settle re-check:
+# the shape of a nested suite's own leak fixture, which shares this runner's
+# process group and is reaped by the nested guard a moment after orphaning.
+# Recording without the settle would name a bystander test for a process that
+# never leaks at rest. The run must pass with no .orphans record.
+FXR="$T/suite-transient"
+mkdir -p "$FXR"
+TSPID="$T/transient.pid"
+export TSPID
+cat > "$FXR/test-lt-transient.sh" <<EOF
+#!/usr/bin/env bash
+sleep 300 &
+printf '%s\n' \$! > "$TSPID"
+exit 0
+EOF
+# The reaper polls for the recorded pid and kills it within a few milliseconds,
+# well inside the guard's settle delay; bounded so it cannot outlive this test.
+(
+  i=0
+  while [ ! -s "$TSPID" ] && [ "$i" -lt 500 ]; do sleep 0.01; i=$((i+1)); done
+  kill "$(cat "$TSPID" 2>/dev/null)" 2>/dev/null || true
+) &
+KILLER=$!
+printf 'test-lt-transient\n' > "$T/labs-transient.txt"
+set +e
+# One pass (--order-check 0): the reaper reaps the single fixture sleeper, and
+# a second pass would spawn another one after the reaper has exited.
+GOVERN_LABS_FILE="$T/labs-transient.txt" main --suite-dir "$FXR" --log-dir "$T/logs-transient" --order-check 0 > "$T/labs-transient.out" 2>&1
+rc_trans=$?
+set -e
+kill "$KILLER" 2>/dev/null || true
+wait "$KILLER" 2>/dev/null || true
+if [ "$rc_trans" -ne 0 ]; then
+  echo "FAIL: guard failed a run whose only orphan is reaped inside the settle window"
+  cat "$T/labs-transient.out"
+  exit 1
+fi
+[ -z "$(command grep -l . "$T/logs-transient"/*.orphans 2>/dev/null)" ] \
+  || { echo "FAIL: .orphans record written for a transient self-reaped orphan"; cat "$T/logs-transient"/*.orphans; exit 1; }
+trans_sp="$(cat "$TSPID" 2>/dev/null || true)"
+dead=no
+i=0
+while [ "$i" -lt 50 ]; do
+  kill -0 "$trans_sp" 2>/dev/null || { dead=yes; break; }
+  sleep 0.1; i=$((i+1))
+done
+kill "$trans_sp" 2>/dev/null || true
+if [ "$dead" != "yes" ]; then
+  echo "FAIL: transient sleeper survived its reaper"
+  exit 1
+fi
+unset TSPID
+echo "ok - guard does not record a transient orphan reaped inside the settle window"
+
+# A NESTED run's leak fixture belongs to the nested guard, not this sweep. A
+# fixture suite exercising the runner calls main from inside one of this run's
+# tests, sharing this runner's process group, so the nested suite's leak
+# fixture orphans into THIS runner's group for the moment before the nested
+# guard reaps it. The nested main registers its pid in the stamp dir and a
+# sweep with a foreign live stamp counts and kills nothing. Fixture below: a
+# test that registers an alive pid (the sleeper itself) and orphans the
+# sleeper; the run must pass with no .orphans record and the sleeper untouched.
+# The control run with no foreign stamp must still record and fail.
+FXS="$T/suite-stamped"
+STAMPS="$T/run-stamps"
+SPID="$T/stamped.pid"
+mkdir -p "$FXS" "$STAMPS"
+cat > "$FXS/test-lu-stamped.sh" <<EOF
+#!/usr/bin/env bash
+sleep 300 &
+sp=\$!
+printf '%s\n' "\$sp" > "$SPID"
+if [ -n "\${GOVERN_SUITE_RUN_STAMPS:-}" ]; then
+  printf '%s\n' "\$sp" > "\$GOVERN_SUITE_RUN_STAMPS/nested.\$sp" 2>/dev/null || true
+fi
+exit 0
+EOF
+printf 'test-lu-stamped\n' > "$T/labs-stamped.txt"
+set +e
+GOVERN_SUITE_RUN_STAMPS="$STAMPS" GOVERN_LABS_FILE="$T/labs-stamped.txt" \
+  main --suite-dir "$FXS" --log-dir "$T/logs-stamped" --order-check 0 > "$T/labs-stamped.out" 2>&1
+rc_stamped=$?
+set -e
+if [ "$rc_stamped" -ne 0 ]; then
+  echo "FAIL: guard did not defer to a registered nested run"
+  cat "$T/labs-stamped.out"
+  exit 1
+fi
+[ -z "$(command grep -l . "$T/logs-stamped"/*.orphans 2>/dev/null)" ] \
+  || { echo "FAIL: .orphans record written despite a foreign live stamp"; cat "$T/logs-stamped"/*.orphans; exit 1; }
+stamped_sp="$(cat "$SPID" 2>/dev/null || true)"
+kill -0 "$stamped_sp" 2>/dev/null \
+  || { echo "FAIL: guard killed a nested run's fixture despite the stamp"; exit 1; }
+# Control: same orphan shape, a fixture that registers nothing — the guard
+# must still catch and name the leak.
+cat > "$FXS/test-lu-stamped.sh" <<EOF
+#!/usr/bin/env bash
+sleep 300 &
+printf '%s\n' \$! > "$SPID"
+exit 0
+EOF
+rm -f "$SPID"
+set +e
+GOVERN_LABS_FILE="$T/labs-stamped.txt" \
+  main --suite-dir "$FXS" --log-dir "$T/logs-stamped-ctl" --order-check 0 > "$T/labs-stamped-ctl.out" 2>&1
+rc_stamped_ctl=$?
+set -e
+if [ "$rc_stamped_ctl" -eq 0 ]; then
+  echo "FAIL: guard missed an orphaned fixture when no foreign stamp exists"
+  cat "$T/labs-stamped-ctl.out"
+  exit 1
+fi
+grep -q '^::error::test-lu-stamped leaked background fixture' "$T/labs-stamped-ctl.out" \
+  || { echo "FAIL: stamped-fixture control run produced no leak record"; cat "$T/labs-stamped-ctl.out"; exit 1; }
+# Cleanup: the deferring run left its sleeper alive on purpose.
+kill "$stamped_sp" 2>/dev/null || true
+rm -rf "$STAMPS"
+echo "ok - guard defers to a nested run's stamp and still catches the unstamped leak"
+
+# Negative: an ORPHANED long sleep in a DIFFERENT process group (the shape of a
+# sibling suite session's transient fixture) is never counted or killed by this
+# run's guard. The pgid scope is what keeps a concurrent second suite from being
+# blamed on whoever finishes last: job control gives the sleeper its own group,
+# the fixture orphan leaves it parented to init, and a following clean test's
+# sweep is where an unscoped guard would misattribute it. The outer trap reaps
+# the sleeper.
+FXD="$T/suite-detach"
+mkdir -p "$FXD"
+cat > "$FXD/test-lz-detach.sh" <<'EOF'
+#!/usr/bin/env bash
+set -m
+sleep 300 &
+sp=$!
+printf '%s\n' "$sp" > "$DETPID"
+exit 0
+EOF
+printf '#!/usr/bin/env bash\necho clean\nexit 0\n' > "$FXD/test-lzz-clean.sh"
+printf 'test-lz-detach\ntest-lzz-clean\n' > "$T/labs-detach.txt"
+set +e
+DETPID="$T/detach.pid" GOVERN_LABS_FILE="$T/labs-detach.txt" \
+  main --suite-dir "$FXD" --log-dir "$T/logs-detach" > "$T/labs-detach.out" 2>&1 || rc_det=$?
+set -e
+if [ "${rc_det:-0}" -ne 0 ]; then
+  echo "FAIL: guard blamed a detached different-pgid orphan on this run"; cat "$T/labs-detach.out"; exit 1
+fi
+[ -z "$(command grep -l . "$T/logs-detach"/*.orphans 2>/dev/null)" ] \
+  || { echo "FAIL: .orphans record written for a different-pgid orphan"; cat "$T/logs-detach"/*.orphans; exit 1; }
+DET_SP="$(cat "$T/detach.pid")"
+kill -0 "$DET_SP" 2>/dev/null \
+  || { echo "FAIL: guard killed a detached different-pgid orphan"; exit 1; }
+kill "$DET_SP" 2>/dev/null
+echo "ok - guard ignores an orphaned sleeper in another process group"
 
 unset GOVERN_LABS_FILE
 
