@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.20.32 - 2026-11-30
+
+### Fixed
+
+**Review fixes for the model-profile releases: worker-retry bookkeeping, a post-merge cache keyed on what actually runs, launcher refusals, and validation evidence that outlives its worktree.**
+
+- `governor/agents/` is gitignored by the template, so per-worker usage records stop showing up as untracked files after every worker stop (`t2026-11-30-a`).
+- The dispatch packet records the model a bare `worker-retry` spawn actually runs (its definition's `model:` line) instead of sonnet, and `worker-retry` carries its own retry-only description so a first attempt is never routed to it by description (`t2026-11-30-a`).
+- The post-merge PASS cache decides reuse after lab selection and keys on the selected lab set (or `full`), so a forced-full gate never reuses a subset PASS; the suite pins `GOVERN_POST_MERGE_CACHE=0`. `GOVERN_GATE_ENV_STRIP` drops empty entries and refuses a malformed one (exit 8) instead of silently stripping nothing (`t2026-11-30-a`).
+- `tools/launcher-setup.sh` refuses the `claude` family (a plain claude launch needs no launcher) and refuses, before writing anything, when the rc already defines `<family>()` outside its markers (`t2026-11-30-a`).
+- `scaffold.sh --worker-max-turns 150` passed explicitly restores 150 on both worker definitions after an earlier custom value; with no flag the installed value is kept (`t2026-11-30-a`).
+- `govern:ship` stages a named new file inside a brand-new directory (the untracked scan runs with `--untracked-files=all`), and an unnamed sibling is refused by its own path (`t2026-11-30-a`).
+- Validation records keep their evidence: `validation-record.sh` copies the untracked files its evidence cites into `.claude/shiploop/validation/ticket-<N>-<slug>/` and lists them under Attachments; resolve passes the ticket's worktree as `--evidence-root` before teardown and force-stages the copies. Only paths physically inside the evidence root are copied, secret-shaped names and symlinks never are, and a missing `logs/investigations/` citation or a copy over `GOVERN_VALIDATION_ATTACH_MAX_MB` (default 20) is marked NOT PRESERVED (`t2026-11-30-a`).
+- Hub docs and comments drop fleet-specific vocabulary, and the 1.20.29 entry's investigator note no longer quotes vendor pricing.
+- `lint-tickets.sh` flags a live `## #N` numbered above `governor/.ticket-seq` as a hand-minted filing (`SEQ #N`), the ticket sweep routes it to the allocator, and the numbering rule says to file through `file-ticket.sh`.
+- `post-merge-check.sh` gains an optional per-repo `wsp_post_merge_cmd()`, strips `GOVERN_*`, `WSP_*` and `GOVERN_GATE_ENV_STRIP` prefixes from the check's child environment, and reuses a recorded PASS for the same repo, merged sha and check key younger than `GOVERN_POST_MERGE_CACHE_TTL` (`GOVERN_POST_MERGE_CACHE`, on by default). `governor/.post-merge-cache/` is gitignored and the workspace.sh seed carries `GOVERN_GATE_ENV_STRIP`.
+- VERSION, both manifests and CHANGELOG bumped; `mechanism-hashes.txt` regenerated.
+
+Validation: every train PR landed green on CI. The resolve-time post-merge gate (213 tests, forward and reversed order) passed on the merged ref of three of the four train PRs; the fourth's run tripped on a leaked fixture process in test-resolve-ticket-ci-log under parallel load, which is clean when run alone, and every later gate on a main containing it passed.
+
 ## 1.20.31 - 2026-11-27
 
 ### Fixed
@@ -36,7 +56,7 @@ Validation: `templates/govern/test/test-launcher-setup.sh`, listed in `tools/hub
 **The GLM profile carries the 1M context suffix on every id, and the investigator leaves glm-5.3.**
 
 - `glm.conf`: `PICKER` listed a bare `glm-5.3` between two suffixed entries and `ROLE_investigator` was the same bare id. The CLI meters a bare id against a 200k window and auto-compacts there, so an investigator spawned on it compacted early on a model that serves 1M. The `PICKER` entry is now `glm-5.3[1m]`, and every id in the file carries `[1m]`.
-- `ROLE_investigator` is `glm-5.4[1m]`. On the z.ai coding plan glm-5.3 deducts more credits per token than glm-5.4 (6.9 / 1.7 / 24 against 4.6 / 1.1 / 16 per 10k input, cached and output tokens) while being the weaker model, so no role names it. The investigator now shares the top model with `advisor` and `worker-retry` and ranks on the ladder's top tier, as `worker-retry` already did.
+- `ROLE_investigator` is `glm-5.4[1m]`. No role names glm-5.3. The investigator now shares the top model with `advisor` and `worker-retry` and ranks on the ladder's top tier, as `worker-retry` already did.
 - `claude.conf` is unchanged: Opus 5.5, Sonnet 5.5 and Haiku 5.5 each serve a 1M window on their bare id.
 - `test-model-router.sh` and `hooks/model-router.test.ts` pin the investigator's new model.
 - VERSION, both manifests and CHANGELOG bumped; `mechanism-hashes.txt` regenerated. The regeneration also records the 1.20.28 blobs of six files under the retired `scripts/govern/test/` path: that section of the manifest is read from committed history, so the run made before the 1.20.28 commit could not see them.
