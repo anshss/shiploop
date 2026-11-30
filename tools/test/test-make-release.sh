@@ -120,6 +120,9 @@ STUBBED_PATH="$STUB_BIN:$PATH"
 CHANGELOG_BODY=$(printf '# Changelog\n\n## 1.1.0 - 2026-11-25\n\n- the release ceremony is one verified step\n- body extraction reuses the checker trim rule  \n\n\n## 1.0.0 - 2026-11-01\n\n- initial\n')
 # Same CHANGELOG minus the 1.1.0 section, for the missing-section refusal.
 CHANGELOG_NO_SECTION=$(printf '# Changelog\n\n## 1.0.0 - 2026-11-01\n\n- initial\n')
+# The 1.1.0 section misplaced below 1.0.0: a section the extractor finds but whose TOP
+# heading still reads the old version, for the stale-section refusal.
+CHANGELOG_MISPLACED=$(printf '# Changelog\n\n## 1.0.0 - 2026-11-01\n\n- initial\n\n## 1.1.0 - 2026-11-25\n\n- the release ceremony is one verified step\n')
 
 mk_fixture() {  # name changelog -> echoes the work clone path
   local name="$1" changelog="$2"
@@ -288,6 +291,31 @@ out="$(run_mr "$work" "$state" 1.1.0)"
 rc=$?
 assert_eq "$rc" "2" "8a. missing --headline → usage exit 2"
 assert_contains "$out" "usage:" "8b. usage line printed"
+
+# ── 9. --dry-run with the section staged uncommitted passes (the documented close) ─────────
+# The throwaway clone behind --dry-run sees only committed HEAD, so the script copies the
+# working-tree CHANGELOG.md over the clone's copy before verifying; with the section only
+# staged, the clone would otherwise hold the stale top heading and refuse.
+work="$(mk_fixture f9-staged "$CHANGELOG_NO_SECTION")"
+state="$WORK/f9-state"
+mk_state "$state"
+printf '%s\n' "$CHANGELOG_BODY" > "$work/CHANGELOG.md"
+head_before="$(git -C "$work" rev-parse HEAD)"
+out="$(run_mr "$work" "$state" 1.1.0 --headline "one verified step" --dry-run)"
+rc=$?
+dump_on_fail "$rc" "$out" "9a"; assert_eq "$rc" "0" "9a. --dry-run with the section staged uncommitted → exit 0"
+assert_eq "$(git -C "$work" rev-parse HEAD)" "$head_before" "9b. no commit added"
+assert_eq "$(git -C "$work" status --porcelain | wc -l | tr -d ' ')" "1" "9c. the staged section is still the only pending change"
+assert_eq "$(cat "$work/VERSION")" "1.0.0" "9d. VERSION untouched"
+
+# ── 10. --dry-run with a stale section refuses ─────────────────────────────────────────────
+work="$(mk_fixture f10-stale "$CHANGELOG_MISPLACED")"
+state="$WORK/f10-state"
+mk_state "$state"
+out="$(run_mr "$work" "$state" 1.1.0 --headline "one verified step" --dry-run)"
+rc=$?
+assert_eq "$rc" "1" "10a. --dry-run with a stale top heading → exit 1"
+assert_contains "$out" "disagrees" "10b. refusal names the heading mismatch"
 
 echo ""
 if [ "$ASSERT_FAILS" -eq 0 ]; then
