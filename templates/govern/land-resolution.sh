@@ -572,7 +572,7 @@ pr="$(printf '%s' "$report" | jq -r '
   for pf in ${patched_files[@]+"${patched_files[@]}"}; do git add "$pf" && commit_paths+=("$pf"); done   # lesson target + (on overflow) CLAUDE-APPENDIX.md
   git add "$SEQ_FILE" 2>/dev/null && commit_paths+=("$SEQ_FILE")  # high-water mark (absolute path; no-op if outside repo, e.g. tests)
   [[ -n "$vdoc" ]] && git add "$vdoc" 2>/dev/null && commit_paths+=("$vdoc")  # promoted validation summary (absolute path)
-  if [[ -n "$vdoc_att" && -d "$vdoc_att" ]]; then git add "$vdoc_att" 2>/dev/null && commit_paths+=("$vdoc_att"); fi
+  if [[ -n "$vdoc_att" && -d "$vdoc_att" ]]; then git add -f -- "$vdoc_att" && commit_paths+=("$vdoc_att"); fi
   if [[ ${#commit_paths[@]} -gt 0 ]]; then
     git commit -q -m "docs(tickets): resolve #$N ($pr)" -- "${commit_paths[@]}" || true
   else

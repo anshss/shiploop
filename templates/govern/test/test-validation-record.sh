@@ -130,4 +130,27 @@ assert_eq "$(test -e "$T/.claude/shiploop/validation/ticket-71-cap-case/logs/inv
 out9="$(bash "$VR" --ticket 72 --title "dry" --evidence "see logs/investigations/x.png" --source test --gating self --print-path-only)"
 assert_eq "$(test -e "$T/.claude/shiploop/validation/ticket-72-dry.md" && echo y || echo n)" "n" "7. --print-path-only writes nothing"
 
+# ── 8. containment and secrets: nothing outside the root, no credential-shaped names ────────────
+WT="$(mktemp -d)"; OUT="$(mktemp -d)"
+printf 'OUTSIDE' > "$OUT/outside.txt"
+( cd "$WT" && mkdir -p root/logs/investigations/dir && cd root && git init -q && printf 'logs/\n' > .gitignore \
+  && printf 'SECRET=1' > logs/investigations/.env && printf 'ok' > logs/investigations/dir/a.txt \
+  && printf 'SECRET=2' > logs/investigations/dir/.env && printf 'PNG' > logs/investigations/ok.png )
+ev="see /etc/hosts and ../outside.txt and logs/investigations/.env and logs/investigations/dir/ and logs/investigations/ok.png"
+cp "$OUT/outside.txt" "$WT/outside.txt"
+printf 'logs/\n' > "$T/.gitignore"   # the unanchored ignore every fleet carries
+out10="$(bash "$VR" --ticket 73 --title "contain" --evidence "$ev" --source test --gating self --evidence-root "$WT/root" 2>/dev/null)"
+att="$T/.claude/shiploop/validation/ticket-73-contain"
+rec="$(cat "$T/$out10")"
+assert_contains "$rec" "/etc/hosts\` -> NOT PRESERVED (outside the evidence root)" "8. an absolute path outside the root is marked"
+assert_contains "$rec" "../outside.txt\` -> NOT PRESERVED (outside the evidence root)" "8. a .. escape is marked"
+assert_eq "$(find "$att" -name hosts -o -name outside.txt 2>/dev/null | wc -l | tr -d ' ')" "0" "8. outside files are not copied"
+assert_contains "$rec" ".env\` -> NOT PRESERVED (secret-shaped name)" "8. a .env is marked"
+assert_eq "$(test -e "$att/logs/investigations/.env" && echo y || echo n)" "n" "8. a .env is not copied"
+assert_eq "$(cat "$att/logs/investigations/dir/a.txt" 2>/dev/null)" "ok" "8. a directory is copied"
+assert_eq "$(test -e "$att/logs/investigations/dir/.env" && echo y || echo n)" "n" "8. a .env inside a copied directory is removed"
+assert_contains "$rec" "ok.png\` -> \`.claude/shiploop/validation/ticket-73-contain/logs/investigations/ok.png\` (copied; gitignored here" \
+  "8. a copy that a gitignore matches is flagged"
+rm -rf "$WT" "$OUT"
+
 assert_done

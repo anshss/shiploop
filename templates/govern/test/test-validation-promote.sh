@@ -114,6 +114,8 @@ assert_contains "$(cat "$BK")" "validationDoc" "bookkeep records the greppable e
 # ── attachments: cited untracked evidence files ride the resolve commit and outlive the worktree ──
 mk_tickets; : > "$HIST"
 rm -f "$T/.claude/shiploop/validation"/ticket-41-*
+printf 'logs/\n' > "$T/.gitignore"   # unanchored, as every fleet carries: the copy sits under an ignored path
+( cd "$T" && git add -f .gitignore && git commit -q -m ignore >/dev/null 2>&1 )
 WT="$(mktemp -d)"
 ( cd "$WT" && git init -q && printf 'logs/investigations/\n' > .gitignore && mkdir -p logs/investigations/ticket-41 \
   && printf 'PNGDATA' > logs/investigations/ticket-41/shot.png )

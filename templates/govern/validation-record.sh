@@ -125,12 +125,20 @@ mkdir -p "$vr_dir"
 
 # Copies the untracked evidence files the text cites into the sink and prints one Attachments line
 # per cited path on stdout (everything else goes to stderr). Called after mkdir, never on a dry run.
+# A name that looks like a credential is never copied: this sink is committed and pushed.
+vr_secret_name() {
+  case "$1" in
+    .env|.env.*|*.pem|*.key|id_rsa*|id_ed25519*) return 0 ;;
+  esac
+  return 1
+}
+
 vr_harvest() {
-  local root="${vr_evidence_root:-$PWD}" att_rel="$1" att_dir="$2"
+  local root="${vr_evidence_root:-$PWD}" att_rel="$1" att_dir="$2" pabs ignored_note sec
+  [[ -d "$root" ]] || return 0
+  root="$(cd -P "$root" && pwd -P)"
   local cap_kb=$(( ${GOVERN_VALIDATION_ATTACH_MAX_MB:-20} * 1024 )) used_kb=0
   local tok abs rel dest kb d tracked
-  [[ -d "$root" ]] || return 0
-  root="$(cd "$root" && pwd)"
   while IFS= read -r tok; do
     [[ "$tok" == */* ]] || continue
     [[ "$tok" =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]] && continue
@@ -153,8 +161,28 @@ vr_harvest() {
       fi
     fi
     [[ "$tracked" -eq 0 ]] || continue
-    case "$abs" in "$root"/*) rel="${abs#"$root"/}" ;; *) rel="${abs#/}" ;; esac
-    case "/$rel/" in */../*) rel="$(basename "$abs")" ;; esac
+    # Only a path whose PHYSICAL location (symlinks and `..` resolved) is inside the evidence root
+    # is copied: an absolute or escaping citation must never pull an arbitrary file into a sink
+    # that resolve commits and pushes.
+    if [[ -L "$abs" ]]; then
+      pabs=""
+    elif [[ -d "$abs" ]]; then
+      pabs="$(cd -P "$abs" && pwd -P)"
+    else
+      pabs="$(cd -P "$d" && pwd -P)/$(basename "$abs")"
+    fi
+    case "$pabs" in
+      "$root"/*) rel="${pabs#"$root"/}" ;;
+      *)
+        govern::log "validation-record #$vr_ticket: NOT PRESERVED $tok (outside the evidence root)"
+        printf '%s\n' "- \`$tok\` -> NOT PRESERVED (outside the evidence root)"
+        continue ;;
+    esac
+    if vr_secret_name "$(basename "$abs")"; then
+      govern::log "validation-record #$vr_ticket: NOT PRESERVED $tok (secret-shaped name)"
+      printf '%s\n' "- \`$tok\` -> NOT PRESERVED (secret-shaped name)"
+      continue
+    fi
     dest="$att_dir/$rel"
     kb="$(du -sk "$abs" 2>/dev/null | cut -f1)"; kb="${kb:-0}"
     if [[ ! -e "$dest" ]]; then
@@ -166,8 +194,19 @@ vr_harvest() {
       mkdir -p "$(dirname "$dest")"
       cp -R "$abs" "$dest" 2>/dev/null || { printf '%s\n' "- \`$tok\` -> NOT PRESERVED (copy failed)"; continue; }
       used_kb=$(( used_kb + kb ))
+      if [[ -d "$dest" ]]; then
+        while IFS= read -r sec; do
+          govern::log "validation-record #$vr_ticket: dropped $sec from the copy of $tok (secret-shaped name or symlink)"
+          rm -rf "$sec"
+        done < <(find "$dest" \( -type l -o -name '.env' -o -name '.env.*' -o -name '*.pem' -o -name '*.key' \
+                   -o -name 'id_rsa*' -o -name 'id_ed25519*' \) -print)
+      fi
     fi
-    printf '%s\n' "- \`$tok\` -> \`$att_rel/$rel\`"
+    ignored_note=""
+    if git -C "$vr_meta_root" check-ignore -q -- "$dest" 2>/dev/null; then
+      ignored_note=" (copied; gitignored here, stage with git add -f)"
+    fi
+    printf '%s\n' "- \`$tok\` -> \`$att_rel/$rel\`$ignored_note"
   done < <(printf '%s' "$vr_evidence" | tr "\`\"'()[]<>,;" '\n' | tr -s '[:space:]' '\n' \
              | sed -E 's/[.:!?*]+$//' | awk 'NF && !seen[$0]++')
   return 0
