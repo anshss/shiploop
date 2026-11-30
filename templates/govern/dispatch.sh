@@ -39,11 +39,21 @@ ticket_field() { # <N> <marker-regex> -> the field's text, trailing blank lines 
 }
 
 print_blocks() { # <N>... -> each ticket's Proposed solution and Done when blocks, verbatim
-  local n ps dw
+  local n ps dw rc
   for n in "$@"; do
     printf '\n#%s Proposed solution:\n' "$n"
-    ps="$(ticket_field "$n" '^\\*\\*Proposed solution:?\\*\\*')"
-    printf '%s\n' "${ps:-(none found)}"
+    # The proposal is read through the same extractor the pre-dispatch gate uses
+    # (govern::ticket_proposal), so the summary can never show one proposal while the gate judges
+    # another: its looser header match takes a labelled real proposal over the filing-time
+    # placeholder beside it, and its rc distinguishes "none" from "ambiguous" and "stale" instead
+    # of silently printing the first match. Done-when stays on the plain field scan below.
+    rc=0
+    ps="$(govern::ticket_proposal "$n" "$TICKETS_FILE")" || rc=$?
+    case "$rc" in
+      2) printf '%s\n' "(ambiguous: more than one real Proposed solution; the gate refuses this ticket)" ;;
+      3) printf '%s\n' "(stale: this copy of queue/tickets.md lacks the proposal but the main checkout copy holds it - re-sync the copy instead of rewriting it)" ;;
+      *) printf '%s\n' "${ps:-(none found)}" ;;
+    esac
     printf '\n#%s Done when:\n' "$n"
     dw="$(ticket_field "$n" '^(\\*\\*Done when:?\\*\\*|Done when:)')"
     printf '%s\n' "${dw:-(none found)}"
