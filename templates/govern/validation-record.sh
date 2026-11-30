@@ -147,7 +147,7 @@ vr_harvest() {
     tracked=0
     if git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
       if [[ -d "$abs" ]]; then
-        [[ -n "$(git -C "$d" ls-files -- . 2>/dev/null | head -n 1)" ]] && tracked=1
+        [[ -n "$(git -C "$d" ls-files -- . 2>/dev/null)" ]] && tracked=1
       else
         git -C "$d" ls-files --error-unmatch -- "$(basename "$abs")" >/dev/null 2>&1 && tracked=1
       fi
