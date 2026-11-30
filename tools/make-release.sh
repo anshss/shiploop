@@ -168,6 +168,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
   dry_dir="$(mktemp -d)"
   trap 'rm -f "$body_file"; rm -rf "$dry_dir"' EXIT
   git clone --local --quiet "$ROOT" "$dry_dir"
+  # The clone sees only committed HEAD, but the documented flow stages the new CHANGELOG
+  # section uncommitted (the precondition above permits exactly that pending change), so
+  # copy the working-tree section over the clone's copy: the dry run verifies what the
+  # real run would commit.
+  cp "$ROOT/CHANGELOG.md" "$dry_dir/CHANGELOG.md"
   apply_mutations "$dry_dir"
   run_verifications "$dry_dir"
   echo "dry-run - preconditions, mutations and verifications passed in a throwaway clone of HEAD"
