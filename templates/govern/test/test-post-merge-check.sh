@@ -203,6 +203,7 @@ assert_contains "$(cat "$LABLOG")" "labs=/" "h. ...while GOVERN_LABS_FILE (the s
 # ── i. PASS cache ──────────────────────────────────────────────────────────────────────────────────
 # A landing batch resolves several PRs against the SAME merged ref; re-proving an unchanged ref is
 # duplicated wall clock. PASSes only are recorded; any mismatch, expiry or corruption runs in full.
+export GOVERN_POST_MERGE_CACHE=1   # assert.sh pins the cache off; this section is its own test
 rm -rf "$CACHE"
 : > "$LABLOG"
 rungate
@@ -242,5 +243,36 @@ if [ -e "$CACHE/alpha" ]; then
 else
   echo "ok   - i. a FAIL is never recorded"
 fi
+
+# The reuse decision keys on the SELECTED lab set, not the selector command: the same sha, command
+# and selector string with an environment-driven output change (a forced-full request) must run.
+cat > "$T/selenv.sh" <<'SELENV'
+#!/usr/bin/env bash
+[ -z "${SEL_FORCE_FULL:-}" ] || exit 4
+echo lab-subset
+SELENV
+SELKEY="echo keyed >> $LABLOG"
+rm -rf "$CACHE"
+: > "$LABLOG"
+rungate_as "$SELKEY" GOVERN_POST_MERGE_LABS_SELECT="bash $T/selenv.sh"
+assert_eq "$(grep -c keyed "$LABLOG")" "1" "i. a subset selection runs the gate and records its PASS"
+rungate_as "$SELKEY" GOVERN_POST_MERGE_LABS_SELECT="bash $T/selenv.sh"
+assert_eq "$(grep -c keyed "$LABLOG")" "1" "i. ...and the same subset selection reuses it"
+rungate_as "$SELKEY" GOVERN_POST_MERGE_LABS_SELECT="bash $T/selenv.sh" SEL_FORCE_FULL=1
+assert_eq "$(grep -c keyed "$LABLOG")" "2" "i. the selector now yielding the full suite does NOT reuse the subset PASS"
+rungate_as "$SELKEY" GOVERN_POST_MERGE_LABS_SELECT="bash $T/selenv.sh" SEL_FORCE_FULL=1
+assert_eq "$(grep -c keyed "$LABLOG")" "2" "i. ...and the full-suite PASS is reused under its own key"
+
+# ── j. GOVERN_GATE_ENV_STRIP entry validation ──────────────────────────────────────────────────────
+: > "$LABLOG"
+rungate_as "$SNIFFH" GOVERN_POST_MERGE_CACHE=0 AWS_SESSION_TOKEN=leak PLAIN_SESSION_VAR=keep GOVERN_GATE_ENV_STRIP=AWS_,
+assert_eq "$GATE_RC" "0" "j. a trailing comma in the strip list still runs the gate"
+assert_contains "$(cat "$LABLOG")" "aws=<unset>" "j. ...and still strips the listed prefix"
+assert_contains "$(cat "$LABLOG")" "plain=keep" "j. ...without matching every variable"
+: > "$LABLOG"
+rungate_as "$SNIFFH" GOVERN_POST_MERGE_CACHE=0 GOVERN_GATE_ENV_STRIP=A-B
+assert_eq "$GATE_RC" "8" "j. a strip entry that is not a variable-name prefix refuses the gate"
+assert_contains "$GATE_ERR" "'A-B'" "j. ...naming the offending value"
+assert_eq "$(wc -c < "$LABLOG" | tr -d ' ')" "0" "j. ...and the CMD never ran"
 
 assert_done

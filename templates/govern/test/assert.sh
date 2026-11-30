@@ -137,6 +137,11 @@ export GOVERN_BG_WAIT_GUARD=0 GOVERN_BG_LEDGER=0 GOVERN_REPORT_CAPTURE=0
                                       # so no other fixture blocks, waits or writes through them;
                                       # their own tests opt back in.
 
+# The post-merge gate's PASS cache ships ON and reuses a recorded verdict for the same merged sha.
+# Fixtures re-run the gate against one sha expecting the CMD to run each time, so it is off here;
+# test-post-merge-check.sh opts back in for its own cache section.
+export GOVERN_POST_MERGE_CACHE=0
+
 # The auto-merge guard's branch-name check ships ON and blocks any PR whose head is not a governor
 # branch. Fixtures open PRs under arbitrary stub branch names, so it is off here; the guard tests
 # (test-automerge-guard.sh, test-public-pr-hygiene.sh) turn it back on.
