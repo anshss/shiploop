@@ -170,4 +170,57 @@ rm -f "$FAKE/.claude/agents/worker-retry.md"
 out="$(spawn "Resolve #7. Do the work." "" worker-retry)"
 assert_contains "$(cat "$PK7")" "Model: sonnet" "8. a type whose definition file is absent falls back to sonnet"
 
+# 9. print_blocks reads the proposal through the gate's own extractor (govern::ticket_proposal):
+#    a labelled real proposal beats the filing-time placeholder beside it, a placeholder-only
+#    ticket reads as none found, and two real proposals read as ambiguous instead of first-wins.
+cat >> "$FAKE/queue/tickets.md" <<'TIX'
+
+## #9 exact label proposal
+
+**Done when:** the exact label reads back.
+
+**Proposed solution:** keep the exact label form.
+
+**Precision:** stated
+
+---
+
+## #10 labelled proposal beside the placeholder
+
+**Done when:** the labelled form reads back.
+
+**Proposed solution (verified on the fixture):** take the labelled form.
+
+**Proposed solution:** _(advisor: fill in before dispatch, placeholder)_
+
+**Precision:** stated
+
+---
+
+## #11 placeholder only
+
+**Done when:** none-found is printed.
+
+**Proposed solution:** _(advisor: fill in before dispatch, placeholder)_
+
+**Precision:** stated
+
+---
+
+## #12 two real proposals
+
+**Done when:** ambiguous is printed.
+
+**Proposed solution:** the first real proposal.
+
+**Proposed solution:** the second real proposal.
+
+---
+TIX
+out="$(GOVERN_TICKETS_FILE="$FAKE/queue/tickets.md" bash "$FAKE/scripts/govern/dispatch.sh" --print-blocks 9,10,11,12 2>/dev/null)"
+assert_contains "$out" "keep the exact label form." "9a. an exact-label proposal is printed"
+assert_contains "$out" "take the labelled form." "9b. a labelled real proposal beats the placeholder beside it"
+assert_contains "$out" "(none found)" "9c. a placeholder-only ticket prints none found"
+assert_contains "$out" "(ambiguous: more than one real Proposed solution" "9d. two real proposals print the gate's ambiguous verdict"
+
 assert_done

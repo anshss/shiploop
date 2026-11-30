@@ -187,9 +187,36 @@ fi
 # the body (unlike Flow/Flow-op above): the proposal is the advisor's decision layered on top of the
 # problem description, not part of the filer's own field block, and this placement keeps it well
 # clear of the leading-field-block scan the Model:/Effort:/Flow: latches use.
-proposal_block="
-**Proposed solution:** _(advisor: fill in before dispatch — filing is not specifying)_
-**Precision:** _(advisor: stated | scoped | open — filled at dispatch time)_
+#
+# A body that already carries its own `**Proposed solution` field gets NO proposal placeholder:
+# the placeholder would sit beside a real proposal in one block, and the pre-dispatch gate's
+# extractor (govern::ticket_proposal) refuses a block holding more than one real proposal: an
+# unfilled placeholder reads as absent there, so the duplicate would turn a gate-passing body into
+# a ticket the gate refuses at dispatch. The Precision placeholder follows the same rule so a body
+# stating its own precision keeps it. Detection reuses the pure-bash line scan of the Severity
+# strip above (never a body piped into a quiet-mode grep: the consumer's early exit SIGPIPEs the
+# producer on exactly the large bodies most likely to carry the field), and the header regex is the
+# same one govern::ticket_proposal matches, so what files as "has its own" is what the gate reads.
+_ft_proposed_re='^\*\*Proposed solution[^A-Za-z]'
+_ft_precision_re='^\*\*Precision[^A-Za-z]'
+_ft_has_prop=0
+_ft_has_prec=0
+while IFS= read -r _ft_line || [[ -n "$_ft_line" ]]; do
+  [[ "$_ft_line" =~ $_ft_proposed_re ]] && _ft_has_prop=1
+  [[ "$_ft_line" =~ $_ft_precision_re ]] && _ft_has_prec=1
+done <<< "$body"
+proposal_block=""
+if [[ "$_ft_has_prop" -eq 1 ]]; then
+  govern::log "file-ticket: body carries its own Proposed solution; placeholder not appended"
+else
+  proposal_block="
+**Proposed solution:** _(advisor: fill in before dispatch — filing is not specifying)_"
+fi
+if [[ "$_ft_has_prec" -ne 1 ]]; then
+  proposal_block="$proposal_block
+**Precision:** _(advisor: stated | scoped | open — filled at dispatch time)_"
+fi
+proposal_block="$proposal_block
 "
 
 commit_dir="$(cd "$(dirname "$TICKETS_FILE")" && pwd)"

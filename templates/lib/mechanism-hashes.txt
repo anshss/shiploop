@@ -191,6 +191,7 @@ f89de5cb253c6da424ac7ab967efb2cb9775a33f0aba81705cfc32d44974a92b  govern/dispatc
 
 # -- govern/dispatch.sh --
 0a3e92a462da093be437f6d2c81fd4a5a6b6c674565b6af0b2ac9d7f7dd2070e  govern/dispatch.sh
+8e2269731bde7f7cd14fbbe462acca300697610bc6af7b8b1bf50122516be0bb  govern/dispatch.sh
 d285db7fe024ed664ecc9afbd04e54596ed94f18440d78a190b179019bc77aa9  govern/dispatch.sh
 
 # -- govern/dry-run.sh --
@@ -236,6 +237,7 @@ d0235bcc58ebdb9a8782d077f94b4f4308dc948d646de624074a0847c88aa833  govern/externa
 e88da520280108b592884cd3c79503d74dcbe4bd7d217f43094e1e59d9bbf0e8  govern/externalize-low-tickets.sh
 
 # -- govern/file-ticket.sh --
+10244e025b150680084eaedfe19158493e56e1f3e1b16c6178b16a31540adade  govern/file-ticket.sh
 1fd7ee971043875515c631536d2172874c3f7b8c1575db31f8d18aa0b1aaa9af  govern/file-ticket.sh
 23502d276d51dde248c024aca7ecfd7f7e65106baf145c7e49b1848dab00b5c1  govern/file-ticket.sh
 281b29ea1ecb0663505657aaef0d05e0a1f383e1c798685276c801c7dd486175  govern/file-ticket.sh
@@ -908,6 +910,7 @@ f9a54e03b0d3f6e0d4b643c4d009a4b119c58ac069c9aa6f34c9983300ee38e2  worktree/lib/r
 9c382345d5166e1b5d16b814b8d08e5b7a05812298b6b6bc56ca1ddd983e91b4  worktree/new.sh
 a1bda19da3c4fd12afbd4b9b069da6b521dc9af8d3f47cdb6d73585d769d5ddb  worktree/new.sh
 d7318ffae21687fe9bf8ece4e2bf60f6f7f9b82064d0320660721cd1ef1a09a8  worktree/new.sh
+d9d030f8bb639e9d855b22690370ea07ce7ff6255e212068056b072c1443d408  worktree/new.sh
 eb9ee1be81ef9c96656c967cb6393ddfd6fa01ea8d19cc38ac1b61aabbbb6db4  worktree/new.sh
 ed3c73d8786543305a7a917a94119a189d4f6b18ab3d8753d85cd3d4eb9c954a  worktree/new.sh
 eed618debf5f22c53996d462c6010633aed537a067cefa5465e8ec6145c690c1  worktree/new.sh
@@ -1335,6 +1338,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 6518eaf62d7ef3a8e1c071d7ac4304f66266e4150f467f1e071baf45abb47449  scripts/govern/test/test-worker-agent-doctrine.sh
 65542d76dcdf2dd3c353ff3ec3099ada5477f252c9cfdb5daa7c3d1806d3e84a  scripts/govern/test/test-ticket-sweep.sh
 65814c6fb81514f7561aacdf30fc9591657649261383e968ff477cfbe9f7e395  scripts/govern/test/test-sync-port-fork-funnel.sh
+65bce08d0dc9497f261d8bd59c7612d29520a94d28795205bf13b6f5bc0f0b09  scripts/govern/test/test-worktree-adopt.sh
 65c69c79d990050c43265d1a25937266c871f49cf9a8488caedebc65c1d34268  scripts/govern/test/test-base-ref.sh
 65fa1d8436ef1e0098a447a9409d55c1cf2cb2f710810fb19b8757b54700147f  scripts/govern/test/test-post-merge-check.sh
 672ff93764ee7ebbc0f1c10aacad3bdcbe091b9f1cfb3d3d4649ba1bb8e4366e  scripts/govern/test/test-multi-pr-merge.sh
@@ -1661,6 +1665,7 @@ c66f17868ca326a1ff799d98d2de8d4ded064eb2973772283caef3b42905ce3c  scripts/govern
 c6e1a2f18b1c0660d6455d511205704fde2e1251ae53880d5b4752d105717134  scripts/govern/test/test-pr-footer.sh
 c71082efaf14f643b87e0d5d8379508be3db3a829b565ce044cf40890d3f7670  scripts/govern/test/test-aborted-summary.sh
 c7a7d3baa28be6e0ade3c9de033e4dba1dbfc9a1dde1eb9ea74cc88095cd90af  scripts/govern/test/test-pre-dispatch-plan.sh
+c80f84a5f161c3fa914208afc35fa634e698fbe09f6aa4fbcd271fd929193c64  scripts/govern/test/assert.sh
 c82c7a048c77069826f7db18fd589a7bd448f1e8ceb15b1284b13d6c2759cb5e  scripts/govern/test/test-public-pr-hygiene.sh
 c8a419ceb5c31df02847c6c35d6649b8f1ea35113f4b368b590560092bbf6743  scripts/govern/test/test-auto-budgets.sh
 c8d472551c3a787dbff59b4712bffb009f0d92d9842c411b13a104add2195439  scripts/govern/test/assert.sh

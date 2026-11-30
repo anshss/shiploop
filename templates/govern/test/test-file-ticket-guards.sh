@@ -166,4 +166,31 @@ err11="$(printf 'Where: x\nObserved: y\nDone when: z\n' \
 assert_contains "$err11" "not a filing-time input" "--model still degrades with its log line"
 assert_not_contains "$(block_of "$(grep -cE '^## ' "$T/tickets.md")" "$T/tickets.md")" "**Model:**" "the swallowed --model emits no Model: field"
 
+# 12. A body carrying its own labelled Proposed solution files with NO proposal placeholder
+#     (the placeholder would sit beside a real proposal in one block, and the pre-dispatch gate
+#     refuses a block holding more than one real proposal), keeps its own proposal verbatim,
+#     still gets the Precision placeholder, and logs the skip.
+n12="$(printf 'Where: x\n**Proposed solution (verified on the fixture):** keep this exact line.\nDone when: z\n' \
+  | GOVERN_WS_ROOT="$T" GOVERN_TICKETS_FILE="$T/tickets.md" bash "$FILE_TICKET" "labelled proposal body" Low 2>"$T/err12")"
+blk12="$(block_of "$n12" "$T/tickets.md")"
+assert_contains "$blk12" "**Proposed solution (verified on the fixture):** keep this exact line." "the body's own labelled proposal survives verbatim"
+assert_not_contains "$blk12" "(advisor: fill in before dispatch" "no proposal placeholder beside a real proposal"
+assert_contains "$blk12" "**Precision:** _(advisor: stated | scoped | open" "the Precision placeholder is still appended"
+assert_contains "$(<"$T/err12")" "body carries its own Proposed solution; placeholder not appended" "the skip is logged"
+
+# 13. A body carrying its own Proposed solution AND Precision lines files with neither placeholder.
+n13="$(printf 'Where: x\n**Proposed solution:** trim the field block.\n**Precision:** scoped\nDone when: z\n' \
+  | GOVERN_WS_ROOT="$T" GOVERN_TICKETS_FILE="$T/tickets.md" bash "$FILE_TICKET" "self-stated fields body" Low)"
+blk13="$(block_of "$n13" "$T/tickets.md")"
+assert_contains "$blk13" "**Proposed solution:** trim the field block." "the body's own proposal survives"
+assert_not_contains "$blk13" "(advisor: fill in before dispatch" "no proposal placeholder when the body states its own proposal"
+assert_not_contains "$blk13" "(advisor: stated | scoped | open" "no Precision placeholder when the body states its own precision"
+
+# 14. Control: a plain body still gets BOTH placeholders.
+n14="$(printf 'Where: x\nObserved: plain body with no fields\nDone when: z\n' \
+  | GOVERN_WS_ROOT="$T" GOVERN_TICKETS_FILE="$T/tickets.md" bash "$FILE_TICKET" "placeholder control body" Low)"
+blk14="$(block_of "$n14" "$T/tickets.md")"
+assert_contains "$blk14" "**Proposed solution:** _(advisor: fill in before dispatch" "a plain body still gets the proposal placeholder"
+assert_contains "$blk14" "**Precision:** _(advisor: stated | scoped | open" "a plain body still gets the Precision placeholder"
+
 assert_done
