@@ -96,6 +96,16 @@ run_scaffold "$Wc" "$TEMPLATES" --component agents
 assert_not_contains "$(cat "$LOG")" "KEPT" "c. a maxTurns-only difference is not kept"
 assert_contains "$(grep '^maxTurns:' "$Wc/.claude/agents/worker.md")" "40" "c. the operator's maxTurns survives a re-run"
 
+# the shipped default passed explicitly restores a customized value in both definitions
+run_scaffold "$Wc" "$TEMPLATES" --component agents --worker-max-turns 77
+run_scaffold "$Wc" "$TEMPLATES" --component agents --worker-max-turns 150
+assert_eq "$(grep '^maxTurns:' "$Wc/.claude/agents/worker.md")" "maxTurns: 150" "c. 77 then 150 restores worker.md"
+assert_eq "$(grep '^maxTurns:' "$Wc/.claude/agents/worker-retry.md")" "maxTurns: 150" "c. 77 then 150 restores worker-retry.md"
+Wc2="$ROOT/wsc2"; cp -R "$W" "$Wc2"
+run_scaffold "$Wc2" "$TEMPLATES" --component agents --worker-max-turns 77
+run_scaffold "$Wc2" "$TEMPLATES" --component agents
+assert_eq "$(grep '^maxTurns:' "$Wc2/.claude/agents/worker.md")" "maxTurns: 77" "c. 77 then no flag stays 77"
+
 # ── d. a removed template ignore line stays removed ─────────────────────────────────────────
 Wd="$ROOT/wsd"; cp -R "$W" "$Wd"
 grep -vxF '.specs/' "$Wd/.gitignore" > "$ROOT/gi" && cp "$ROOT/gi" "$Wd/.gitignore"

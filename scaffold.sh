@@ -63,6 +63,7 @@ MERGE_ALLOWLIST=""
 WORKTREE_BASE=""
 COMPONENT="all"
 COMPONENT_EXPLICIT=0
+WORKER_MAX_TURNS_SET=0  # 1 once --worker-max-turns was passed, even with the shipped default
 WORKER_MAX_TURNS=150   # worker.md's maxTurns frontmatter; --worker-max-turns overrides at scaffold time
 DO_GIT_INIT=0
 DO_VERIFY=0
@@ -95,7 +96,7 @@ while [ "$#" -gt 0 ]; do
     --worktree-base)     WORKTREE_BASE="$2"; shift 2 ;;
     --templates)         TEMPLATES_DIR="$2"; shift 2 ;;
     --component)         COMPONENT="$2"; COMPONENT_EXPLICIT=1; shift 2 ;;
-    --worker-max-turns)  WORKER_MAX_TURNS="$2"; shift 2 ;;
+    --worker-max-turns)  WORKER_MAX_TURNS="$2"; WORKER_MAX_TURNS_SET=1; shift 2 ;;
     --git-init)          DO_GIT_INIT=1; shift ;;
     --verify)            DO_VERIFY=1; shift ;;
     --yes|-y)            YES=1; shift ;;
@@ -572,10 +573,11 @@ component_agents() {
   mkdir -p .claude/agents
   mechanism_install_component agents
   # The worker definitions' maxTurns is a plain frontmatter value, not a template placeholder --
-  # rewrite it in place only when the operator asked for something other than the shipped default,
-  # so a diff against the template stays empty for every install that never touched the flag.
+  # rewrite it in place whenever the flag was passed, including the shipped default so an earlier
+  # custom value can be restored; with no flag the installed value stays, so a diff against the
+  # template stays empty for every install that never touched the flag.
   # worker-retry.md is the worker on its one retry and keeps the same turn budget.
-  if [ "$WORKER_MAX_TURNS" != "150" ]; then
+  if [ "$WORKER_MAX_TURNS_SET" = "1" ]; then
     case "$WORKER_MAX_TURNS" in
       *[!0-9]*|"") die "--worker-max-turns must be a positive integer (got: $WORKER_MAX_TURNS)" ;;
     esac
