@@ -325,6 +325,7 @@ ff792699b8abb32433cf0243006449140b2f15de17a7e45903655bf39e9421c4  govern/land-re
 1c008e2af12aaa9066d37438cb1f7d36b17af42bc6dc1054e539ce45a0c720de  govern/lib/common.sh
 1deec1c0cf0d8162b176f7a354cf6961eed3e8466540aded7f68efdcbee9a51f  govern/lib/common.sh
 213dca46556c7037dee09cd9ba48957f43910a7a9419460dc0112eb79776a1e6  govern/lib/common.sh
+21b91e29498967bc6388dbd3845d2dd26dc0caa6b3629e0495b99fdb86623f78  govern/lib/common.sh
 242164cfb1256f95a87da306ac05e0d27b797a9194020777866776da3b16ff7b  govern/lib/common.sh
 246f39385ea42b939c11666940f34d1cbbe61f071053c3eb2dff0491b27e3cf2  govern/lib/common.sh
 27ce58c45ba3be9071c883ef9478b6e1099c66c264e233f95802532fc8f66f9d  govern/lib/common.sh
@@ -675,6 +676,7 @@ ae09fff35dce1bae53fc0847b59ddc7e69ac80b94081ea5380aacc2943696624  hooks/advisor-
 
 # -- hooks/agent-progress-guard.sh --
 03f93a264702b63f5750cff46fe149644a92fafa9d7b025bd23b3bdd0d5061a6  hooks/agent-progress-guard.sh
+040d4c8d3b5b8de431b12cfe5601bb28c701db90a593044772e3b343d9b8dfed  hooks/agent-progress-guard.sh
 0c5aa1825890c7f930ed28e2ae4d8462ebcc39e1f0352ea19c58a213b50ffe33  hooks/agent-progress-guard.sh
 0e572300a85fad7abd61593ce2343cc24ec53c83be9395170c864212e14a58e4  hooks/agent-progress-guard.sh
 2a415a8a3f32ff4ffcbc89eaaea899b604a86c2a7895faaf7888059cc4781e09  hooks/agent-progress-guard.sh
@@ -1078,6 +1080,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 1901f130e708eab39b047df8e1a5c0d83e8e460af8f89b3a587b5cdd1b60445d  scripts/govern/test/test-ticket-sweep.sh
 19142431753a2cd8e5d1f6a36bdafe2e10af433cdc8a8df8761e041d5ca3fad3  scripts/govern/test/test-run-loop.sh
 1975f61a729f70f85ba562db52dc7b98e85f21c5282fbffc9bed42e2db8ff684  scripts/govern/test/test-events-statusline.sh
+1a07c942976a9ff2ca3ae71851d364811218d28aca73b7bace21a6ed89487c88  scripts/govern/test/test-agent-watchdog-guard.sh
 1a0cda296f84395ed5239db1fb08539b7bcd6757b142796307625d70d32a8b26  scripts/govern/test/test-disk-guard.sh
 1a3dcb4e05674fded91a2332d9b959c0a5dcfec7ab7d3532f6d09c447c21971c  scripts/govern/test/test-escalations.sh
 1a644e448665f20c6f2322bbe82fbc1dddc213fd7b924449b302917b4a2a5d53  scripts/govern/test/test-pending-waits.sh
@@ -1591,6 +1594,7 @@ b01d48f3683ee4de570103bffc8df9595b76c8ba6fbdc14de5905024a0896316  scripts/govern
 b0474d36df52786ef607016914c232096df96cfdf39530b2e460a210be9d0575  scripts/govern/test/test-purge-removed.sh
 b058498e2d10e24aff6c535f043c71158f7f684eeb7ca48952ae444011b23b20  scripts/govern/test/test-budget-exceeded-classification.sh
 b06404d51329870b8f9141e0ac0e7290f7cbcbceb2bd054bc395db4f69568bfd  scripts/govern/test/test-supervise-incremental.sh
+b0742048577ef8c31ab715083864c63e2312c674403b99de0a879dbde5ef0e14  scripts/govern/test/test-post-merge-check.sh
 b0e0c9ad62079922de9f8038cc21e7ba61cd7938b245f9548797f776460f0d4f  scripts/govern/test/test-valjob.sh
 b0f952bcf1f146973807035e99827b16e6903c02cb3eb17d0f23edd11ff85b1c  scripts/govern/test/test-validation-promote.sh
 b10bb63b211b26671937c6ed0f434bca1a0a8dbadc81e92f5df5c884bf6394e9  scripts/govern/test/test-driver-model-stamp.sh

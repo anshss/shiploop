@@ -4039,10 +4039,15 @@ govern::_bg_closed_ids() { # <child-jsonl>
   return 0
 }
 
-# The ledger's launches for <agent_id>, minus the tasks the transcript shows finished or stopped,
-# minus the ones whose result the stop guard already delivered. Prints the pending ids
-# space-separated, empty when none or when there is no ledger for this agent.
-govern::pending_bg_tasks_for() { # <agent_id> <agent_transcript_path> -> space-separated ids | empty
+# The ledger's launches for <agent_id>, minus the tasks the transcripts show finished or stopped,
+# minus the ones whose result the stop guard already delivered. $3 is an OPTIONAL second child
+# transcript mined for closed ids beside $2: on a TeammateIdle the payload only names the SESSION
+# transcript, whose lines are the driver's, while the teammate's own TaskStop tool_uses and its
+# tasks' terminal notifications (a Monitor's included) are written to its OWN subagent transcript
+# beside that session's: without it, a task the teammate stopped or that expired pins the
+# idle-block forever. Prints the pending ids space-separated, empty when none or when there is no
+# ledger for this agent.
+govern::pending_bg_tasks_for() { # <agent_id> <agent_transcript_path> [another_child_jsonl] -> space-separated ids | empty
   local id="${1:-}" tr="${2:-}" dir safe ledger launched closed
   [[ -n "$id" ]] || return 0
   dir="$(govern::bg_ledger_dir)"
@@ -4051,7 +4056,10 @@ govern::pending_bg_tasks_for() { # <agent_id> <agent_transcript_path> -> space-s
   [[ -s "$ledger" ]] || return 0
   launched="$(awk -F'\t' '$2 ~ /^[A-Za-z0-9_-]+$/ && !seen[$2]++ { print $2 }' "$ledger" 2>/dev/null || true)"
   [[ -n "$launched" ]] || return 0
-  closed="$( { cat "$dir/$safe.delivered" 2>/dev/null || true; govern::_bg_closed_ids "$tr"; } )"
+  closed="$( { cat "$dir/$safe.delivered" 2>/dev/null || true
+               govern::_bg_closed_ids "$tr"
+               govern::_bg_closed_ids "${3:-}"
+             } )"
   awk 'NR == FNR { if ($0 != "") gone[$0] = 1; next } !($0 in gone) { printf "%s%s", sep, $0; sep = " " }' \
     <(printf '%s\n' "$closed") <(printf '%s\n' "$launched") 2>/dev/null || true
   return 0
