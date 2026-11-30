@@ -580,6 +580,7 @@ d93a1f552026a7da2270913f57d9ec2bff93ecf027107c05e970d76f1178cb89  govern/select-
 34149738fc8862a34299d9995eacd77a91a173bf726d4f7fbe38d4a4d6bf74c9  govern/ship.sh
 3e37a981975980c66d3bbef92a59963c67762be5ba7102d34a3846139a9a191c  govern/ship.sh
 91ac571cdbb82a43626f09f9e836e4111b8f1d9ec55371690e5f3762dd71ecf5  govern/ship.sh
+b02069259ebb98e0e2224c61958974d0939897650d2891ba62fa2a70ab25f338  govern/ship.sh
 
 # -- govern/staleness-gate.sh --
 032d12ddfd16a09dc808d96a5f11afbe2d2f153f442a25dd7ee4cfe2c6f569ae  govern/staleness-gate.sh
@@ -1206,6 +1207,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 42703a36ec047969811aa24dab634b5fd8e060ea6f4e3484cf10aa234b77eb52  scripts/govern/test/test-agent-watchdog-guard.sh
 42734211f59b4bd913d7158f27bd6d750e1289a286fcec4e062ba0542f454a4f  scripts/govern/test/test-hub-context-pre-push.sh
 42eaa9cf6f36f8cc454feb8eef81857e70c616f7304aa9bbc00d77c7dcaa2865  scripts/govern/test/test-concurrency.sh
+432fa592f18595f6504f92433673a2efa20b6a92c30fd9db062c6810072d90da  scripts/govern/test/test-post-merge-check.sh
 4404603ea6d9264776c15ed88e1d5fd65421b6a5333e3ebc448491b549485547  scripts/govern/test/test-concurrency.sh
 44333c9ef85a48796c6c8f88c4f59598e1dbd467cc305b45bcc45473222db4c6  scripts/govern/test/test-flow-pipeline.sh
 446b06499af11249f6683985d56774980bf9c1b2aeeaa469d6731fe58e705b7b  scripts/govern/test/test-escalations.sh
@@ -1442,6 +1444,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 8ef0b50902495c5b1dff11f6a56da862aaff17e070b035ddfcbbeeb3fcd88dae  scripts/govern/test/test-precision-grade.sh
 8f73dd8adaf043fd58b5b16d92059297199ae687b94e9c56a7f67298d2d6799f  scripts/govern/test/test-flows-stamp-terminal.sh
 8f83b1772bfb23c0b4456e9e0745ef0676e2380db4656338a5de066f1d5b58fe  scripts/govern/test/test-wrap-in-place.sh
+8fa5e29286e49e700ea3b46f29f7d65480059b635f86990d5d57ba2a59308b79  scripts/govern/test/test-lint-tickets-tags.sh
 8fedb2bd85f4a14b3b0c734bc2e2afb831f8a29788472c9537925d2366cfd887  scripts/govern/test/test-config-check.sh
 90122ecaa98e2326fe3518888207acb1ca9870adfd2316dad36c38257cf7a574  scripts/govern/test/test-events-stale.sh
 904a2b5153ce935aa9f7bbb9069fbea767277846b3a60206b83358d3a4bb0943  scripts/govern/test/test-resolve-labs-select.sh
