@@ -177,7 +177,7 @@ for _k in "${DIR_KEYS[@]}"; do
     _label="$_k"
     if [[ "$_label" == "$ROOT_KEY" ]]; then _label="<root>"; fi
     REFUSALS+="  $_label: $_f"$'\n'
-  done < <(git -C "$_d" status --porcelain 2>/dev/null)
+  done < <(git -C "$_d" status --porcelain --untracked-files=all 2>/dev/null)
 done
 if [[ -n "$REFUSALS" ]]; then
   govern::die "untracked file(s) not named via --add (nothing staged, nothing committed):
