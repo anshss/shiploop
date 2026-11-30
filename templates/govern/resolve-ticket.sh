@@ -602,6 +602,24 @@ fi
 #
 #    An EMPTY or absent `.tickets` array is the single-ticket path and lands exactly as it always
 #    has: a worker that never named a group must not have to remember to omit the field. ─────────
+# The ticket's worktree still exists at landing time (step 6 tears it down), and cited evidence files
+# live in it untracked. Hand its path to land-resolution.sh so the validation record copies them into
+# the tracked sink first. No worktree found (already removed, a --no-merge re-run): nothing is passed.
+if [[ -z "${GOVERN_EVIDENCE_ROOT:-}" ]]; then
+  _ev_lib="$WS_ROOT/scripts/worktree/lib/registry.sh"
+  [[ -f "$_ev_lib" ]] && source "$_ev_lib"
+  _ev_path=""
+  if declare -F wt_registry_path_for >/dev/null 2>&1; then
+    for _ev_name in "$(cat "$GOVERNOR_DIR/dispatch-worktrees/$N" 2>/dev/null || true)" \
+                    "$(jq -r '.rootScope.worktree // ""' <<<"$report" 2>/dev/null || true)" "ticket-$N" "t$N"; do
+      [[ -n "$_ev_name" ]] || continue
+      _ev_path="$(wt_registry_path_for "$_ev_name" 2>/dev/null || true)"
+      [[ -n "$_ev_path" && -d "$_ev_path" ]] && break
+      _ev_path=""
+    done
+  fi
+  [[ -z "$_ev_path" ]] || export GOVERN_EVIDENCE_ROOT="$_ev_path"
+fi
 _group_tickets_n="$(jq -r '(.tickets // []) | length' <<<"$report" 2>/dev/null || echo 0)"
 LAND_SUCCEEDED=0
 _is_group=0

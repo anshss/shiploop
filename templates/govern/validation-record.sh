@@ -10,7 +10,8 @@
 #
 # Usage:
 #   validation-record.sh --ticket <N> --title <str> (--evidence <str> | --evidence-file <path>) \
-#     --source <label> --gating <machine|self> [--pr <repo#num> ...] [--print-path-only]
+#     --source <label> --gating <machine|self> [--pr <repo#num> ...] [--evidence-root <dir>] \
+#     [--print-path-only]
 #
 #   --ticket           the ticket number N (digits only)
 #   --title            the ticket title, used for the heading AND the slug
@@ -26,6 +27,8 @@
 #   --source           REQUIRED. who is calling this, e.g. "governor resolve (run 2026-09-09T...)" or
 #                       "interactive session": names the CALLER in the file's provenance line
 #                       instead of always claiming "the governor"
+#   --evidence-root    directory that relative paths cited in the evidence resolve against (default:
+#                       the caller's cwd). The resolve path passes the ticket's worktree.
 #   --print-path-only  compute and print the target path without writing anything (dry preview)
 #
 # Resolves the meta root the same way land-resolution.sh does (govern::meta_root) and writes
@@ -39,6 +42,16 @@
 # repo-relative path, exit 0. On a fresh write, prints that same repo-relative path. Either way,
 # stdout carries ONLY the path (nothing else), so a caller can capture it directly.
 #
+# EVIDENCE FILES: every path-shaped token in the evidence text (contains a `/`) that resolves to an
+# existing file or directory its git repo does not track (untracked or gitignored, or not in a repo
+# at all) is copied into <meta-root>/.claude/shiploop/validation/ticket-<N>-<slug>/ with its layout
+# preserved, and the record gains an `## Attachments` section mapping each cited path to the durable
+# copy. A worktree and `logs/investigations/` are both disposable, so a cited path there is gone
+# once the worktree is. A cited `logs/investigations/` path that does not exist, or a copy that
+# would push the attachments past GOVERN_VALIDATION_ATTACH_MAX_MB (default 20), is listed as
+# `NOT PRESERVED` (the latter with a loud stderr line). This never refuses: on the resolve path a
+# refusal is swallowed and would lose the whole record. Tracked paths are left alone.
+#
 # Kill switch: GOVERN_VALIDATION_RECORD=0 makes this a silent no-op (exit 0, nothing printed, nothing
 # written, nothing logged) for a workspace that wants the old governor-only behavior back.
 set -euo pipefail
@@ -49,6 +62,7 @@ if [[ "${GOVERN_VALIDATION_RECORD:-1}" == "0" ]]; then
 fi
 
 vr_ticket="" vr_title="" vr_evidence="" vr_evidence_file="" vr_source="" vr_gating="" vr_print_only=0
+vr_evidence_root=
 declare -a vr_prs=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -59,8 +73,9 @@ while [[ $# -gt 0 ]]; do
     --pr)              vr_prs+=("${2:?--pr requires a value}"); shift 2 ;;
     --source)          vr_source="${2:?--source requires a value}"; shift 2 ;;
     --gating)          vr_gating="${2:?--gating requires a value}"; shift 2 ;;
+    --evidence-root)   vr_evidence_root="${2:?--evidence-root requires a value}"; shift 2 ;;
     --print-path-only) vr_print_only=1; shift ;;
-    -h|--help) sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,56p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) govern::die "validation-record.sh: unknown argument: $1 (try --help)" ;;
   esac
 done
@@ -108,6 +123,58 @@ fi
 
 mkdir -p "$vr_dir"
 
+# Copies the untracked evidence files the text cites into the sink and prints one Attachments line
+# per cited path on stdout (everything else goes to stderr). Called after mkdir, never on a dry run.
+vr_harvest() {
+  local root="${vr_evidence_root:-$PWD}" att_rel="$1" att_dir="$2"
+  local cap_kb=$(( ${GOVERN_VALIDATION_ATTACH_MAX_MB:-20} * 1024 )) used_kb=0
+  local tok abs rel dest kb d tracked
+  [[ -d "$root" ]] || return 0
+  root="$(cd "$root" && pwd)"
+  while IFS= read -r tok; do
+    [[ "$tok" == */* ]] || continue
+    [[ "$tok" =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]] && continue
+    if [[ "$tok" == /* ]]; then abs="$tok"; else abs="$root/${tok#./}"; fi
+    if [[ ! -e "$abs" ]]; then
+      if [[ "$tok" =~ (^|/)logs/investigations/ ]]; then
+        printf '%s\n' "- \`$tok\` -> NOT PRESERVED (missing at record time)"
+      fi
+      continue
+    fi
+    case "$abs" in "$vr_dir"/*) continue ;; esac
+    if [[ -d "$abs" ]]; then d="$abs"; else d="$(dirname "$abs")"; fi
+    tracked=0
+    if git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+      if [[ -d "$abs" ]]; then
+        [[ -n "$(git -C "$d" ls-files -- . 2>/dev/null | head -n 1)" ]] && tracked=1
+      else
+        git -C "$d" ls-files --error-unmatch -- "$(basename "$abs")" >/dev/null 2>&1 && tracked=1
+      fi
+    fi
+    [[ "$tracked" -eq 0 ]] || continue
+    case "$abs" in "$root"/*) rel="${abs#"$root"/}" ;; *) rel="${abs#/}" ;; esac
+    case "/$rel/" in */../*) rel="$(basename "$abs")" ;; esac
+    dest="$att_dir/$rel"
+    kb="$(du -sk "$abs" 2>/dev/null | cut -f1)"; kb="${kb:-0}"
+    if [[ ! -e "$dest" ]]; then
+      if (( used_kb + kb > cap_kb )); then
+        govern::log "validation-record #$vr_ticket: NOT PRESERVED $tok (over the ${GOVERN_VALIDATION_ATTACH_MAX_MB:-20} MB attachment cap)"
+        printf '%s\n' "- \`$tok\` -> NOT PRESERVED (over size cap)"
+        continue
+      fi
+      mkdir -p "$(dirname "$dest")"
+      cp -R "$abs" "$dest" 2>/dev/null || { printf '%s\n' "- \`$tok\` -> NOT PRESERVED (copy failed)"; continue; }
+      used_kb=$(( used_kb + kb ))
+    fi
+    printf '%s\n' "- \`$tok\` -> \`$att_rel/$rel\`"
+  done < <(printf '%s' "$vr_evidence" | tr "\`\"'()[]<>,;" '\n' | tr -s '[:space:]' '\n' \
+             | sed -E 's/[.:!?*]+$//' | awk 'NF && !seen[$0]++')
+  return 0
+}
+
+vr_att_rel=".claude/shiploop/validation/ticket-$vr_ticket-$vr_slug"
+vr_att_lines="$(vr_harvest "$vr_att_rel" "$vr_dir/ticket-$vr_ticket-$vr_slug")"
+
 vr_pr_lines=""
 for vr_pr in ${vr_prs[@]+"${vr_prs[@]}"}; do
   [[ -n "$vr_pr" ]] || continue
@@ -138,6 +205,9 @@ esac
   printf 'durable record that survives that machine-local sink.\n\n'
   printf '## PR(s)\n%s\n' "$vr_pr_lines"
   printf '## Verdict / evidence\n\n%s\n\n' "$vr_evidence"
+  if [[ -n "$vr_att_lines" ]]; then
+    printf '## Attachments\n\nUntracked files the evidence cites, copied here so they outlive the worktree.\n\n%s\n\n' "$vr_att_lines"
+  fi
   printf -- '---\n> Auto-generated by `validation-record.sh` so the committed\n'
   printf '> `.claude/shiploop/validation/` sink is never empty for a passing validation. A human may\n'
   printf '> expand this with the full PASS/FAIL table from the raw investigations sink; a pointer in\n'

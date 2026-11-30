@@ -201,7 +201,8 @@ real run*, not a code change or an argument.
   the reaper SKIPS generic names, so an auto-named one bills as an orphan.
 - **Two evidence sinks, not interchangeable:** raw artifacts — screenshots, ground truth, command
   logs, ids, always the full PASS/FAIL `REPORT.md` — go in `logs/investigations/<slug>/`
-  (gitignored). `.claude/shiploop/validation/ticket-<N>-<slug>.md` (git-tracked) is the durable
+  (gitignored; cite each artifact's path in `validation.evidence` and resolve copies it into the
+  tracked sink before the worktree is removed). `.claude/shiploop/validation/ticket-<N>-<slug>.md` (git-tracked) is the durable
   summary: never hand-written, the governor promotes it on resolve from `validation.evidence` + the
   PR(s). The PASS/FAIL table goes in the PR **and** that field.
 - **If you genuinely cannot run it** here (unreachable resource, interactive credential, hardware,

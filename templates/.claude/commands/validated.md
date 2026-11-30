@@ -45,7 +45,9 @@ misrepresent what happened. Go run the thing first, or leave the ticket unvalida
      --pr <repo>#<number> \
      --source "interactive session" --gating self
    ```
-   Repeat `--pr` for each PR. Omit it entirely when there is none yet.
+   Repeat `--pr` for each PR. Omit it entirely when there is none yet. Cite any screenshot or log
+   file by path in the evidence: untracked files it names are copied into the tracked sink beside
+   the record (relative paths resolve against the current directory, or `--evidence-root <dir>`).
 
 `--gating self` is not optional and not a formality: it stamps the record as **self-attested**, meaning
 you asserted this evidence and nothing mechanical checked it. The resolve path passes `--gating machine`

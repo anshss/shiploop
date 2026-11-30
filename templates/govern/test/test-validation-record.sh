@@ -100,4 +100,34 @@ bash "$VR" --ticket 53 --title "gated machine" --evidence "e" --source "governor
 grep -q "Gating: machine-checked" "$T/.claude/shiploop/validation/ticket-53-gated-machine.md"
 assert_eq "$?" "0" "G: a machine-checked record says so in the file"
 
+# ── 7. evidence files: record, delete the worktree, the copy survives ───────────────────────────
+WT="$(mktemp -d)"
+( cd "$WT" && git init -q && git config user.email t@t && git config user.name t \
+  && printf 'logs/investigations/\n' > .gitignore && mkdir -p logs/investigations/ticket-1 src \
+  && printf 'PNGDATA' > logs/investigations/ticket-1/shot.png && printf 'code' > src/tracked.ts \
+  && git add .gitignore src/tracked.ts && git commit -qm init )
+ev="PASS, drove the UI: logs/investigations/ticket-1/shot.png and (src/tracked.ts), also logs/investigations/ticket-1/gone.png."
+out7="$(bash "$VR" --ticket 70 --title "attach case" --evidence "$ev" --source test --gating self --evidence-root "$WT" 2>/dev/null)"
+rm -rf "$WT"
+att="$T/.claude/shiploop/validation/ticket-70-attach-case"
+assert_eq "$(cat "$att/logs/investigations/ticket-1/shot.png" 2>/dev/null)" "PNGDATA" "7. the gitignored screenshot is readable from the sink after the worktree is deleted"
+assert_contains "$(cat "$T/$out7")" "## Attachments" "7. the record has an Attachments section"
+assert_contains "$(cat "$T/$out7")" "ticket-70-attach-case/logs/investigations/ticket-1/shot.png" "7. the record maps the cited path to its durable copy"
+assert_not_contains "$(cat "$T/$out7")" "tracked.ts\` ->" "7. a tracked path is not listed as an attachment"
+assert_eq "$(test -e "$att/src/tracked.ts" && echo y || echo n)" "n" "7. a tracked path is not copied"
+assert_contains "$(cat "$T/$out7")" "gone.png\` -> NOT PRESERVED (missing at record time)" "7. a missing logs/investigations path is marked NOT PRESERVED"
+
+# size cap: an attachment past the cap is skipped and marked
+WT="$(mktemp -d)"
+( cd "$WT" && git init -q && printf 'logs/\n' > .gitignore && mkdir -p logs/investigations \
+  && dd if=/dev/zero of=logs/investigations/big.bin bs=1024 count=2048 2>/dev/null )
+out8="$(GOVERN_VALIDATION_ATTACH_MAX_MB=1 bash "$VR" --ticket 71 --title "cap case" --evidence "see logs/investigations/big.bin" --source test --gating self --evidence-root "$WT" 2>/dev/null)"
+rm -rf "$WT"
+assert_contains "$(cat "$T/$out8")" "NOT PRESERVED (over size cap)" "7. an over-cap attachment is marked and skipped"
+assert_eq "$(test -e "$T/.claude/shiploop/validation/ticket-71-cap-case/logs/investigations/big.bin" && echo y || echo n)" "n" "7. an over-cap attachment is not copied"
+
+# --print-path-only stays write-free even with citable files
+out9="$(bash "$VR" --ticket 72 --title "dry" --evidence "see logs/investigations/x.png" --source test --gating self --print-path-only)"
+assert_eq "$(test -e "$T/.claude/shiploop/validation/ticket-72-dry.md" && echo y || echo n)" "n" "7. --print-path-only writes nothing"
+
 assert_done

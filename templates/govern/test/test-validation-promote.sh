@@ -111,4 +111,17 @@ assert_contains "$(cat "$SWEEP")" "lint-validation-refs.sh" "Stop hook runs the 
 assert_contains "$(cat "$BK")" ".claude/shiploop/validation" "bookkeep promotes into the committed validation sink"
 assert_contains "$(cat "$BK")" "validationDoc" "bookkeep records the greppable evidence pointer"
 
+# ── attachments: cited untracked evidence files ride the resolve commit and outlive the worktree ──
+mk_tickets; : > "$HIST"
+rm -f "$T/.claude/shiploop/validation"/ticket-41-*
+WT="$(mktemp -d)"
+( cd "$WT" && git init -q && printf 'logs/investigations/\n' > .gitignore && mkdir -p logs/investigations/ticket-41 \
+  && printf 'PNGDATA' > logs/investigations/ticket-41/shot.png )
+rpt='{"status":"resolved","pr":{"repo":"alpha","number":8},"newTickets":[],"lessonPatch":null,"validation":{"required":true,"ranLiveTest":true,"evidence":"PASS, screenshot logs/investigations/ticket-41/shot.png"}}'
+printf '%s' "$rpt" | GOVERN_EVIDENCE_ROOT="$WT" GOVERN_NO_PUSH=1 GOVERN_HISTORY_FILE="$HIST" GOVERN_TICKETS_FILE="$T/tickets.md" bash "$BK" 41 >/dev/null 2>&1
+rm -rf "$WT"
+attf=".claude/shiploop/validation/ticket-41-ordinary-code-fix/logs/investigations/ticket-41/shot.png"
+assert_eq "$(cat "$T/$attf" 2>/dev/null)" "PNGDATA" "attach: the cited screenshot is readable from the sink after the worktree is gone"
+assert_contains "$(cd "$T" && git log -1 --name-only --format= 2>/dev/null)" "$attf" "attach: the attachment is part of the resolve commit"
+
 assert_done
