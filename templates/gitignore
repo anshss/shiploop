@@ -43,6 +43,8 @@ governor/.claude-tools-support
 # (repo, sha, command key, timestamp), reused within a short TTL by post-merge-check.sh. Runtime
 # state, never source.
 governor/.post-merge-cache/
+# per-ticket worktree stamps the dispatch writes and resolve reads: runtime state, never source.
+governor/dispatch-worktrees/
 # Root lockfile policy — the ROOT uses ONE package manager (ROOT_PM in
 # scripts/lib/workspace.sh). The off-PM root lockfiles are ignored so a stray
 # `npm install` / `pnpm install` in the wrong PM can't commit a divergent root

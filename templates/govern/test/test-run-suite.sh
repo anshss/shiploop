@@ -38,7 +38,9 @@ bash -n "$RUNNER" || { echo "FAIL: run-suite.sh does not parse"; exit 1; }
 source "$RUNNER"
 
 T="$(mktemp -d)"
-trap 'rm -rf "$T"' EXIT
+# Reap a detached sleeper a fixture case left orphaned in its own process group:
+# the guard must not count it, so no sweep kills it on our behalf.
+trap 'if [ -f "$T/detach.pid" ]; then kill "$(cat "$T/detach.pid")" 2>/dev/null || true; fi; rm -rf "$T"' EXIT
 FX="$T/suite"
 LOGS="$T/logs"
 mkdir -p "$FX"
@@ -327,7 +329,45 @@ grep -q '^::error::test-la-leak leaked background fixture' "$T/labs-leak.out" \
   || { echo "FAIL: orphan leak not named in the labs subset summary"; cat "$T/labs-leak.out"; exit 1; }
 [ -f "$T/logs-leak/test-la-leak.orphans" ] \
   || { echo "FAIL: no .orphans record beside the rc file"; exit 1; }
+grep -q '^::error::test-la-leak leaked .*sleep 300' "$T/labs-leak.out" \
+  || { echo "FAIL: orphan error line does not carry the leaked command line"; cat "$T/labs-leak.out"; exit 1; }
+grep -Eq '[0-9]+ +1 +sleep 300' "$T/logs-leak/test-la-leak.orphans" \
+  || { echo "FAIL: .orphans record lacks pid, ppid and command"; cat "$T/logs-leak/test-la-leak.orphans"; exit 1; }
 echo "ok - no-orphans guard fires on a labs subset, named and recorded"
+
+# Negative: an ORPHANED long sleep in a DIFFERENT process group (the shape of a
+# sibling suite session's transient fixture) is never counted or killed by this
+# run's guard. The pgid scope is what keeps a concurrent second suite from being
+# blamed on whoever finishes last: job control gives the sleeper its own group,
+# the fixture orphan leaves it parented to init, and a following clean test's
+# sweep is where an unscoped guard would misattribute it. The outer trap reaps
+# the sleeper.
+FXD="$T/suite-detach"
+mkdir -p "$FXD"
+cat > "$FXD/test-lz-detach.sh" <<'EOF'
+#!/usr/bin/env bash
+set -m
+sleep 300 &
+sp=$!
+printf '%s\n' "$sp" > "$DETPID"
+exit 0
+EOF
+printf '#!/usr/bin/env bash\necho clean\nexit 0\n' > "$FXD/test-lzz-clean.sh"
+printf 'test-lz-detach\ntest-lzz-clean\n' > "$T/labs-detach.txt"
+set +e
+DETPID="$T/detach.pid" GOVERN_LABS_FILE="$T/labs-detach.txt" \
+  main --suite-dir "$FXD" --log-dir "$T/logs-detach" > "$T/labs-detach.out" 2>&1 || rc_det=$?
+set -e
+if [ "${rc_det:-0}" -ne 0 ]; then
+  echo "FAIL: guard blamed a detached different-pgid orphan on this run"; cat "$T/labs-detach.out"; exit 1
+fi
+[ -z "$(command grep -l . "$T/logs-detach"/*.orphans 2>/dev/null)" ] \
+  || { echo "FAIL: .orphans record written for a different-pgid orphan"; cat "$T/logs-detach"/*.orphans; exit 1; }
+DET_SP="$(cat "$T/detach.pid")"
+kill -0 "$DET_SP" 2>/dev/null \
+  || { echo "FAIL: guard killed a detached different-pgid orphan"; exit 1; }
+kill "$DET_SP" 2>/dev/null
+echo "ok - guard ignores an orphaned sleeper in another process group"
 
 unset GOVERN_LABS_FILE
 

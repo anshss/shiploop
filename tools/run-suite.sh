@@ -209,36 +209,52 @@ main() {
   # holds its stdout pipe open: a runner that captures test output via command
   # substitution then blocks on the orphan, not the test, so the suite hangs.
   # After each test file, sweep for fixture processes whose parent is gone
-  # (re-parented to init), kill them, and fail the run on any survivor the suite
-  # itself created. Only pids NEW since this invocation started are counted, so a
-  # stray that predates the run never blames a test. A leak is recorded as
-  # <name>.orphans beside the rc file: run_one runs in a subshell when --jobs > 1,
-  # so records cannot travel through shell variables. GOVERN_SUITE_NO_ORPHANS=0
-  # disables the guard (escape hatch, never needed on a clean host).
-  orphans_now() { # -> newline-separated sorted pids of orphaned fixture processes
-    local p ppid
+  # (re-parented to init) AND whose process group is this runner's, kill them,
+  # and fail the run on any survivor the suite itself created. The pgid, not pid
+  # lineage, is what scopes "the suite itself": a process group survives its
+  # parent's death, so an orphaned fixture still carries this runner's pgid,
+  # while a sibling suite run under job control gets its own group and is never
+  # counted or killed here. Only entries NEW since this invocation started are
+  # counted, so a stray that predates the run never blames a test. A leak is
+  # recorded as <name>.orphans beside the rc file: run_one runs in a subshell
+  # when --jobs > 1, so records cannot travel through shell variables.
+  # GOVERN_SUITE_NO_ORPHANS=0 disables the guard (escape hatch, never needed on
+  # a clean host).
+  orphans_now() { # -> sorted "pid ppid command" lines of this run's orphaned fixture processes
+    local p ppid pgid line
     for p in $(pgrep -f "$orphans_pat" 2>/dev/null); do
       ppid="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')"
       [ "$ppid" = "1" ] || continue
-      printf '%s\n' "$p"
+      if [ -n "$runner_pgid" ]; then
+        pgid="$(ps -o pgid= -p "$p" 2>/dev/null | tr -d ' ')"
+        [ "$pgid" = "$runner_pgid" ] || continue
+      fi
+      # Capture pid, ppid and command at LISTING time: the record must name the
+      # process even if it exits before the sweep's kill runs.
+      line="$(ps -o pid=,ppid=,command= -p "$p" 2>/dev/null | sed 's/^ *//')"
+      [ -n "$line" ] || line="$p $ppid"
+      printf '%s\n' "$line"
     done | sort -u
     return 0
   }
   sweep_orphans() { # <name> <log_dir>
-    local name="$1" ld="$2" now new p
+    local name="$1" ld="$2" now new line
     [ "${GOVERN_SUITE_NO_ORPHANS:-1}" = "1" ] || return 0
     now="$(orphans_now)"
     new="$(comm -13 <(printf '%s' "$base_orphans") <(printf '%s' "$now"))"
     [ -n "$new" ] || return 0
+    printf '%s\n' "$new" > "$ld/$name.orphans"
+    printf 'leaked background fixture process(es), killed by the no-orphans guard (pid ppid command):\n%s\n' "$new" >> "$ld/$name.log"
     # Plain TERM is enough: a fleet-monitor kills its own tail child on TERM, and
     # a sleep stub dies directly. No lib/common.sh here on purpose: it sources the
     # workspace config at source time, which a fixture suite dir cannot provide.
-    for p in $new; do kill "$p" 2>/dev/null || true; done
-    printf '%s\n' "$new" > "$ld/$name.orphans"
-    printf 'leaked background fixture process(es), killed by the no-orphans guard:\n%s\n' "$new" >> "$ld/$name.log"
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      kill "${line%% *}" 2>/dev/null || true
+    done <<< "$new"
     return 0
   }
-  local base_orphans orphans_pat
+  local base_orphans orphans_pat runner_pgid
   # The monitor half of the pattern is anchored on THIS suite's hub root: several
   # suites (parallel workers on one host) can run at once, and an unanchored
   # 'fleet-monitor.sh' match would blame this run for a sibling's leak. Long-sleep
@@ -248,6 +264,10 @@ main() {
     */scripts/govern/test)  orphans_pat="${suite_dir%/scripts/govern/test}/tools/fleet-monitor\.sh|$orphans_pat" ;;
     */templates/govern/test) orphans_pat="${suite_dir%/templates/govern/test}/tools/fleet-monitor\.sh|$orphans_pat" ;;
   esac
+  # The runner's own process group, captured once: orphans_now counts only
+  # ppid=1 processes sharing it. Empty (ps failed on a live $$) degrades to the
+  # unscoped check rather than counting nothing.
+  runner_pgid="$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')"
   base_orphans="$(orphans_now)"
 
   run_pass() { # <selected_file> <log_dir> <count:1 canonical, 0 reversed>
@@ -345,7 +365,7 @@ main() {
   for of in "$log_dir"/*.orphans ${rev_log:+"$rev_log"/*.orphans}; do
     [ -f "$of" ] || continue
     orphaned=$((orphaned + 1))
-    echo "::error::$(basename "$of" .orphans) leaked background fixture process(es) (killed by the no-orphans guard): $(tr '\n' ' ' < "$of")"
+    echo "::error::$(basename "$of" .orphans) leaked background fixture process(es) (killed by the no-orphans guard): $(tr '\n' ';' < "$of")"
   done
 
   if [ "$failed" -gt 0 ]; then
