@@ -135,7 +135,7 @@ either way: would knowing this save a future session 5+ min?
 ## Dispatch, natural language onto the session lane
 
 There is no `/govern` command, and there is no always-on loop behind it either. Dispatch runs
-inside YOUR session, one ticket at a time, near-zero Claude context throughout:
+inside YOUR session, one ticket at a time; the gates and the landing are scripts, and only the worker runs in a model session of its own:
 
 1. `npm run govern:dispatch -- <N>[,<N>...] [--model <alias>]` runs every pre-spawn gate (the scripts
    own the list), prints the verdict (`proceed` / `skip: <reason>` / `refuse: <reason>`) and, on
@@ -200,7 +200,7 @@ auto-merge on green CI. Graduate one repo at a time. (Absent/empty `GOVERN_AUTON
   `--setting-sources user` (drops the project's own hooks). `governor/preferences.md` defines the
   **hard-stops** (destructive git; prod data / destructive schema / secrets) that make a worker
   **park + escalate** instead of acting.
-- **Always ends:** `GOVERN_WORKER_TIMEOUT` (1h) bounds one worker. Across attempts,
+- **Always ends:** `GOVERN_AGENT_WALLCLOCK` (default 3600s) bounds one worker: past it `agent-watchdog-guard.sh` denies the worker's further tool calls, except landing via `govern:ship` and the report write. Across attempts,
   `GOVERN_MAX_TICKET_FAILS` (default 2 consecutive failed/timed-out/budget-exceeded dispatches) makes
   `pre-dispatch-check.sh` file an escalation and skip re-spawning instead of retrying forever.
 - **Progress-preserving:** only a cleanly-landed worktree is torn down (by `resolve-ticket.sh`);
@@ -298,28 +298,26 @@ shared scripts; tickets a session can dispatch semi-autonomously.
 
 Migrating meta-repo → Turborepo is only worth recommending once independent-deploy pain is concrete.
 
-## Baseline vs. production reference harness (intentional omissions)
+## What the templates install
 
-These templates are a deliberately-minimal baseline tracking the governor's core pipeline (named
-dispatch → spawn worker in a worktree → open PR → green-or-none auto-merge → deterministic
-bookkeeping → escalations, plus a manual audit you can run on demand). The production harness this
-skill was extracted from
-has accreted hardening refinements that only matter at *large, long, fleet-concurrent* scale — omitted
-here on purpose (each easy to port the day you hit its failure mode):
+The templates carry the governor's core pipeline (named dispatch → spawn worker in a worktree →
+open PR → green-or-none auto-merge → deterministic bookkeeping → escalations). They also install:
 
-| Feature | Reference harness has | The baseline does instead | Why safe to omit at first |
-|---|---|---|---|
-| **Monotonic ticket numbering** | `land-resolution.sh` allocates new numbers above a persisted high-water mark — deleting the top ticket then filing a new one leaves a gap | `this-file max + 1` — reuses a number if the previous top ticket was just deleted | Id reuse only bites when an in-flight PR references a now-recycled number; rare below high churn |
-| **Tolerant PR-head matching + same-run adoption** | `find_pr` tries exact `ticket-N` head, falls back to a tolerant regex, adopts a PR opened earlier in the same run | exact-head only (`--head "ticket-N"`) | A worker naming its branch exactly `ticket-<N>` (required) is always found by exact match |
-| **Tolerant worker-report extraction** | pulls the last balanced `{…}` object carrying `status` out of arbitrary text | whole final message must `jq`-parse as one object | A compliant worker emits only the JSON object; tolerance only rescues a drifting worker |
-| **Run-start preflight-main reconcile** | `preflight-main.sh` reconciles every repo onto clean `main` before a run | no preflight; trusts the checkout is on `main` | main-on-main SessionStart hook already warns on drift |
-| **Run-scoped worker logs** | `GOVERN_RUN_DIR` isolates each run's worker logs | flat per-ticket log paths | Stale-log confusion only appears across many re-runs of the same ticket |
+- **Monotonic ticket numbering.** `land-resolution.sh` allocates new numbers above the persisted
+  high-water mark in `governor/.ticket-seq`, so deleting the top ticket never recycles its number.
+- **Tolerant PR-head matching.** `govern::find_pr` matches an exact `ticket-N` (or neutral `sl-<hex>`)
+  head first, then any open-PR head containing `ticket-N` at a digit boundary, and adopts a PR a
+  worker opened but reported badly.
+- **Tolerant worker-report extraction.** The last balanced `{...}` object carrying `status` is pulled
+  out of arbitrary text.
+- **Main reconcile.** `preflight-main.sh` reconciles the root checkout onto `origin/main`; `npm run
+  sync` runs it, and so does `npm run preflight:main`.
 
-The self-improvement lane (`govern-improve.sh` / `govern-self-apply.sh`) was retired outright rather
-than kept leaner: `governor/improvements.md` in this baseline is operator-maintained notes on harness
-friction, with no automated observe→propose→apply pipeline behind it. Port rows above as their own
-template PRs to track the full harness; otherwise this table is the record of what's deliberately
-left out.
+Workers are in-session subagents, so there are no per-run worker log files to scope.
+
+The self-improvement lane (`govern-improve.sh` / `govern-self-apply.sh`) is not part of the
+templates: `governor/improvements.md` is operator-maintained notes on harness friction, with no
+automated observe→propose→apply pipeline behind it.
 
 ## Skill location
 

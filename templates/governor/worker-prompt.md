@@ -150,7 +150,7 @@ negative fails SILENTLY — an abandoned billable resource reads as a normal par
   returns nothing. Slow ≠ un-automatable; never park "inconclusive / human-driven".
 - **Slow provisioning → BLOCK-AND-POLL in THIS turn; NEVER `ScheduleWakeup` or end your turn on a
   background wait**: a worker gets NO re-invocation once its turn ends, so a verdict-less turn
-  reads as FAILED and burns the resource. Bounded `until` loop under `GOVERN_WORKER_TIMEOUT`, else
+  reads as FAILED and burns the resource. Bounded `until` loop that ends well inside `GOVERN_AGENT_WALLCLOCK` (default 3600s, past which your tool calls are denied), else
   PARK.
 - **Never end your turn parked on a background task's completion notification.** A completed
   background task reaches a worker only while that worker is mid-turn: an idle worker is never

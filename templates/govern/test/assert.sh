@@ -78,8 +78,6 @@ export GOVERN_SESSION_MODEL=opus
 # failure mode where GOVERN_ALLOW_CONCURRENT=1 leaks in and reddens the orphan sweep by design).
 export GOVERN_STALENESS_GATE=0       # pre-dispatch staleness skip
 export GOVERN_STALENESS_RUN_TESTS=0  # never execute a queue-authored command in a test run
-export GOVERN_EARLY_ABORT=0          # in-flight worker watchdog
-export GOVERN_RUN_MAX_TOKENS=0       # run-level spend ceiling (0 = off)
 export GOVERN_EVENTS=0               # fleet event log (lib/common.sh): OFF for the whole suite
 export GOVERN_OVERLAP_NUDGE=0        # dispatch-time overlap nudge: its own test opts back in
 export GOVERN_MERGED_PR_PROBE=0      # pre-dispatch merged-PR mirror probe (live gh): its own test opts back in

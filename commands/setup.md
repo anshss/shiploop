@@ -11,7 +11,7 @@ description: Scaffold a new shiploop workspace or upgrade one. Routine bumps -> 
 You are the meta-repo setup command. You convert the current folder into — or upgrade an existing —
 **meta-repo workspace**: an npm/pnpm/yarn/bun root (`ROOT_PM`, operator's choice) wrapping N
 independent git sub-repos, with cross-cutting tooling, parallel worktrees, a ticket queue, a governor
-(autonomous ticket loop), and the SessionStart/End/Stop hooks.
+(named-ticket dispatch plus resolve), and the SessionStart/End/Stop hooks.
 
 The full pattern is documented in the plugin's `SKILL.md` (read if you need context). All mechanical
 file writes are executed by `scaffold.sh` — you own the interview and judgment; it owns byte-level

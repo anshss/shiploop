@@ -42,6 +42,9 @@ session_id="$(get session_id)"
 # GOVERN_SESSION_OPTOUT_HOURS (default 6) makes this hook exit silently. Checked before the
 # once-per-session marker, so a skipped session never spends it. Read from the hook's environment,
 # before workspace.sh is sourced: set it in .claude/settings.json `env`.
+# Settings `env` is inherited by every subprocess the session starts (tests, eval gates, the post-merge
+# check), so a test that spawns a reader of this folder must set the variable itself; use a per-user
+# absolute path, not a shared /tmp one.
 if [ -n "${GOVERN_SESSION_OPTOUT_DIR:-}" ] && [ "$session_id" != "nosession" ]; then
   _optout="${GOVERN_SESSION_OPTOUT_DIR%/}/$session_id"
   if [ -f "$_optout" ]; then

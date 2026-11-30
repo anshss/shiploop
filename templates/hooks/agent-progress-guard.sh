@@ -82,8 +82,8 @@
 #   the advisor something to check against instead of nothing.
 #
 # SHIPS ON: GOVERN_AGENT_SUPERVISION defaults to 1, because an inert-by-default gate is the exact
-# defect this guard exists to avoid. GOVERN_AGENT_SUPERVISION=0 is the kill switch, same
-# idiom as GOVERN_EARLY_ABORT (root CLAUDE.md anti-pattern 12).
+# defect this guard exists to avoid. Setting GOVERN_AGENT_SUPERVISION=0 disables the guard
+# entirely.
 #
 # HARD CONSTRAINT: every signal is DETERMINISTIC, read straight off the child's OWN transcript. No
 # model call anywhere in this path: an "agent hook" that asked a model whether the child looks
