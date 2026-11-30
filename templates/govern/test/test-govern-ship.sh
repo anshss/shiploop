@@ -183,6 +183,29 @@ assert_eq "$rc3b" "0" "3b. a file named via --add is accepted, not refused"
 assert_contains "$(git -C "$CASE_T/alpha" show --stat HEAD)" "added.txt" "3b. the named file is part of the commit"
 rm -rf "$CASE_T"
 
+# a named file inside a brand-new directory stages without a `git add -N` workaround, and an
+# unnamed sibling in that same new directory is still refused by its own path
+setup_case
+mkdir -p "$CASE_T/alpha/newdir/sub"
+echo "retry = 3" > "$CASE_T/alpha/retry.conf"
+echo "new" > "$CASE_T/alpha/newdir/sub/added.txt"
+run_ship --add alpha/newdir/sub/added.txt 7; rc3c=$SHIP_RC
+assert_eq "$rc3c" "0" "3c. a named file under a brand-new directory is accepted"
+assert_contains "$(git -C "$CASE_T/alpha" show --stat HEAD)" "newdir/sub/added.txt" "3c. the named file is part of the commit"
+rm -rf "$CASE_T"
+
+setup_case
+mkdir -p "$CASE_T/alpha/newdir"
+echo "retry = 3" > "$CASE_T/alpha/retry.conf"
+echo "new" > "$CASE_T/alpha/newdir/added.txt"
+echo "stray" > "$CASE_T/alpha/newdir/stray.txt"
+head_before="$(git -C "$CASE_T/alpha" rev-parse HEAD)"
+run_ship --add alpha/newdir/added.txt 7; rc3d=$SHIP_RC
+assert_eq "$([ "$rc3d" -ne 0 ] && echo nonzero || echo 0)" "nonzero" "3d. an unnamed sibling in a new directory refuses"
+assert_contains "$SHIP_ERR" "newdir/stray.txt" "3d. the refusal names the sibling file, not the directory"
+assert_eq "$(git -C "$CASE_T/alpha" rev-parse HEAD)" "$head_before" "3d. no commit was made"
+rm -rf "$CASE_T"
+
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 # 4. rootScope: a root-level change commits on the worktree's own HEAD, never pushed, never a PR
 # ══════════════════════════════════════════════════════════════════════════════════════════════
