@@ -39,7 +39,7 @@
 #                            like a failing node selector.
 #   GOVERN_ECHO=1            print what would run, touch nothing, exit 0 (dry-run convention).
 #   GOVERN_POST_MERGE_CACHE  1 (default) = reuse a recorded PASS verdict when repo, merged sha and
-#                            the full check-command key (cmd + labs selector + env-strip config)
+#                            the full key (check command, the selected lab list or `full`, env-strip config)
 #                            all match and the record is younger than the TTL; a landing batch
 #                            resolves several PRs against the SAME merged ref, and re-proving an
 #                            unchanged ref is duplicated wall clock. 0 = always run the gate in
@@ -77,7 +77,7 @@ if [[ "${GOVERN_POST_MERGE_GATE:-1}" != "1" ]]; then
   exit 0
 fi
 # Per-repo check command: workspace.sh may define wsp_post_merge_cmd() (a case on the repo name,
-# e.g. the meta repo's bash -n sweep vs a sub-repo's lab gate); fall back to the global knob.
+# e.g. the meta repo's bash -n sweep vs a sub-repo's test gate); fall back to the global knob.
 if declare -F wsp_post_merge_cmd >/dev/null 2>&1; then
   CMD="$(wsp_post_merge_cmd "$REPO")"
 else
@@ -111,30 +111,22 @@ sha="$(git -C "$localdir" rev-parse --verify origin/main)" || {
   exit 8
 }
 
-# ── PASS reuse: a recorded PASS for THIS (repo, merged sha, check-command key) within the TTL is
-# reused instead of re-proving an unchanged ref (a landing batch resolves several PRs against the
-# same merged main; measured 2026-11-25: two full gates, ~15-20 min, against one merged sha). The
-# command key hashes the resolved cmd plus the labs-selector and env-strip knobs, the two parent
-# settings that change what the child actually runs or sees, so a changed knob can never reuse a
-# verdict recorded under the old one. One record per repo in governor/.post-merge-cache/ (runtime
-# state, gitignored). PASSes only are ever recorded, and a mismatched, expired or corrupt record
-# is IGNORED, never trusted: the only thing a stale entry can do is fail to apply.
-CACHE_ENABLED=1
-[[ "${GOVERN_POST_MERGE_CACHE:-1}" == "0" ]] && CACHE_ENABLED=0
-cmdhash="$(printf '%s\0%s\0%s' "$CMD" "${GOVERN_POST_MERGE_LABS_SELECT:-}" "${GOVERN_GATE_ENV_STRIP:-}" \
-  | { shasum -a 256 2>/dev/null || sha256sum 2>/dev/null; } | awk '{print $1}')"
-cachefile="$GOVERNOR_DIR/.post-merge-cache/$REPO"
-if [[ "$CACHE_ENABLED" == "1" && -s "$cachefile" ]]; then
-  cline="$(cat "$cachefile" 2>/dev/null || true)"
-  read -r c_sha c_hash c_ts _crest <<<"$cline" || true
-  now="$(date +%s)"
-  ttl="${GOVERN_POST_MERGE_CACHE_TTL:-1800}"
-  if [[ "$c_sha" == "$sha" && "$c_hash" == "$cmdhash" && "$c_ts" =~ ^[0-9]+$ ]] \
-     && (( now - c_ts >= 0 && now - c_ts < ttl )); then
-    cached_at="$(date -r "$c_ts" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date -d "@$c_ts" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || printf '%ss' "$c_ts")"
-    govern::log "post-merge-check: reuse PASS on $sha (cached at $cached_at)"
-    exit 0
-  fi
+# GOVERN_GATE_ENV_STRIP entries become a regex alternation and a variable-name filter, so each
+# must be a plain identifier prefix. An empty entry (a trailing comma) is dropped; any other
+# malformed entry refuses the gate rather than silently stripping nothing.
+strip_re='GOVERN_|WSP_'
+strip_extra=""
+if [[ -n "${GOVERN_GATE_ENV_STRIP:-}" ]]; then
+  IFS=',' read -r -a strip_entries <<<"$GOVERN_GATE_ENV_STRIP"
+  for strip_entry in ${strip_entries[@]+"${strip_entries[@]}"}; do
+    [[ -z "$strip_entry" ]] && continue
+    if ! [[ "$strip_entry" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      echo "[govern ERROR] post-merge-check: GOVERN_GATE_ENV_STRIP entry '$strip_entry' is not a variable-name prefix (letters, digits, underscore; no leading digit); refusing to run the gate with a strip list that would not apply" >&2
+      exit 8
+    fi
+    strip_extra="${strip_extra:+$strip_extra|}$strip_entry"
+  done
+  [[ -n "$strip_extra" ]] && strip_re="$strip_extra|$strip_re"
 fi
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/govern-post-merge-check.XXXXXX")"
@@ -177,14 +169,42 @@ elif [ -f "$tmp/check/eval/labs/select.js" ]; then
   fi
 fi
 
+# ── PASS reuse: a recorded PASS for THIS (repo, merged sha, check command, selected lab set,
+# env-strip config) within the TTL is reused instead of re-proving an unchanged ref (a landing
+# batch resolves several PRs against the same merged main, and a full gate is slow enough that
+# running it twice against one sha is waste). The decision comes after lab selection because the
+# selected set is what the child runs: a selector whose output changes between calls (an input read
+# from the environment, a forced-full request) must not reuse a verdict recorded for a smaller
+# set. No selection file keys as the fixed marker `full`. One record per repo in
+# governor/.post-merge-cache/ (runtime state, gitignored). PASSes only are ever recorded, and a
+# mismatched, expired or corrupt record is IGNORED, never trusted: the only thing a stale entry
+# can do is fail to apply.
+CACHE_ENABLED=1
+[[ "${GOVERN_POST_MERGE_CACHE:-1}" == "0" ]] && CACHE_ENABLED=0
+cmdhash=""
+cachefile="$GOVERNOR_DIR/.post-merge-cache/$REPO"
+if [[ "$CACHE_ENABLED" == "1" ]]; then
+  if [[ -n "$labsfile" ]]; then labs_key="$(cat "$labsfile" 2>/dev/null || true)"; else labs_key="full"; fi
+  cmdhash="$(printf '%s\0%s\0%s' "$CMD" "$labs_key" "${GOVERN_GATE_ENV_STRIP:-}" \
+    | { shasum -a 256 2>/dev/null || sha256sum 2>/dev/null; } | awk '{print $1}')"
+fi
+if [[ "$CACHE_ENABLED" == "1" && -s "$cachefile" ]]; then
+  cline="$(cat "$cachefile" 2>/dev/null || true)"
+  read -r c_sha c_hash c_ts _crest <<<"$cline" || true
+  now="$(date +%s)"
+  ttl="${GOVERN_POST_MERGE_CACHE_TTL:-1800}"
+  if [[ "$c_sha" == "$sha" && "$c_hash" == "$cmdhash" && "$c_ts" =~ ^[0-9]+$ ]] \
+     && (( now - c_ts >= 0 && now - c_ts < ttl )); then
+    cached_at="$(date -r "$c_ts" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date -d "@$c_ts" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || printf '%ss' "$c_ts")"
+    govern::log "post-merge-check: reuse PASS on $sha (cached at $cached_at)"
+    exit 0
+  fi
+fi
+
 govern::log "post-merge-check: running GOVERN_POST_MERGE_CMD on merged $REPO main ($sha)${PR:+, PR #$PR}"
 # Namespaces stripped from the CHILD env only (see "Child-env sanitization" in the header): this
 # script's own knobs above were already read from the parent env; the check command must not see
-# the calling session's.
-strip_re='GOVERN_|WSP_'
-if [[ -n "${GOVERN_GATE_ENV_STRIP:-}" ]]; then
-  strip_re="${GOVERN_GATE_ENV_STRIP//,/|}|$strip_re"
-fi
+# the calling session's. The strip list was built and validated before the gate ran.
 stripped_n="$(env | grep -cE "^(${strip_re})" || true)"
 govern::log "post-merge-check: sanitized gate child env (stripped $stripped_n var(s) matching ${strip_re})"
 if (

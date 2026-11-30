@@ -214,6 +214,7 @@ bash "$SCAFFOLD" --workspace-dir "$W8" --templates "$TEMPLATES" \
 first_gi="$(cat "$W8/.gitignore")"
 banner_count_1=$(grep -c "shiploop scaffolded additions" "$W8/.gitignore")
 assert_eq "$banner_count_1" "1" "8. exactly one banner after first (appending) run"
+assert_eq "$(grep -cxF 'governor/agents/' "$W8/.gitignore")" "1" "8. the merged gitignore ignores the per-machine worker usage records"
 
 bash "$SCAFFOLD" --workspace-dir "$W8" --templates "$TEMPLATES" \
   --component gitignore --yes >>/tmp/scaf-cfg-w8.log 2>&1

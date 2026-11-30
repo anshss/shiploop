@@ -400,7 +400,8 @@ print(json.dumps({
     # them. If no packet named in the prompt exists, lists every ticket in the call and is fresher
     # than GOVERN_DISPATCH_FRESH_HOURS (default 6), the hook cuts one the way govern:dispatch does:
     # the pre-dispatch gates first, then dispatch-packet.sh. A skip or refuse verdict is the one
-    # deny left, and it carries the verdict line. The `model` the call passed (none means sonnet) is
+    # deny left, and it carries the verdict line. The `model` the call passed (none means the model
+    # the spawned type's own definition names, sonnet when it names none) is
     # written into the packet's `Model:` line, never denied. Under an active model profile
     # (SHIPLOOP_MODEL_PROFILE) the call's agent type is written into a `Role:` line instead and a
     # `model` the call passed is not recorded: the model-router mod sets the model from the role
@@ -416,7 +417,14 @@ print(json.dumps({
       dp_gdir="$SELF_ROOT/scripts/govern"
       [ -f "$dp_gdir/dispatch-packet.sh" ] || dp_gdir="$SELF_ROOT/govern"
       if [ -n "$dp_csv" ] && [ -f "$dp_gdir/dispatch-packet.sh" ] && [ -f "$dp_gdir/pre-dispatch-check.sh" ]; then
-        dp_call_lc="$(printf '%s' "${agent_model:-sonnet}" | tr '[:upper:]' '[:lower:]')"
+        # No `model` on the call: the spawned type runs the model its own definition names, so the
+        # packet records that one (sonnet only when the definition or its model line is absent).
+        dp_call_model="$agent_model"
+        if [ -z "$dp_call_model" ] && [[ "$subagent_type" =~ ^[A-Za-z0-9_.-]+$ ]] \
+           && [ -f "$SELF_ROOT/.claude/agents/$subagent_type.md" ]; then
+          dp_call_model="$(awk '/^---[[:space:]]*$/ { if (++fm == 2) exit; next } fm == 1 && /^model:/ { sub(/^model:[[:space:]]*/, ""); print; exit }' "$SELF_ROOT/.claude/agents/$subagent_type.md" 2>/dev/null || true)"
+        fi
+        dp_call_lc="$(printf '%s' "${dp_call_model:-sonnet}" | tr '[:upper:]' '[:lower:]')"
         case "$dp_call_lc" in
           *haiku*) dp_alias="haiku" ;;
           *opus*) dp_alias="opus" ;;

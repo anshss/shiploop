@@ -14,14 +14,13 @@
 #      newline all survive
 #   6. a pre-populated conf is kept byte for byte, mode and all, and its contents never reach
 #      the installer's output
-#   7. a profile without WINDOW (the shipped claude one) yields no modelSettings and no
-#      CLAUDE_CODE_* exports, and calls the claude binary through `command`; a fixture profile
-#      covers odd ids, labels, and WINDOW present
+#   7. a profile without WINDOW yields no modelSettings and no CLAUDE_CODE_* exports; a fixture
+#      profile covers odd ids, labels, and WINDOW present; the family claude is refused
 #   8. refusals write nothing: ambiguous or misordered markers, an unknown family, a malformed
 #      profile, a tool copied out of the hub
 #   9. the launcher itself: refuses on placeholders naming the conf path, launches with the
 #      settings path, the hub path and its arguments otherwise, under bash and zsh
-#  10. a same-named function outside the block draws one warning; none draws none
+#  10. a same-named function outside the block refuses the run and writes nothing
 #  11. no arguments is a usage error
 #
 # This is a HUB-CONTEXT test: it runs the hub's tools/launcher-setup.sh against the hub's
@@ -176,12 +175,9 @@ assert_not_contains "$(cat "$H6/.shiploop/launchers/glm.conf")" "REPLACE_WITH_" 
 # ── 7. WINDOW-less and fixture profiles ──────────────────────────────────────────────────────
 H7="$ROOT/h7"; RC7="$H7/.zshrc"; mkdir -p "$H7"; : > "$RC7"
 run_installer "$H7" "$RC7" claude
-assert_eq "$rc" "0" "7. the shipped claude profile installs"
-assert_not_contains "$(cat "$H7/.claude/settings-claude.json")" "modelSettings" "7. no WINDOW: no modelSettings block"
-assert_not_contains "$(cat "$H7/.claude/settings-claude.json")" "autoCompactWindow" "7. no WINDOW: no autoCompactWindow anywhere"
-assert_contains "$(cat "$H7/.claude/settings-claude.json")" '{ "model": "claude-haiku-5-5", "label": "CLAUDE Haiku 5.5", "description": "Lookup tier" }' "7. no WINDOW: the description is the role tier alone"
-assert_not_contains "$(cat "$RC7")" "CLAUDE_CODE_" "7. no WINDOW: no CLAUDE_CODE_* exports in the block"
-assert_contains "$(cat "$RC7")" 'command claude --settings "$HOME/.claude/settings-claude.json"' "7. the claude family calls the binary through command (its own function would recurse)"
+assert_eq "$rc" "1" "7. the family claude is refused"
+assert_contains "$out" "no launcher is needed for 'claude'" "7. ...saying a plain claude launch needs none"
+[ ! -s "$RC7" ] && [ ! -e "$H7/.claude" ] && [ ! -e "$H7/.shiploop" ] && printf 'ok   - 7. ...and nothing was written\n' || { echo "FAIL - 7. the claude refusal wrote something"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
 
 P7="$ROOT/profiles"; mkdir -p "$P7"
 cat > "$P7/od.conf" <<'PROFILE'
@@ -194,6 +190,21 @@ ROLE_investigator="od-4-mini-32b[2m]"
 ROLE_worker="od-lite"
 TIER_ORDER="advisor investigator worker"
 PROFILE
+cat > "$P7/nw.conf" <<'PROFILE'
+FAMILY=nw
+PICKER="nw-big|nw-small"
+ROLE_advisor="nw-big"
+ROLE_investigator="nw-big"
+ROLE_worker="nw-small"
+TIER_ORDER="advisor investigator worker"
+PROFILE
+run_installer "$H7" "$RC7" nw "$P7"
+assert_eq "$rc" "0" "7. a profile without WINDOW installs"
+assert_not_contains "$(cat "$H7/.claude/settings-nw.json")" "modelSettings" "7. no WINDOW: no modelSettings block"
+assert_not_contains "$(cat "$H7/.claude/settings-nw.json")" "autoCompactWindow" "7. no WINDOW: no autoCompactWindow anywhere"
+assert_contains "$(cat "$H7/.claude/settings-nw.json")" '{ "model": "nw-small", "label": "NW Small", "description": "Worker tier" }' "7. no WINDOW: the description is the role tier alone"
+assert_not_contains "$(cat "$RC7")" "CLAUDE_CODE_" "7. no WINDOW: no CLAUDE_CODE_* exports in the block"
+assert_not_contains "$(cat "$RC7")" "command claude" "7. the block calls claude directly"
 run_installer "$H7" "$RC7" od "$P7"
 assert_eq "$rc" "0" "7. a fixture profile installs"
 assert_contains "$(cat "$H7/.claude/settings-od.json")" '{ "model": "od-4[1m]", "label": "OD 4", "description": "Advisor tier, 250K context" },' "7. label: first word uppercased, digits joined; description: highest tier role, window in K"
@@ -307,20 +318,25 @@ mv "$H9/.shiploop/launchers/glm.conf.away" "$H9/.shiploop/launchers/glm.conf"
 # ── 10. a same-named function outside the block ──────────────────────────────────────────────
 H10="$ROOT/h10"; RC10="$H10/.zshrc"; mkdir -p "$H10"
 printf '# rc\nglm() {\n  echo hand-written\n}\n' > "$RC10"
+cp "$RC10" "$ROOT/rc10.before"
 run_installer "$H10" "$RC10" glm
-assert_eq "$rc" "0" "10. a stray definition does not block the install"
-assert_contains "$out" "warning: $RC10 line 2 also defines glm()" "10. a same-named function outside the block draws one warning naming its line"
-assert_eq "$(grep -c 'warning:' <<<"$out")" "1" "10. exactly one warning"
-assert_contains "$(cat "$RC10")" '  echo hand-written' "10. the stray definition itself is left in place"
-run_installer "$H10" "$RC10" glm
-assert_eq "$(grep -c 'warning:' <<<"$out")" "1" "10. the warning repeats on a re-run, still once"
-run_installer "$H1" "$RC1" glm
-assert_not_contains "$out" "warning:" "10. no stray definition, no warning"
+assert_eq "$rc" "1" "10. a stray definition refuses the run"
+assert_contains "$out" "$RC10 line 2 defines glm() outside the shiploop launcher markers" "10. ...naming the file and the line"
+[ ! -e "$H10/.claude" ] && [ ! -e "$H10/.shiploop" ] && cmp -s "$RC10" "$ROOT/rc10.before" && printf 'ok   - 10. ...and nothing was written, the rc included\n' || { echo "FAIL - 10. the stray refusal wrote something"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
 # `function glm` and leading whitespace count; a longer name does not.
 printf '# rc\n  function glm () {\n}\nfunction glmx () {\n}\nglm_extra() {\n}\n' > "$RC10"
 run_installer "$H10" "$RC10" glm
-assert_contains "$out" "line 2 also defines glm()" '10. the zsh "function glm" spelling with leading whitespace counts'
-assert_eq "$(grep -c 'warning:' <<<"$out")" "1" "10. glmx and glm_extra do not count"
+assert_eq "$rc" "1" "10. the zsh \"function glm\" spelling with leading whitespace counts"
+assert_contains "$out" "line 2 defines glm()" "10. ...at its own line"
+printf '# rc\nfunction glm {\n}\n' > "$RC10"
+run_installer "$H10" "$RC10" glm
+assert_eq "$rc" "1" "10. \"function glm {\" with no parentheses counts"
+printf '# rc\nfunction glmx () {\n}\nglm_extra() {\n}\n' > "$RC10"
+run_installer "$H10" "$RC10" glm
+assert_eq "$rc" "0" "10. glmx and glm_extra do not count"
+# A definition inside the markers is the block itself, never a stray.
+run_installer "$H10" "$RC10" glm
+assert_eq "$rc" "0" "10. a re-run over its own block is not a stray"
 
 # ── 11. usage ────────────────────────────────────────────────────────────────────────────────
 out="$(HOME="$H1" bash "$INSTALLER" 2>&1)"; rc=$?

@@ -16,14 +16,16 @@
 #                                          this machine knows (BASE_URL, AUTH_TOKEN) as placeholders.
 #                                          Never read here, never printed, never overwritten
 #   $SHELL_RC (default ~/.zshrc)          one marked block defining <family>(), added or replaced
-#                                          in place. Nothing outside the markers is read or written
+#                                          in place. Nothing outside the markers is written
 #
 # The endpoint and the token live in the conf because they are secrets; the launcher reads that
 # file at launch and refuses to start while either value is still a placeholder.
 #
-# Before anything is written the whole run is validated: an unknown family, a malformed profile,
-# or an rc whose marked block cannot be found unambiguously (exactly one opening and one closing
-# marker, in that order) leaves every file untouched. Exit 0 installed, 1 refused, 2 usage.
+# Before anything is written the whole run is validated: an unknown family, the family `claude`
+# (a plain claude launch needs no launcher), a malformed profile, an rc whose marked block cannot
+# be found unambiguously (exactly one opening and one closing marker, in that order), or a
+# hand-written <family>() outside the markers leaves every file untouched. Exit 0 installed,
+# 1 refused, 2 usage.
 #
 # Reads from the hub checkout this script sits in: templates/lib/model-profiles/<family>.conf
 # (or GOVERN_MODEL_PROFILE_DIR when set), and the checkout's own path, embedded in the block as
@@ -59,6 +61,10 @@ esac
 case "$family" in
   *[!a-z0-9_]*|"") fail "family '$family' may hold only lowercase letters, digits and underscores" ;;
 esac
+
+# A plain claude launch needs no profile and no launcher; a claude() function that insists on an
+# endpoint and token would break subscription login and shadow any wrapper already defined.
+[ "$family" != "claude" ] || fail "no launcher is needed for 'claude': a plain claude launch uses no profile, so there is nothing to install"
 
 HUB="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 [ -f "$HUB/.claude-plugin/plugin.json" ] || fail "$HUB is not a shiploop hub checkout (no .claude-plugin/plugin.json); run this from the hub's tools/ directory"
@@ -225,10 +231,6 @@ render_settings "$PROFILE" > "$work/settings.json"
 # ── the launcher block ───────────────────────────────────────────────────────
 # A subshell, so the endpoint, the token and the aliases never reach the interactive shell.
 # Without WINDOW the CLI meters its own model names and the two context exports are left out.
-# A family called "claude" names the very binary the function calls, so that one goes through
-# `command` to reach the binary instead of itself.
-launch="claude"
-[ "$family" = "claude" ] && launch="command claude"
 
 {
   cat <<BLOCK
@@ -269,7 +271,7 @@ BLOCK
     export ANTHROPIC_DEFAULT_HAIKU_MODEL="$slot_haiku"
     # Lets the plugin's model-router mod map shiploop spawns to this family's models.
     export SHIPLOOP_MODEL_PROFILE="$family"
-    $launch --settings "\$HOME/.claude/settings-$family.json" --plugin-dir "$HUB" "\$@"
+    claude --settings "\$HOME/.claude/settings-$family.json" --plugin-dir "$HUB" "\$@"
   )
 }
 $CLOSE
@@ -324,11 +326,17 @@ else
   fi
 fi
 
-# Everything outside the block, for the stray-definition warning.
-outside="$(
-  [ -e "$SHELL_RC" ] || exit 0
-  awk -v mopen="$OPEN" -v mclose="$CLOSE" '$0 == mopen { skipping = 1; next } $0 == mclose { skipping = 0; next } !skipping' "$SHELL_RC"
-)"
+# A hand-written <family>() outside the markers would win or lose against the block by order of
+# definition, so it is refused rather than installed beside: remove it, or rename it, and re-run.
+if [ -f "$SHELL_RC" ]; then
+  stray="$(awk -v mopen="$OPEN" -v mclose="$CLOSE" -v fam="$family" '
+    $0 == mopen { skipping = 1; next }
+    $0 == mclose { skipping = 0; next }
+    skipping { next }
+    $0 ~ "^[ \t]*(function[ \t]+)?" fam "[ \t]*\\(\\)" || $0 ~ "^[ \t]*function[ \t]+" fam "([ \t{]|$)" { print FNR; exit }
+  ' "$SHELL_RC")"
+  [ -z "$stray" ] || fail "$SHELL_RC line $stray defines $family() outside the shiploop launcher markers; remove or rename that definition and re-run. Nothing was written"
+fi
 
 # ── write ────────────────────────────────────────────────────────────────────
 mkdir -p "$HOME/.claude"
@@ -362,11 +370,5 @@ case "$rc_state" in
   append)  say "rc:      $family launcher block added to $SHELL_RC" ;;
   replace) say "rc:      $family launcher block updated in $SHELL_RC" ;;
 esac
-
-# A hand-written launcher of the same name would win or lose by order of definition. Say so once.
-stray="$(printf '%s\n' "$outside" | grep -nE "^[[:space:]]*(function[[:space:]]+)?$family[[:space:]]*\(\)" | cut -d: -f1 | head -1 || true)"
-if [ -n "$stray" ]; then
-  echo "launcher-setup: warning: $SHELL_RC line $stray also defines $family(); remove that definition, it shadows the block or is shadowed by it" >&2
-fi
 
 say "done: open a new shell (or source $SHELL_RC) and run: $family"

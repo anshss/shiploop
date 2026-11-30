@@ -1,6 +1,6 @@
 ---
 name: worker-retry
-description: Resolve one queue ticket, or one named group of tickets sharing measured file paths, end to end (a `## #N` block in queue/tickets.md, or "work on 42"). Use for any ticket-shaped work item: implement in a worktree, open a PR, report. Never for a question, a lookup, or an investigation that feeds an answer.
+description: Retry ONE ticket that a `worker` already attempted and that failed or parked, after its report was read and the proposal corrected: the same job on the family's top model. Never a first attempt; a first attempt is always `worker`.
 model: opus
 tools: Bash, Read, Edit, Write, Glob, Grep, NotebookEdit, TodoWrite, Agent, Task, WebFetch, WebSearch, ToolSearch, Monitor, ScheduleWakeup, SendMessage, TaskCreate, TaskGet, TaskList, TaskOutput, TaskStop, TaskUpdate
 disallowedTools: mcp__*

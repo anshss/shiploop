@@ -21,6 +21,7 @@ aaa1c22be46574b7d811602454f41fba8c8d494146dc2b6853c7ee8a479fc816  .claude/agents
 
 # -- .claude/agents/worker-retry.md --
 4ddf2205fbcf55fe2013654215b673df0f0e87512dee9636df2ed91599a9c073  .claude/agents/worker-retry.md
+8519bf381702c874792c4440864c91cdad358774dea16648ce16be0b1d8372bf  .claude/agents/worker-retry.md
 
 # -- .claude/agents/worker.md --
 0053b475c69e403dd2b25a30bdaa5472db12e0c9c3deaeed8b358b7476bb7887  .claude/agents/worker.md
@@ -498,6 +499,7 @@ d898fd37679ee4476a6ebde445a17aa1ea3dd0f82a464e6b16a96e6ce44fc251  govern/merge-p
 f25ff7d1dbdf577e91db929b872899e5fd0378db41aff3b53b0e6b1d79c75242  govern/merge-pr.sh
 
 # -- govern/post-merge-check.sh --
+4d152dd04200e6bb8ba42a1bf4d269713f7469f455a5c7317fc73a2c794542e5  govern/post-merge-check.sh
 62bba8d7235500b8bd7f6461dbe1b38714c898260bbc37be3c6f0d29052c777c  govern/post-merge-check.sh
 6e1eaceb1683be327497511bcf5490b95ed0f5d73a47a5c3415a44348c965db8  govern/post-merge-check.sh
 7481861830950aa7de62c9f574fe469ec6b16dc9ef890f3c7e42231e5cf8980f  govern/post-merge-check.sh
@@ -713,6 +715,7 @@ f86a3d0d3b3db1e2ef8d169dbe637db5dc34b4ee407ef0e85e4cfbc02da36b97  hooks/learning
 22a07ed6c70cb922d337c9874927a6727f3412029ca1e3b7a2af7bd8621e45e6  hooks/router-posture-guard.sh
 24a0f4cd81604dc6c19c323bf172d26fa99234343f2a2ba7cf06acbd0f86d113  hooks/router-posture-guard.sh
 2895c8647ad77587105e9845e2d8361f21069194cacbf7bf804b6f803739b097  hooks/router-posture-guard.sh
+34c71e7fab62711881e7697792adaab9a6907b8c6f27793008b59fdded091b60  hooks/router-posture-guard.sh
 392e5b6ec720c5e0d577a91207b21498a330383c98b094f8e378d288980606e5  hooks/router-posture-guard.sh
 3ce298376c99002bed3277cd90f36a30fcf1e4100a228ca15d64646f94025f53  hooks/router-posture-guard.sh
 3da1d9547313e032650d844c330b498dfe012517d170f6bf3027d2bbbb6ddc6d  hooks/router-posture-guard.sh
@@ -828,6 +831,7 @@ cbb11549ebf7e1ee467947def4d0f6bbe303c173776f31a4309187109b68f5c7  lib/githooks.s
 # -- lib/model-profiles/glm.conf --
 0e1f03c8bbdc4d3e74caac871d2b343b4284308588d6f0ff7c47b59f352f2d8a  lib/model-profiles/glm.conf
 30a8d2981fadca5d1ac00351c9a423ed5ba0da80288d2ed51539913b915e80e7  lib/model-profiles/glm.conf
+5b08d0b0828db6eb54c9e06c3dca3494382aa66fb3720d6498b94d4d729e9a72  lib/model-profiles/glm.conf
 82e97a0baa852d3428a1a146ab1faf6f5c7f88e25685914998d1c351e929323a  lib/model-profiles/glm.conf
 
 # -- lib/preflight.sh --
@@ -1206,6 +1210,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 42703a36ec047969811aa24dab634b5fd8e060ea6f4e3484cf10aa234b77eb52  scripts/govern/test/test-agent-watchdog-guard.sh
 42734211f59b4bd913d7158f27bd6d750e1289a286fcec4e062ba0542f454a4f  scripts/govern/test/test-hub-context-pre-push.sh
 42eaa9cf6f36f8cc454feb8eef81857e70c616f7304aa9bbc00d77c7dcaa2865  scripts/govern/test/test-concurrency.sh
+432fa592f18595f6504f92433673a2efa20b6a92c30fd9db062c6810072d90da  scripts/govern/test/test-post-merge-check.sh
 4404603ea6d9264776c15ed88e1d5fd65421b6a5333e3ebc448491b549485547  scripts/govern/test/test-concurrency.sh
 44333c9ef85a48796c6c8f88c4f59598e1dbd467cc305b45bcc45473222db4c6  scripts/govern/test/test-flow-pipeline.sh
 446b06499af11249f6683985d56774980bf9c1b2aeeaa469d6731fe58e705b7b  scripts/govern/test/test-escalations.sh
@@ -1310,6 +1315,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 63edc66dbb5a537ac42e53b38da2616a373e860f95336dc063d9fc68e76cdd32  scripts/govern/test/test-resolve-unmerged-refusal.sh
 63f6f41f7e8fae56cfab42fc5aa3c710d9032db62f0eac4ec16e8671f306a1ea  scripts/govern/test/test-public-pr-hygiene.sh
 6489517bf514781d2c2a1a8faa6b8edb8d2e38f4fe0c8e28344359fe8560abfb  scripts/govern/test/test-bookkeep-missing-dir.sh
+64a4f0d369d619dc1430fda7c8d8895051787443106b817d0d0a91d4d4b53e8f  scripts/govern/test/test-update-keeps-local-hooks-and-ignores.sh
 64f6f1f98a5dd16ad81f149ece3855ab144944b3cd627bcf7603de621b6e856e  scripts/govern/test/assert.sh
 6518eaf62d7ef3a8e1c071d7ac4304f66266e4150f467f1e071baf45abb47449  scripts/govern/test/test-worker-agent-doctrine.sh
 65542d76dcdf2dd3c353ff3ec3099ada5477f252c9cfdb5daa7c3d1806d3e84a  scripts/govern/test/test-ticket-sweep.sh
@@ -1442,6 +1448,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 8ef0b50902495c5b1dff11f6a56da862aaff17e070b035ddfcbbeeb3fcd88dae  scripts/govern/test/test-precision-grade.sh
 8f73dd8adaf043fd58b5b16d92059297199ae687b94e9c56a7f67298d2d6799f  scripts/govern/test/test-flows-stamp-terminal.sh
 8f83b1772bfb23c0b4456e9e0745ef0676e2380db4656338a5de066f1d5b58fe  scripts/govern/test/test-wrap-in-place.sh
+8fa5e29286e49e700ea3b46f29f7d65480059b635f86990d5d57ba2a59308b79  scripts/govern/test/test-lint-tickets-tags.sh
 8fedb2bd85f4a14b3b0c734bc2e2afb831f8a29788472c9537925d2366cfd887  scripts/govern/test/test-config-check.sh
 90122ecaa98e2326fe3518888207acb1ca9870adfd2316dad36c38257cf7a574  scripts/govern/test/test-events-stale.sh
 904a2b5153ce935aa9f7bbb9069fbea767277846b3a60206b83358d3a4bb0943  scripts/govern/test/test-resolve-labs-select.sh

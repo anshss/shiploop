@@ -166,7 +166,7 @@ A launcher selects one with `SHIPLOOP_MODEL_PROFILE=<family>` (the installer bel
 
 - **The router.** The shiploop plugin carries a mod (`hooks/model-router.js`) whose `agent.spawn`
   hook reads the profile and hands each spawn the model for its role. The advisor never passes
-  `model`: it picks a type, and the type is the role. A type the profile holds no role for (a lens,
+  `model`: it picks a type, and the type is the role. A type the profile holds no role for (a custom agent type,
   `general-purpose`, `Explore`) is left alone and inherits the session's model, as does a resumed
   run. The mod needs Claude Code 2.1.287 or later and a session that has the plugin loaded
   (`/plugin install shiploop@shiploop`, or `claude --plugin-dir <this checkout>`).

@@ -18,7 +18,7 @@
 #      the call's type, a `model` the call passed is ignored, a packet cut under the other mode has
 #      its line converted, and the extra context names the role.
 #   6. the steer guard records a worker-retry dispatch like a worker's.
-#   7. worker-retry.md is worker.md under another name.
+#   7. worker-retry.md is worker.md under another name and a retry-only description.
 # The hook, the real dispatch scripts and the real common.sh run in stub roots; nothing touches the
 # network or a model.
 set -uo pipefail
@@ -332,10 +332,13 @@ assert_eq "$(steer general-purpose "")" "" "6. a non-worker dispatch records not
 # ── 7. worker-retry.md ────────────────────────────────────────────────────────────────────────
 AGENTS=""; for c in "$DIR/../../.claude/agents" "$DIR/../../../.claude/agents"; do [ -f "$c/worker-retry.md" ] && { AGENTS="$c"; break; }; done
 if [ -n "$AGENTS" ]; then
-  assert_eq "$(diff "$AGENTS/worker.md" "$AGENTS/worker-retry.md" | grep -c '^[<>]')" "4" \
-    "7. worker-retry.md differs from worker.md in exactly two lines"
-  assert_eq "$(diff "$AGENTS/worker.md" "$AGENTS/worker-retry.md" | grep '^[<>]' | sed -E 's/^..//' | sort | tr '\n' ' ')" \
-    "model: opus model: sonnet name: worker name: worker-retry " "7. those lines are the name and the model, nothing else"
+  body() { awk '/^---[[:space:]]*$/ { if (++fm == 2) { on = 1; next } } on' "$1"; }
+  assert_eq "$(body "$AGENTS/worker.md" | cksum)" "$(body "$AGENTS/worker-retry.md" | cksum)" \
+    "7. worker-retry.md has worker.md's body byte for byte"
+  assert_eq "$(diff "$AGENTS/worker.md" "$AGENTS/worker-retry.md" | grep '^[<>]' | sed -E 's/^..//' | grep -v '^description:' | sort | tr '\n' ' ')" \
+    "model: opus model: sonnet name: worker name: worker-retry " "7. outside the description the frontmatter differs in the name and the model only"
+  assert_not_contains "$(grep '^description:' "$AGENTS/worker-retry.md")" "Use for any ticket-shaped work item" "7. its description is retry-only, not worker's"
+  assert_contains "$(grep '^description:' "$AGENTS/worker-retry.md")" "Never a first attempt" "7. ...and says a first attempt is always worker"
   assert_eq "$(sed -n '2p' "$AGENTS/worker-retry.md")" "name: worker-retry" "7. it is named worker-retry"
   assert_eq "$(sed -n '4p' "$AGENTS/worker-retry.md")" "model: opus" "7. with no profile active it pins the retry at opus, the model a retry was dispatched with before profiles"
 else

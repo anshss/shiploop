@@ -76,14 +76,14 @@ mk_packet() { # <file> <heading-refs> <model-line> <created-epoch>
 NOW="$(date +%s)"
 cuts() { [[ -f "$FAKE/cuts.log" ]] && wc -l < "$FAKE/cuts.log" | tr -d ' ' || echo 0; }
 
-spawn() { # <prompt> [model] -> whatever the hook printed (empty = plain allow)
+spawn() { # <prompt> [model] [type] -> whatever the hook printed (empty = plain allow)
   python3 -c '
 import json, sys
-ti = {"subagent_type": "worker", "description": "dispatch", "prompt": sys.argv[1]}
+ti = {"subagent_type": (sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else "worker"), "description": "dispatch", "prompt": sys.argv[1]}
 if len(sys.argv) > 2 and sys.argv[2]:
     ti["model"] = sys.argv[2]
 print(json.dumps({"tool_name": "Agent", "session_id": "gate-test", "transcript_path": "/tmp/driver.jsonl", "tool_input": ti}))
-' "$1" "${2:-}" | bash "$FAKE/scripts/router-posture-guard.sh" 2>/dev/null
+' "$1" "${2:-}" "${3:-}" | bash "$FAKE/scripts/router-posture-guard.sh" 2>/dev/null
 }
 decision() { jq -r '.hookSpecificOutput.permissionDecision // "allow"' <<<"$1" 2>/dev/null || echo "?"; }
 ctx() { jq -r '.hookSpecificOutput.additionalContext // ""' <<<"$1" 2>/dev/null; }
@@ -150,5 +150,24 @@ rm -f "$PK7"; before="$(cuts)"
 out="$(GOVERN_DISPATCH_GATE=0 spawn "Resolve #7. Do the work.")"
 assert_eq "$out" "" "7. GOVERN_DISPATCH_GATE=0 is a no-op: plain allow"
 assert_eq "$(cuts)" "$before" "7. nothing is cut with the switch off"
+
+# 8. no model on the call: the packet records the model the spawned type's own definition names
+mkdir -p "$FAKE/.claude/agents"
+printf -- '---\nname: worker\nmodel: sonnet\n---\nbody model: opus\n' > "$FAKE/.claude/agents/worker.md"
+printf -- '---\nname: worker-retry\nmodel: opus\n---\n' > "$FAKE/.claude/agents/worker-retry.md"
+rm -f "$PK7"
+out="$(spawn "Resolve #7. Do the work." "" worker-retry)"
+assert_contains "$(cat "$PK7")" "Model: opus" "8. a bare worker-retry spawn records opus, the model its definition runs"
+assert_contains "$(ctx "$out")" "(Model: opus)" "8. ...and additionalContext says the same"
+rm -f "$PK7"
+out="$(spawn "Resolve #7. Do the work." "" worker)"
+assert_contains "$(cat "$PK7")" "Model: sonnet" "8. a bare worker spawn records sonnet"
+rm -f "$PK7"
+out="$(spawn "Resolve #7. Do the work." sonnet worker-retry)"
+assert_contains "$(cat "$PK7")" "Model: sonnet" "8. worker-retry with an explicit model records the call's model"
+rm -f "$PK7"
+rm -f "$FAKE/.claude/agents/worker-retry.md"
+out="$(spawn "Resolve #7. Do the work." "" worker-retry)"
+assert_contains "$(cat "$PK7")" "Model: sonnet" "8. a type whose definition file is absent falls back to sonnet"
 
 assert_done
