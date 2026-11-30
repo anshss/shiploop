@@ -137,6 +137,7 @@ vr_harvest() {
     if [[ "$tok" == /* ]]; then abs="$tok"; else abs="$root/${tok#./}"; fi
     if [[ ! -e "$abs" ]]; then
       if [[ "$tok" =~ (^|/)logs/investigations/ ]]; then
+        govern::log "validation-record #$vr_ticket: NOT PRESERVED $tok (missing at record time)"
         printf '%s\n' "- \`$tok\` -> NOT PRESERVED (missing at record time)"
       fi
       continue
