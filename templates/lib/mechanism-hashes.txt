@@ -585,6 +585,7 @@ d93a1f552026a7da2270913f57d9ec2bff93ecf027107c05e970d76f1178cb89  govern/select-
 34149738fc8862a34299d9995eacd77a91a173bf726d4f7fbe38d4a4d6bf74c9  govern/ship.sh
 3e37a981975980c66d3bbef92a59963c67762be5ba7102d34a3846139a9a191c  govern/ship.sh
 91ac571cdbb82a43626f09f9e836e4111b8f1d9ec55371690e5f3762dd71ecf5  govern/ship.sh
+b02069259ebb98e0e2224c61958974d0939897650d2891ba62fa2a70ab25f338  govern/ship.sh
 
 # -- govern/staleness-gate.sh --
 032d12ddfd16a09dc808d96a5f11afbe2d2f153f442a25dd7ee4cfe2c6f569ae  govern/staleness-gate.sh
@@ -650,8 +651,8 @@ d12d06f54a8d197010f63e5e3429adf215c6cf92b2d0b748771041b6b98c3b2a  govern/ticket-
 # -- govern/validation-record.sh --
 0b314b8292a1221cee4e20c2223a835100a0c22294283a6e9397adc717d4963a  govern/validation-record.sh
 2a611aa0acd9f8da40afcdbe2d5106ef3dd5594c26d0618723d927097c9f8534  govern/validation-record.sh
+bc3e15283e47ecf004e70169fcd04848c3332f56ebcf9f17b728a98857f34bc9  govern/validation-record.sh
 dbbb57e0ec91e67131c6299543ccba460bcd7e83d0214fe8a58f2267ef925d53  govern/validation-record.sh
-e52aed99d410ae3000118ed40f63db4f7e629251ebe4fae7f794571308a4442a  govern/validation-record.sh
 
 # -- govern/validations-pending-apply.sh --
 1648867e25699d2ca706f433631790500b308887b58dcd9d14db01677a0fd31c  govern/validations-pending-apply.sh
@@ -1535,6 +1536,7 @@ a6b2963e55f0bf3cc61c57a6bfd98bf35e0638a54ed608e34c77b0de871cd520  scripts/govern
 a6ce1210d23a6c8f0aabf71da02bfbecf60636a9b16b2c39116aba5a9a4269ba  scripts/govern/test/assert.sh
 a6d6369be228b892a1b5df71633c8993f74ed568c9b1ae8fdf1c2577dd13a7d9  scripts/govern/test/test-subrepo-hook-resilience.sh
 a70c24a551d221d11c51585513d1059ff4698ef97da37d145c0f97312e20a259  scripts/govern/test/test-learnings-digest.sh
+a744f3cb1fd22faae17c6fbc80049ab07d685f2ff0dda85bbb4e480e7c81bb2d  scripts/govern/test/test-govern-ship.sh
 a75e5c221adb7bfae78c5c7b2d5655d8d542ac3ad5b89bda06b97a4f256f9eef  scripts/govern/test/test-disposition-parse.sh
 a79f376133cbc46a57b9a068d8a1684b2d7894353a387e8a436f5e15c61b8c5c  scripts/govern/test/test-improve-triage.sh
 a80ffb13bbe8bda6294fcf857c11d819c0f4f0f731412200cf673e64caed5974  scripts/govern/test/test-lesson-placement.sh
