@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.20.33 - 2026-11-30
+
+### Fixed
+
+**Docs catch up with the 1.20.2x releases: retired mechanisms leave the docs, live knobs are documented, and two dead knobs leave the seed.**
+
+- README, SKILL.md, the setup command, the governor README and the seed appendix stop describing retired mechanisms as live: the manual audit (also removed from both how-it-works diagrams), a `supervise` script, the autonomous ticket loop and a forked `claude -p` driver. The appendix names the parse probe (`claude -p <flag> <value> </dev/null`, `govern::claude_flag_parses`) instead of a `--help` probe; `seed-hashes.txt` carries the new appendix, which reaches a fleet only where its appendix is byte-identical to a shipped version.
+- The worker's wall-clock cap is documented as `GOVERN_AGENT_WALLCLOCK` (default 3600s: `agent-watchdog-guard.sh` denies further tool calls past it, while landing via `govern:ship` and the report write still pass) in SKILL.md, SECURITY.md, CONTRIBUTING.md, the governor README and worker-prompt.md. `GOVERN_WORKER_TIMEOUT` is documented as what it is: the budget `flows-file.sh` flags slow-provision flows against, not enforced and not exported to workers.
+- The governor README's telemetry paragraph describes `govern:health` output (stdout, plus `--json`, `--run <id>` and `--last <N>`) and per-ticket `tokens` / `usageByModel` read from the worker's subagent transcript, with `model` on the ticket-history row; `worktree:new --adopt` is documented as handing back an existing worktree.
+- `GOVERN_EARLY_ABORT` and `GOVERN_RUN_MAX_TOKENS` had no readers and leave the workspace.sh seed, config-check.sh's knob list and the docs; an existing fleet's export lines stay and are inert. `GOVERN_EARLY_ABORT_TURNS` / `_REPEATS` are documented under `GOVERN_AGENT_SUPERVISION`.
+- CONFIGURATION.md gains rows for `GOVERN_POST_MERGE_LABS_SELECT`, `GOVERN_RM_CLEANUP_GATE`, `GOVERN_UPSTREAM_HARNESS_DIR` and `GOVERN_EXTERNALIZE_SUBREPO`, and the session opt-out rows (plus both reader hooks' comments) warn that settings `env` is inherited by every subprocess a session starts, so use a per-user absolute path rather than a shared `/tmp` one.
+- SKILL.md's baseline-versus-reference table is replaced by what the templates install: monotonic ticket numbering, tolerant PR-head matching, tolerant report extraction and the `preflight-main.sh` reconcile.
+- `common.sh` drops two helpers with no callers left: the `--tools` flag probe and the real-log-write guard.
+- VERSION, both manifests and CHANGELOG bumped; `mechanism-hashes.txt` regenerated.
+
+Validation: both PRs landed green on CI. The resolve-time post-merge gate passed all 213 tests on the docs PR's merged ref, then its no-orphans guard killed a leaked fixture process from test-agent-progress-finished under parallel load; a full rerun of the gate (forward and reversed order) on the same ref was clean.
+
 ## 1.20.32 - 2026-11-30
 
 ### Fixed
