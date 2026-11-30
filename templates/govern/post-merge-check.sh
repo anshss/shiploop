@@ -52,11 +52,13 @@
 #                            GOVERN_/WSP_ strip. A workspace whose own knobs live under another
 #                            prefix lists that prefix here.
 #
-# Child-env sanitization: the check command must prove MERGED MAIN, not "merged main as seen
-# through whatever env the session calling the resolve happened to carry". Every GOVERN_*/WSP_*
-# variable (kill switches included) and any GOVERN_GATE_ENV_STRIP prefix is removed from the
-# env the check command receives; this script's OWN knob reads (gate/cmd/echo/cache knobs) keep
-# coming from the parent env untouched. GOVERN_LABS_FILE is the one deliberate handoff, exported to
+# Child-env sanitization: the gate's children (the lab selector and the check command) must prove
+# MERGED MAIN, not "merged main as seen through whatever env the session calling the resolve
+# happened to carry". Every GOVERN_*/WSP_* variable (kill switches included) and any
+# GOVERN_GATE_ENV_STRIP prefix is removed from the env both receive; this script's OWN knob reads
+# (gate/cmd/echo/cache knobs) keep coming from the parent env untouched. The selector runs under
+# the same strip because a lab selection steered by an ambient var would run the check command
+# against the wrong lab set. GOVERN_LABS_FILE is the one deliberate handoff, exported to
 # the child only when a selector actually produced labs (empty and unset both mean "full suite",
 # the documented contract), so a no-selection gate child sees zero stripped-namespace vars at all.
 #
@@ -129,6 +131,15 @@ if [[ -n "${GOVERN_GATE_ENV_STRIP:-}" ]]; then
   [[ -n "$strip_extra" ]] && strip_re="$strip_extra|$strip_re"
 fi
 
+# The strip as `env -u` arguments, built once from the final pattern and shared by every gate child
+# (the lab selector and the check command): the same variable-name filter as the check-command strip,
+# so a malformed name in the environment is skipped rather than misread as an argument.
+sargs=()
+while IFS= read -r sv; do
+  [[ "$sv" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+  sargs+=(-u "$sv")
+done < <(env | grep -E "^(${strip_re})" | cut -d= -f1)
+
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/govern-post-merge-check.XXXXXX")"
 cleanup() {
   git -C "$localdir" worktree remove --force "$tmp/check" >/dev/null 2>&1 || true
@@ -151,7 +162,7 @@ labsfile=""
 SEL="${GOVERN_POST_MERGE_LABS_SELECT:-}"
 if [ -n "$SEL" ]; then
   git -C "$tmp/check" diff --name-only "${sha}^1" "$sha" > "$tmp/changed.txt" 2>/dev/null || true
-  if ( cd "$tmp/check" && eval "$SEL" --changed "$tmp/changed.txt" \
+  if ( cd "$tmp/check" && env ${sargs[@]+"${sargs[@]}"} bash -c "$SEL"' "$@"' _ --changed "$tmp/changed.txt" \
        > "$tmp/labs.txt" 2> "$tmp/select.log" ); then
     labsfile="$tmp/labs.txt"
     govern::log "post-merge-check: lab selection: $(tr '\n' ' ' < "$tmp/labs.txt")"
@@ -160,7 +171,7 @@ if [ -n "$SEL" ]; then
   fi
 elif [ -f "$tmp/check/eval/labs/select.js" ]; then
   git -C "$tmp/check" diff --name-only "${sha}^1" "$sha" > "$tmp/changed.txt" 2>/dev/null || true
-  if ( cd "$tmp/check" && node eval/labs/select.js --changed "$tmp/changed.txt" \
+  if ( cd "$tmp/check" && env ${sargs[@]+"${sargs[@]}"} node eval/labs/select.js --changed "$tmp/changed.txt" \
        > "$tmp/labs.txt" 2> "$tmp/select.log" ); then
     labsfile="$tmp/labs.txt"
     govern::log "post-merge-check: lab selection: $(tail -n 1 "$tmp/select.log")"
@@ -204,16 +215,12 @@ fi
 govern::log "post-merge-check: running GOVERN_POST_MERGE_CMD on merged $REPO main ($sha)${PR:+, PR #$PR}"
 # Namespaces stripped from the CHILD env only (see "Child-env sanitization" in the header): this
 # script's own knobs above were already read from the parent env; the check command must not see
-# the calling session's. The strip list was built and validated before the gate ran.
+# the calling session's, and the selector ran under the same strip. The list was built and
+# validated before the gate ran.
 stripped_n="$(env | grep -cE "^(${strip_re})" || true)"
 govern::log "post-merge-check: sanitized gate child env (stripped $stripped_n var(s) matching ${strip_re})"
 if (
   cd "$tmp/check"
-  sargs=()
-  while IFS= read -r sv; do
-    [[ "$sv" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
-    sargs+=(-u "$sv")
-  done < <(env | grep -E "^(${strip_re})" | cut -d= -f1)
   if [[ -n "$labsfile" ]]; then
     env ${sargs[@]+"${sargs[@]}"} GOVERN_LABS_FILE="$labsfile" bash -c "$CMD"
   else

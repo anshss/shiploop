@@ -18,6 +18,10 @@
 #   i. the PASS cache: a recorded PASS for (repo, merged sha, command key) within the TTL is
 #      reused without re-running the CMD; cache off, a changed key, an expired or corrupt record all
 #      run the gate in full; a FAIL is never recorded.
+#   k. the selectors run under the same sanitized child env: neither the node selector nor the
+#      override sees a GOVERN_*/WSP_* variable or a GOVERN_GATE_ENV_STRIP-prefix one (a lab
+#      selection steered by an ambient var would run the gate against the wrong lab set), while a
+#      plain variable survives and the selected labs equal a clean-env run.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -274,5 +278,48 @@ rungate_as "$SNIFFH" GOVERN_POST_MERGE_CACHE=0 GOVERN_GATE_ENV_STRIP=A-B
 assert_eq "$GATE_RC" "8" "j. a strip entry that is not a variable-name prefix refuses the gate"
 assert_contains "$GATE_ERR" "'A-B'" "j. ...naming the offending value"
 assert_eq "$(wc -c < "$LABLOG" | tr -d ' ')" "0" "j. ...and the CMD never ran"
+
+# ── k. the selectors run under the sanitized child env ──────────────────────────────────────────────
+# A selector that echoes the variable NAMES it received proves the strip: an ambient GOVERN_*/WSP_*
+# variable (or one under a GOVERN_GATE_ENV_STRIP prefix) must not reach either selector branch, or
+# the calling session could steer which labs the gate runs. The plain variable survives, and the
+# selection matches a clean-env run.
+ENVLOG="$T/envlog.txt"; export ENVLOG
+cat > "$T/pusher/eval/labs/select.js" <<'SELECTOR'
+const fs = require('fs');
+fs.writeFileSync(process.env.ENVLOG, Object.keys(process.env).sort().join('\n') + '\n');
+console.log('lab-envprobed');
+SELECTOR
+push_main eval/labs/select.js
+: > "$LABLOG"; rm -f "$ENVLOG"
+rungate_as "$LABSNIF" GOVERN_POST_MERGE_CACHE=0
+assert_eq "$GATE_RC" "0" "k. a clean-env node selector run: the gate passes"
+baseline="$(grep '^content=' "$LABLOG" | tail -1)"
+assert_contains "$baseline" "lab-envprobed" "k. ...and the clean-env selection is the fixture's own"
+: > "$LABLOG"; rm -f "$ENVLOG"
+rungate_as "$LABSNIF" GOVERN_POST_MERGE_CACHE=0 GOVERN_SOME_SESSION_KNOB=decoy WSP_SOME_SESSION_KNOB=decoy \
+  AWS_SESSION_TOKEN=decoy PLAIN_SESSION_VAR=keep GOVERN_GATE_ENV_STRIP=AWS_
+assert_eq "$GATE_RC" "0" "k. a hostile-env node selector run: the gate passes"
+assert_contains "$(cat "$LABLOG")" "$baseline" "k. ...and it selects the same labs as the clean-env run"
+assert_contains "$(cat "$ENVLOG")" "PLAIN_SESSION_VAR" "k. ...and the node selector saw the plain variable"
+assert_not_contains "$(cat "$ENVLOG")" "GOVERN_SOME_SESSION_KNOB" "k. ...and no GOVERN_ decoy reached the node selector"
+assert_not_contains "$(cat "$ENVLOG")" "WSP_SOME_SESSION_KNOB" "k. ...nor a WSP_ decoy"
+assert_not_contains "$(cat "$ENVLOG")" "AWS_SESSION_TOKEN" "k. ...nor a GOVERN_GATE_ENV_STRIP-prefix decoy"
+cat > "$T/selovr.sh" <<'OVR'
+#!/usr/bin/env bash
+env | cut -d= -f1 | sort > "$ENVLOG"
+printf 'lab-envprobed\n'
+OVR
+chmod +x "$T/selovr.sh"
+: > "$LABLOG"; rm -f "$ENVLOG"
+rungate_as "$LABSNIF" GOVERN_POST_MERGE_CACHE=0 GOVERN_POST_MERGE_LABS_SELECT="bash $T/selovr.sh" \
+  GOVERN_SOME_SESSION_KNOB=decoy WSP_SOME_SESSION_KNOB=decoy AWS_SESSION_TOKEN=decoy \
+  PLAIN_SESSION_VAR=keep GOVERN_GATE_ENV_STRIP=AWS_
+assert_eq "$GATE_RC" "0" "k. a hostile-env override selector run: the gate passes"
+assert_contains "$(cat "$LABLOG")" "$baseline" "k. ...and it selects the same labs as the clean-env run"
+assert_contains "$(cat "$ENVLOG")" "PLAIN_SESSION_VAR" "k. ...and the override selector saw the plain variable"
+assert_not_contains "$(cat "$ENVLOG")" "GOVERN_SOME_SESSION_KNOB" "k. ...and no GOVERN_ decoy reached the override selector"
+assert_not_contains "$(cat "$ENVLOG")" "WSP_SOME_SESSION_KNOB" "k. ...nor a WSP_ decoy"
+assert_not_contains "$(cat "$ENVLOG")" "AWS_SESSION_TOKEN" "k. ...nor a GOVERN_GATE_ENV_STRIP-prefix decoy"
 
 assert_done
