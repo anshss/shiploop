@@ -168,7 +168,22 @@ if [ "${GOVERN_BG_WAIT_GUARD:-1}" = "1" ] && [ -n "$agent_id" ]; then
     set +e
     command -v govern::pending_bg_tasks_for >/dev/null 2>&1 || exit 0
     govern::watchdog_denied "$transcript_path" && exit 0
-    pending="$(govern::pending_bg_tasks_for "$agent_id" "$transcript_path")"
+    # On TeammateIdle the payload names only the SESSION transcript, whose lines are the driver's;
+    # the teammate's own TaskStop tool_uses and its tasks' terminal notifications (a Monitor's
+    # expiry notice included) are written to its OWN subagent transcript beside that session, the
+    # same file the SubagentStop path receives as agent_transcript_path. Pass it alongside when it
+    # exists, so a task the teammate stopped or that already expired closes the pin instead of
+    # pinning the idle-block forever; absent it, degrade to the session transcript as before.
+    own=""
+    if [ "$idle" = "1" ]; then
+      own="$(dirname "$transcript_path")/subagents/agent-${safe_id}.jsonl"
+      if [ ! -f "$own" ] || [ "$own" = "$transcript_path" ]; then own=""; fi
+    fi
+    if [ -n "$own" ]; then
+      pending="$(govern::pending_bg_tasks_for "$agent_id" "$transcript_path" "$own")"
+    else
+      pending="$(govern::pending_bg_tasks_for "$agent_id" "$transcript_path")"
+    fi
     [ -n "$pending" ] || exit 0
     govern::bg_wait_reason "$agent_id" "$pending"
   )" || true

@@ -66,6 +66,11 @@ assert_eq "$(govern::pending_bg_tasks_for a1 "$T/closed.jsonl")" "mk3" \
 printf 'bk1\n' > "$LEDGER/a1.delivered"
 assert_eq "$(govern::pending_bg_tasks_for a1 "$T/empty.jsonl")" "bk2 mk3" "pending: a delivered result is not pending"
 rm -f "$LEDGER/a1.delivered"
+{ stopped bk1; } > "$T/own.jsonl"
+assert_eq "$(govern::pending_bg_tasks_for a1 "$T/empty.jsonl" "$T/own.jsonl")" "bk2 mk3" \
+  "pending: a TaskStop recorded only in an additional transcript clears the pin"
+assert_eq "$(govern::pending_bg_tasks_for a1 "$T/empty.jsonl")" "bk1 bk2 mk3" \
+  "pending: without the additional transcript the same task is still pending (negative control)"
 assert_eq "$(govern::pending_bg_tasks_for nobody "$T/empty.jsonl")" "" "pending: no ledger for the agent is no evidence"
 
 # ── the guard ────────────────────────────────────────────────────────────────────────────────
@@ -164,5 +169,45 @@ assert_eq "$rc" "2" "TeammateIdle: a pending task exits 2"
 assert_contains "$(cat "$T/stderr")" "still running: bq1" "TeammateIdle: the reason goes to stderr"
 MAXS=0 guard ag-q "$T/q1.jsonl" false TeammateIdle >/dev/null; rc=$?
 assert_eq "$rc" "0" "TeammateIdle: nothing pending exits 0 (negative control)"
+
+# ── TeammateIdle reads the teammate's own subagent transcript ────────────────────────────────
+# The real idle payload carries no agent_transcript_path: transcript_path is the SESSION
+# transcript, and the teammate's own turns (its TaskStop tool_uses, its tasks' terminal
+# notifications) are written beside it at subagents/agent-<agent_id>.jsonl, the same file the
+# SubagentStop path receives as agent_transcript_path. A Monitor's ledger row always has an empty
+# output-file column, so its expiry can never show a trailer; the `<status>` notice is what
+# closes it.
+guard_idle() { # <agent> <session-transcript>
+  printf '{"hook_event_name":"TeammateIdle","agent_id":"%s","agent_type":"worker","transcript_path":"%s","cwd":"%s","stop_hook_active":false}' \
+    "$1" "$2" "$T" \
+  | env TMPDIR="$T/state" GOVERN_BG_WAIT_GUARD="${KNOB:-1}" GOVERN_BG_WAIT_MAX_S="${MAXS:-3}" \
+        GOVERN_BG_WAIT_HOLD="${HOLD:-1}" bash "$GUARD" 2>"$T/stderr"
+}
+mkdir -p "$T/subagents"
+
+ledger_line idle-exp mx1 ""
+notice mx1 > "$T/subagents/agent-idle-exp.jsonl"
+MAXS=0 guard_idle idle-exp "$T/session.jsonl" >/dev/null; rc=$?
+assert_eq "$rc" "0" "idle: a Monitor expiry notice in the teammate's own transcript clears the pin (empty output-file column)"
+
+ledger_line idle-stop bs1 ""
+stopped bs1 > "$T/subagents/agent-idle-stop.jsonl"
+MAXS=0 guard_idle idle-stop "$T/session.jsonl" >/dev/null; rc=$?
+assert_eq "$rc" "0" "idle: a TaskStop recorded only in the teammate's own transcript clears the pin"
+
+ledger_line idle-run mr1 ""
+mon_event mr1 > "$T/subagents/agent-idle-run.jsonl"
+MAXS=0 guard_idle idle-run "$T/session.jsonl" >/dev/null; rc=$?
+assert_eq "$rc" "2" "idle: a per-event notice is not a close, a running Monitor still pins"
+assert_contains "$(cat "$T/stderr")" "still running: mr1" "idle: the running Monitor's reason goes to stderr"
+
+ledger_line idle-bash bb1 "$(outfile bb1 "")"
+MAXS=0 guard_idle idle-bash "$T/session.jsonl" >/dev/null; rc=$?
+assert_eq "$rc" "2" "idle: a genuinely running task with an output file still pins"
+
+ledger_line idle-none bn1 ""
+notice bn1 > "$T/session-none.jsonl"
+MAXS=0 guard_idle idle-none "$T/session-none.jsonl" >/dev/null; rc=$?
+assert_eq "$rc" "0" "idle: with no own transcript beside it, the session transcript still closes tasks"
 
 assert_done
