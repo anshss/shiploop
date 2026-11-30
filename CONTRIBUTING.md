@@ -67,7 +67,7 @@ wait $!
 Meaning:
 - `</dev/null` — the child never inherits your terminal's stdin; it cannot block on a prompt.
 - `>/tmp/out.log 2>&1` — both streams captured for assertion. Nothing leaks to the CI log unless the test fails and dumps it.
-- `&` + `wait $!` — the child is a background job so a hang is escapable (`GOVERN_WORKER_TIMEOUT` in production, `kill %1` in test), but the test still waits for its full exit status.
+- `&` + `wait $!` — the child is a background job so a hang is escapable (`kill %1` in test), but the test still waits for its full exit status.
 
 Follow this idiom for any new test that shells out to a mechanism script. A test that inherits the parent's TTY or does not `wait` will race the runner and produce flakes that only reproduce on CI.
 

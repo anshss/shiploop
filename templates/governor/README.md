@@ -177,7 +177,7 @@ There is no run-level ceiling. The operator naming tickets is the only
 bound on how many get worked in one sitting; per-ticket, `pre-dispatch-check.sh`'s failure-streak
 breaker (`GOVERN_MAX_TICKET_FAILS`, default 2 consecutive failed/timed-out/budget-exceeded attempts)
 files an escalation and stops re-spawning that ONE ticket rather than retrying it forever.
-- `GOVERN_AGENT_WALLCLOCK` (3600s) — the worker's wall-clock cap. `agent-watchdog-guard.sh` denies a
+- `GOVERN_AGENT_WALLCLOCK` (3600s): the worker's wall-clock cap. `agent-watchdog-guard.sh` denies a
   child's further tool calls past it (landing via `govern:ship` and the report write still pass); it
   does not kill the worker. `0` = unbounded.
 - `GOVERN_WORKER_TIMEOUT` (3600s) is not an enforced bound and is not exported into a worker's
