@@ -23,11 +23,6 @@
     </marker>
   </defs>
 
-  <!-- manual audit -->
-  <rect class="ghost" x="666" y="8" width="210" height="34" rx="17"/>
-  <text class="lbl" x="771" y="29" text-anchor="middle">manual audit · can halt</text>
-  <path class="dash" d="M771 42 V62"/>
-
   <!-- main row -->
   <rect class="box" x="22" y="68" width="178" height="72" rx="10"/>
   <text class="mono" x="111" y="96" text-anchor="middle">queue/tickets.md</text>

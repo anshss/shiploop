@@ -201,8 +201,8 @@ Three things worth knowing before you go looking for a bug in it:
   pid of its own, so a killed session or an OOM leaves a `worker_spawned` with no matching
   `worker_done` forever. Every reader arbitrates by AGE (`GOVERN_WORKER_STALE_S`, 2h by default):
   `govern:status` additionally appends a synthetic `status:"stale"` row past that bound so the log
-  self-heals. A driver (a real forked `claude -p` process, not a subagent) is a separate case and is
-  still arbitrated with `kill -0`.
+  self-heals. A `driver_spawned` row names an OS process with a pid and is arbitrated with `kill -0`
+  instead, though no launcher emits one today.
 - **The fold is last-event-wins per (run_id, agent_id)** for a worker, not spawned-minus-done. A
   retry is spawn → done → spawn, and a subtraction would call that worker idle.
 - **The monitor is deliberately stingy.** Every line it prints becomes a notification in the driver's
@@ -311,9 +311,10 @@ and only the operator makes that promise.
 
 ### `govern`: editing anything under `scripts/govern/` or `templates/govern/`
 
-- Never add a new `claude` flag to the dispatch path unguarded. Gate it on a CACHED `--help` probe,
-  never on a version compare: a version string reports what shipped, not what this binary supports,
-  and the probe reports the thing you actually need. Give the gate an env kill switch, and expose a
+- Never add a new `claude` flag to the dispatch path unguarded. Gate it on a cached parse probe
+  (`claude -p <flag> <value> </dev/null`, read the error; `govern::claude_flag_parses`), never on a
+  `--help` grep (it misses hidden flags) or a version compare: a version string reports what shipped,
+  not what this binary supports, and the probe reports the thing you actually need. Give the gate an env kill switch, and expose a
   `_GOVERN_<X>_SUPPORTED` pre-seed seam so the test suite can skip the probe (an unbounded probe on
   the dispatch path is also a hang risk, so bound it).
 - Diff the workspace copy against the hub template before fixing a govern-script defect

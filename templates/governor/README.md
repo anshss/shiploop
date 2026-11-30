@@ -4,8 +4,8 @@ A **governor** drives fresh per-ticket **`worker` subagents** over the tickets y
 operator job shrinks to: managing `queue/tickets.md`, choosing what to dispatch, answering
 `escalations.md`, and the two hard-stop decision classes. The governor itself is two
 **deterministic Bash scripts bookending a worker** (`pre-dispatch-check.sh` gates it,
-`resolve-ticket.sh` lands it): the gate and the landing spend ~zero Claude context, and the worker's
-own reasoning runs in an isolated subagent context that never touches the driver's.
+`resolve-ticket.sh` lands it): the gate and the landing are scripts that run no model, and the
+worker's own reasoning runs in an isolated subagent context that never touches the driver's.
 
 ## Run it
 There is no slash command. From your session, just say what you want worked: the session maps
@@ -60,7 +60,7 @@ is not a detached process making its own connection.
 - `decisions-log.md` — append-only record of dated operator decisions (audit / continuity reference);
   a recurring decision here graduates into a `preferences.md` rule.
 - `scripts/govern/*.sh`: the mechanism (gate / dispatch-packet / ship / await-ci / merge /
-  land-resolution / supervise / escalation lifecycle).
+  land-resolution / escalation lifecycle).
 - `queue/tickets-parked.md` — manual defer queue the governor ignores. A `defer` escalation answer
   auto-migrates a ticket here.
 - `claudemd-trim-proposals.md`: ranked, classified CLAUDE.md compression candidates awaiting your verdict (output;
@@ -177,8 +177,11 @@ There is no run-level ceiling. The operator naming tickets is the only
 bound on how many get worked in one sitting; per-ticket, `pre-dispatch-check.sh`'s failure-streak
 breaker (`GOVERN_MAX_TICKET_FAILS`, default 2 consecutive failed/timed-out/budget-exceeded attempts)
 files an escalation and stops re-spawning that ONE ticket rather than retrying it forever.
-- `GOVERN_WORKER_TIMEOUT` (3600s) — per-worker wall-clock; a stuck/offline worker is killed, not left
-  to stall. `0` = unbounded.
+- `GOVERN_AGENT_WALLCLOCK` (3600s) — the worker's wall-clock cap. `agent-watchdog-guard.sh` denies a
+  child's further tool calls past it (landing via `govern:ship` and the report write still pass); it
+  does not kill the worker. `0` = unbounded.
+- `GOVERN_WORKER_TIMEOUT` (3600s) is not an enforced bound and is not exported into a worker's
+  environment: only `flows-file.sh` reads it, as the budget a slow-provision flow is flagged against.
 
 ## Upstream-drift pre-gate (`GOVERN_PREGATE_DRIFT`, default `1` = on)
 
@@ -249,9 +252,9 @@ dispatching it separately.
   lost work — the PR (if opened) is safe on GitHub and the ticket stays in `queue/tickets.md`.
 - **Auto-resuming a preserved worktree on retry is retired with the headless launcher.** It used to
   re-enter a ticket's PRESERVED worktree/branch from a prior attempt instead of recreating one; a
-  worker dispatched today allocates fresh via `npm run worktree:new -- t<N>`, which errors on a path
-  that already exists rather than adopting it: clear the old one by hand first if you are re-running
-  a ticket that left one behind. There is no more shortcut that detects an already-open PR and skips
+  worker dispatched today runs `npm run worktree:new -- t<N>`, which errors on a path that already
+  exists; `--adopt` hands back that existing path instead, uncommitted edits and any
+  `.governor-notes.md` included, which is how a finisher resumes a preserved tree. There is no more shortcut that detects an already-open PR and skips
   straight to CI→merge without running a worker at all either, that adoption was loop-only machinery
   and is retired.
 - A clean interrupt (Ctrl-C / SIGTERM / sleep) leaves the in-flight ticket + worktree; re-running
@@ -265,11 +268,12 @@ A governor-health summary is available on demand, no manual log spelunking, comp
 `governor/ticket-history.jsonl` (the cross-run outcome log): **park rate**
 (resolved vs parked vs failed/timeout), **self-referential churn** (share of resolved tickets whose
 PR(s) only touched the harness / skill-template repos — governor self-work with near-zero product
-value, a known waste class), and **tokens-per-ticket** + cost (from the tokenjam-tagged worker
-token usage folded into each history entry). It's printed to the run log (`health | …` lines) and
-into `summary.md`, showing **this run vs the rolling all-time trend** so a waste class is visible
-*before* it dominates a run. Query it anytime: `<pm> run govern:health` (rolling), or
-`scripts/govern/govern-health.sh --json` / `--run <id>` / `--last <N>`. Token/churn columns populate
+value, a known waste class), and **tokens-per-ticket** (from the worker's subagent transcript, folded
+into each history entry as `tokens` and `usageByModel` by `resolve-ticket.sh`; `costUsd` stays null
+for an in-session worker). `govern-health.sh` prints it to stdout, showing **a run vs the rolling
+all-time trend** so a waste class is visible *before* it dominates. Query it anytime:
+`<pm> run govern:health` (rolling), or `scripts/govern/govern-health.sh --json` / `--run <id>` /
+`--last <N>`. Token/churn columns populate
 going forward (older history rows predate the enrichment and show as "no data in scope"). Which
 repos count as self-referential is `GOVERN_SELFREF_REPOS` (defaults to the merge-universe repos
 outside `$REPOS` — the meta-repo + any skill-template repo).
@@ -280,11 +284,13 @@ class of ticket actually succeed at sonnet?" has no answer, so any scope→tier 
 forever. So each history row also carries the **decision**: `model`, `effort`, `attempt` (1-based),
 and `usageSource`. `govern-health.sh` groups spend + resolve rate **by model** from those fields
 (`.byModel` in `--json`; a `by model :` block in the human output), which is the sizing table read off
-real runs. Nothing currently writes `model`/`effort`/`attempt`, so those fields sit null on every new
-row; `govern-health.sh`'s per-model breakdown still runs and stays correct against whatever rows do
-carry them. Mechanics:
+real runs. `resolve-ticket.sh` writes `model` from the worker's subagent transcript; `effort` and `attempt`
+stay null on every new row. `govern-health.sh`'s per-model breakdown stays correct against whatever
+rows do carry them. Mechanics:
 
-- **A killed attempt records its usage too.** A worker hard-killed before its verdict (wall-clock
+- **A killed attempt records its usage too, when a stream exists.** The stream path below applies
+  only to a worker that has a `worker.jsonl`; an in-session worker has none, and its usage comes from
+  its subagent transcript instead. A worker hard-killed before its verdict (wall-clock
   timeout, token budget, a stop signal) never emits the final `result` event that carries usage, so
   those rows used to be null — biased in the worst possible direction, since a failed attempt is
   exactly what proves a tier was too cheap. Tokens are now recovered from the per-turn
