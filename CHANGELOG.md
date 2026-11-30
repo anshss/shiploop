@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.20.34 - 2026-12-01
+
+### Fixed
+
+**The suite guard stops blaming bystander tests, the idle guard unblocks stopped teammates, and six more harness fixes land.**
+
+- `tools/run-suite.sh`'s no-orphans guard stops attributing other runs' strays to whichever test finished last: orphans are scoped to the runner's own process group (the pgid survives parent death, while a sibling suite gets its own), a nested run registers in a stamp directory so the outer guard defers to the nested run's own guard, a candidate survives a bounded settle re-check before it is recorded, and every record carries pid, ppid and the full command line instead of a bare pid that is gone by the time anyone reads it. Regression tests cover the detached different-pgid sleeper (never counted) and the transient-reaped fixture (never recorded).
+- The teammate idle-guard reads the teammate's own subagent transcript on the TeammateIdle path, so a background task the teammate itself stopped is seen as closed instead of pinning the idle-block forever; a Monitor ledger row with an empty output-file column also closes once the task is no longer in the live registry. The same fix is applied to the workspace root harness copy.
+- `post-merge-check.sh` builds its env-strip once and runs BOTH lab-selector branches under it, so ambient `GOVERN_*`/`WSP_*` variables (including a `GOVERN_GATE_ENV_STRIP`-prefixed one) can no longer change which labs a merged ref is validated against.
+- `dispatch.sh`'s worker-spawn summary reads the proposal with the pre-dispatch gate's own extractor, so a labelled proposal next to the placeholder no longer prints as empty; `file-ticket.sh` stops appending the placeholder when the body already carries its own proposal.
+- The wall-clock deny names the real remedy: a capped agent cannot be resumed (its clock is keyed on its agent id and never resets), so the advisor re-dispatches the ticket, which adopts the preserved worktree, raising `GOVERN_AGENT_WALLCLOCK` for that dispatch if the task needs longer; the governor README and worker-prompt.md say the same.
+- `worktree:new --adopt`'s refusal lists each holder as pid, ppid, elapsed time and full command line, with a line telling the operator to stop leftovers and re-run; nothing is killed automatically and the holder rule is unchanged.
+- `make-release.sh --dry-run` copies the working-tree CHANGELOG into the clone, so the documented flow (new section staged uncommitted) can actually pass a dry run and a stale section still fails it.
+- Four govern tests stop mis-reading host contention as failure: `test-bg-wait-guard`'s wall-clock bounds carry generous-but-bounded slack, and `test-lock-holder-pid`'s await polls until the holder file is non-empty (the claim writes the pid after creating the file) with a 15s ceiling.
+- `templates/gitignore` ignores `governor/dispatch-worktrees/` (per-ticket worktree stamps the dispatch writes and resolve reads: runtime state).
+
+Validation: the guard fix was driven by a 10-pair load reproduction (concurrent `--jobs 8` full suites, canonical plus reversed, each suite in its own process group): zero cross-suite events across 20 runs against 21 mis-attributions before the fix, every residual record one characterized transient shape, disclosed with counts in the PR. The idle-guard and selector fixes carry their own regression tests; the four-test de-timing was verified by three consecutive loaded full-suite runs with a parallel busy suite, zero failures across the scoped tests in both passes.
+
 ## 1.20.33 - 2026-11-30
 
 ### Fixed

@@ -1621,6 +1621,7 @@ b4fa630f5e3798281502e643182a4ef88cf377ea721e5cb642d9fdf408e4e332  scripts/govern
 b52d7bdce2ccac5864407b585e5a3c4a9c53a9a9d97c374e6e5db227d70cc611  scripts/govern/test/test-aborted-summary.sh
 b5c9b831edad585cf27fbeeeb2068cc11e39543332e8d3bc3e940f1ce5eece9d  scripts/govern/test/test-update-run-probe.sh
 b5df4d02d0eefd1d0d6bee06e33744ea50caa0b400fca040539df3f4bf4335cd  scripts/govern/test/test-claudemd-trim.sh
+b607523414d26fc2cf3250e7aadfba50953c4844b41232150591025887449025  scripts/govern/test/test-lock-holder-pid.sh
 b639cb4c8148f9b99862833555604da2c80b5c55cbba45888a686e5d73a21eda  scripts/govern/test/test-pre-commit-hook.sh
 b6652a57d1b0ad9d3ad3312bf0153f58dbd06e7db06e3ab181ef3351b881850c  scripts/govern/test/test-agent-watchdog-guard.sh
 b68b57694cd16f068c3cfda5abe0d5b32da5f4dc202eb8bfe6e10915395a96d8  scripts/govern/test/test-dual-lane-race.sh
@@ -1690,6 +1691,7 @@ cb07e5e60480d395b934fd834105a163da8bbc576767cd25cb0b8fcb04c25184  scripts/govern
 cbb2bf853d249649e2144714cbcbb8dd57f4f2a20fe7aebbec716fe6edaa65f4  scripts/govern/test/test-pending-bg-tasks.sh
 cbe686362c3b73b792fcb1a3ac7993a4e6d6c388ddeb325bfba148116073f45d  scripts/govern/test/assert.sh
 cc13959c0412dd61a5f393bfae1d29c3d6620d19d7ec515016097a5824e63a41  scripts/govern/test/test-worker-agent-doctrine.sh
+cc3c60b3ac26017b0c7cb734bcb0a4e6a6e8ad5da971187526e13d147a727a5e  scripts/govern/test/test-run-suite.sh
 cc451f04437b5c9bfc5f377d20048071735108eba28aab10fe357c5f6fa640fa  scripts/govern/test/test-worker-agent-doctrine.sh
 ccb85a92e38397960a0504728abb18cfe570b40b4b2a11ce5a78c2eb7d4494d9  scripts/govern/test/test-severity-parse-tolerant.sh
 cd0387a75a6627e85b05786ed2291535fcc5d610f636ddf234e53b29ddf2e4b8  scripts/govern/test/test-na-permanent-nudge.sh
@@ -1779,6 +1781,7 @@ e1fd0dc1459386ff4a23c739b7669ecf75c825c64ce2aa9f7c5922c3526f4e3a  scripts/govern
 e22d796676a13bef3be9e12c00ee3f939b0a2ad50c998d44a5aed5ee0ff72831  scripts/govern/test/assert.sh
 e2714052290e03185f169a8ada2d0d0507c6706d037ed8884deeb3f4b1e92506  scripts/govern/test/test-sync-templates-upper-bound.sh
 e2a714bbd3265a1ecb4d0e3c4dd5a47264ae3f6c98a2a398173741ffbfbec24d  scripts/govern/test/test-install-semaphore.sh
+e2a997ebceabfd2b7ae0d73311cc78f4aeb06b6315e1f661ac0d72ddc9e980dc  scripts/govern/test/test-bg-wait-guard.sh
 e2cbb593ab9baff596d97ac8ce00579de2dae83b08d5114bf1be52d88f2e2155  scripts/govern/test/test-session-end-order.sh
 e2db0c1bb6faa43f7172d11ac7ba6acd3d545e17019902a35402877e76830a7e  scripts/govern/test/test-subagent-usage.sh
 e2f34c3b3b011e5e377151574cb15498169eb632c6de2c5eb8bf7dab182aa760  scripts/govern/test/test-update-keeps-local-hooks-and-ignores.sh
