@@ -102,6 +102,11 @@ landing_call() {
 # state-file idiom router-posture-guard.sh already uses for its per-session warn/fanout counters.
 # Like those, this file is never swept: it is a few bytes per child the OS's own tmp cleanup
 # eventually reclaims, the same tradeoff already accepted for the counters it's modeled on.
+# A cap is a STOP, not a pause: the clock is keyed on agent_id and never resets, so a resumed
+# agent is denied at every call for the rest of its life. The deny says so and names the remedy:
+# the advisor re-dispatches the ticket, which adopts the preserved worktree, raising
+# GOVERN_AGENT_WALLCLOCK for that dispatch if the task needs longer. A SendMessage resume of a
+# capped agent buys nothing and is never the remedy.
 wallclock_cap="${GOVERN_AGENT_WALLCLOCK:-3600}"
 case "$wallclock_cap" in (*[!0-9]*) wallclock_cap=3600 ;; esac
 if [ "$wallclock_cap" != "0" ]; then
@@ -124,7 +129,7 @@ if [ "$wallclock_cap" != "0" ]; then
     if landing_call; then
       exit 0
     fi
-    deny "[AGENT WATCHDOG] wall-clock: this child (agent_id=${agent_id}, agent_type=${agent_type:-unknown}) has been running ~${elapsed}s, past the ${wallclock_cap}s cap (GOVERN_AGENT_WALLCLOCK). Do not start another tool call, except to land work you already finished: a govern:ship call and a Write under governor/reports/ still pass. Stop now and return your final response as your structured report: an honest status, and if you cannot finish, a filled escalation naming what is left and why. Raise GOVERN_AGENT_WALLCLOCK if this task genuinely needs longer."
+    deny "[AGENT WATCHDOG] wall-clock: this child (agent_id=${agent_id}, agent_type=${agent_type:-unknown}) has been running ~${elapsed}s, past the ${wallclock_cap}s cap (GOVERN_AGENT_WALLCLOCK). Do not start another tool call, except to land work you already finished: a govern:ship call and a Write under governor/reports/ still pass. Stop now and return your final response as your structured report: an honest status, and if you cannot finish, a filled escalation naming what is left and why. This agent cannot be resumed: its wall-clock is keyed on its agent_id and never resets, so every call after a resume is denied too. Name in the escalation that the advisor re-dispatches the ticket (npm run govern:dispatch -- <N> adopts this worktree with its uncommitted work), raising GOVERN_AGENT_WALLCLOCK for that dispatch if the task genuinely needs longer."
   fi
 fi
 

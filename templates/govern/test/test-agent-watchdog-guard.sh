@@ -8,7 +8,9 @@
 #      advisor/driver session's OWN tool calls must never be denied by this hook.
 #   2. Subagent, FRESH wall-clock (first call, no prior state) → not blocked.
 #   3. Subagent, STALE wall-clock (state file pre-seeded past the cap) → blocked, reason names
-#      both the elapsed time and the knob to raise.
+#      both the elapsed time and the remedy: the agent cannot be resumed (its clock never
+#      resets), the advisor re-dispatches. It no longer tells THIS agent to raise the knob.
+#   3b. A SECOND call past the cap with the same agent_id (the resume case) is denied again.
 #   4. Wall-clock kill switch (GOVERN_AGENT_WALLCLOCK=0) on the SAME stale state → not blocked.
 #   7. Under the cap → not blocked (a healthy child is never touched).
 #   8. Missing transcript_path/session_id → silent no-op, no crash. Absence of data is never
@@ -52,8 +54,17 @@ assert_eq "$out2" "" "a subagent's FIRST tool call is never past the wall-clock 
 echo $(( $(date +%s) - 4000 )) > "$TMPDIR/metarepo-agent-watchdog-wallclock-wc-stale"
 out3="$(payload wc-stale "$PROJ/s3.jsonl" s3 | env bash "$GUARD")"
 assert_contains "$out3" '"permissionDecision":"deny"' "past the wall-clock cap → the next tool call is denied"
-assert_contains "$out3" "GOVERN_AGENT_WALLCLOCK" "the deny reason names the knob to raise"
+assert_contains "$out3" "GOVERN_AGENT_WALLCLOCK" "the deny reason names the knob, raised for the re-dispatch"
+assert_contains "$out3" "cannot be resumed" "the deny says the agent itself cannot be resumed"
+assert_contains "$out3" "re-dispatch" "the deny names the remedy: the advisor re-dispatches the ticket"
+assert_not_contains "$out3" "Raise GOVERN_AGENT_WALLCLOCK" \
+  "the deny no longer offers raising the cap as a remedy for THIS agent"
 assert_contains "$out3" "wc-stale" "the deny reason identifies WHICH child tripped it"
+
+# ── 3b. The resume case: a second call past the cap with the same agent_id is denied again ─────
+out3b="$(payload wc-stale "$PROJ/s3.jsonl" s3 | env bash "$GUARD")"
+assert_contains "$out3b" '"permissionDecision":"deny"' \
+  "a second call past the cap with the same agent_id is denied again (the clock never resets)"
 
 # ── 4. Same stale state, kill switch GOVERN_AGENT_WALLCLOCK=0 ──────────────────────────────────
 out4="$(payload wc-stale "$PROJ/s3.jsonl" s3 | env GOVERN_AGENT_WALLCLOCK=0 bash "$GUARD")"

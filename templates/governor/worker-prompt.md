@@ -159,7 +159,10 @@ negative fails SILENTLY — an abandoned billable resource reads as a normal par
   the foreground with repeated short bounded calls under a total-wait cap you set before starting;
   if the wait does not fit that shape (or any longer wait outgrows it), report what shipped plus
   what is pending and stop. A leader SendMessage is the one exception: a message DOES re-invoke an
-  idle receiver, so waiting on a sent message is not this failure.
+  idle receiver, so waiting on a sent message is not this failure. A SendMessage resume re-invokes
+  an idle worker only while it is under the wall-clock cap: past the cap its clock is keyed on its
+  agent_id and never resets, so every post-resume call is denied and the advisor re-dispatches
+  instead (the deny text says so).
 - **About to wait on something long → say so in ONE line before you go quiet, naming what you wait
   on.** A background task you correctly must not poll (a test suite, a consult reply, a
   provisioning job) and a genuine stall look identical from outside: nobody watching your session

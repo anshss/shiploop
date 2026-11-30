@@ -179,7 +179,10 @@ breaker (`GOVERN_MAX_TICKET_FAILS`, default 2 consecutive failed/timed-out/budge
 files an escalation and stops re-spawning that ONE ticket rather than retrying it forever.
 - `GOVERN_AGENT_WALLCLOCK` (3600s): the worker's wall-clock cap. `agent-watchdog-guard.sh` denies a
   child's further tool calls past it (landing via `govern:ship` and the report write still pass); it
-  does not kill the worker. `0` = unbounded.
+  does not kill the worker. A capped worker is re-dispatched, never resumed: the cap is keyed on
+  agent_id and never resets, so a resumed worker is denied at every call; `npm run govern:dispatch
+  -- <N>` adopts the preserved worktree, with GOVERN_AGENT_WALLCLOCK raised for that dispatch if the
+  task needs longer. `0` = unbounded.
 - `GOVERN_WORKER_TIMEOUT` (3600s) is not an enforced bound and is not exported into a worker's
   environment: only `flows-file.sh` reads it, as the budget a slow-provision flow is flagged against.
 
