@@ -119,13 +119,24 @@ if [ -e "$WORKTREE_PATH" ]; then
     fi
 
     # No other process has its cwd inside the tree. Test seam: WORKTREE_ADOPT_HELD_OVERRIDE
-    # forces this branch without needing a real background process holding the tree.
+    # forces this branch without needing a real background process holding the tree. When
+    # holders are found, each is described with pid, ppid, elapsed time and command line, so
+    # the operator can tell a dead run's leftover from a live job without running ps by hand.
+    ADOPT_HOLDER_DETAIL=""
     if [ -z "$ADOPT_REFUSAL" ]; then
       if [ -n "${WORKTREE_ADOPT_HELD_OVERRIDE:-}" ]; then
-        ADOPT_REFUSAL="held by another agent (pids: ${WORKTREE_ADOPT_HELD_OVERRIDE})"
+        ADOPT_HOLDERS="${WORKTREE_ADOPT_HELD_OVERRIDE}"
       else
-        ADOPT_LIVE_PIDS="$(lsof -a +D "$WORKTREE_PATH" -d cwd 2>/dev/null | tail -n +2 | awk '{print $2}' | sort -u | tr '\n' ' ')"
-        [ -n "$ADOPT_LIVE_PIDS" ] && ADOPT_REFUSAL="held by another agent (pids: ${ADOPT_LIVE_PIDS% })"
+        ADOPT_HOLDERS="$(lsof -a +D "$WORKTREE_PATH" -d cwd 2>/dev/null | tail -n +2 | awk '{print $2}' | sort -u | tr '\n' ' ')"
+        ADOPT_HOLDERS="${ADOPT_HOLDERS% }"
+      fi
+      if [ -n "$ADOPT_HOLDERS" ]; then
+        ADOPT_REFUSAL="held by another agent (pids: $ADOPT_HOLDERS)"
+        for holder_pid in $(printf '%s' "$ADOPT_HOLDERS" | tr ' ' '\n'); do
+          holder_line="$(ps -o pid=,ppid=,etime=,command= -p "$holder_pid" 2>/dev/null)"
+          ADOPT_HOLDER_DETAIL="${ADOPT_HOLDER_DETAIL}  ${holder_line:-pid $holder_pid (gone or unlabeled, ps printed nothing)}
+"
+        done
       fi
     fi
 
@@ -175,6 +186,11 @@ if [ -e "$WORKTREE_PATH" ]; then
     fi
 
     echo "adoption refused ($ADOPT_REFUSAL): falling back to the path-exists error" >&2
+    if [ -n "$ADOPT_HOLDER_DETAIL" ]; then
+      printf '%s' "$ADOPT_HOLDER_DETAIL" >&2
+      echo "  stop any of these that are leftovers of a dead run, then re-run with --adopt;" >&2
+      echo "  a live validation job or worker child shows here too, so check before killing." >&2
+    fi
   fi
   echo "path already exists: $WORKTREE_PATH" >&2
   exit 1

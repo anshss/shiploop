@@ -86,6 +86,24 @@ assert_eq "$rc5" "1" "--adopt refused while another agent holds the tree"
 assert_contains "$out5" "held by another agent" "--adopt: names a live holder as the reason"
 assert_eq "$(cat "$T/wt/t99/alpha/wip.txt")" "dirty edit" "--adopt refusal: still leaves the dirty file untouched"
 
+# ── 5b. --adopt refused by a REAL holder: a background process whose cwd sits inside the
+# fixture worktree, exercising the actual lsof scan. The refusal must describe the holder well
+# enough to tell a dead run's leftover from a live job: pid, ppid, elapsed time, command line.
+# Needs lsof; without it only the seam-based case above runs, so skip with a named reason.
+if command -v lsof >/dev/null 2>&1; then
+  ( cd "$T/wt/t99/alpha" && exec sleep 300 ) &
+  holder_pid=$!
+  out5b="$(cd "$T" && bash "$NEW" t99 --skip-bootstrap --adopt 2>&1)"; rc5b=$?
+  kill "$holder_pid" 2>/dev/null; wait "$holder_pid" 2>/dev/null
+  assert_eq "$rc5b" "1" "--adopt refused by a real background holder"
+  assert_contains "$out5b" "held by another agent" "--adopt: a real holder is named as the reason"
+  assert_contains "$out5b" "sleep 300" "--adopt: the holder's command line appears in the detail"
+  assert_contains "$out5b" "check before killing" "--adopt: the detail ends with the operator guidance"
+  assert_eq "$(cat "$T/wt/t99/alpha/wip.txt")" "dirty edit" "--adopt real-holder refusal: the dirty file is untouched"
+else
+  printf 'skip - lsof not present, the real-holder detail case cannot run\n'
+fi
+
 # ── 6. worker-prompt.md documents how a worker treats notes found in an adopted tree. ─────────
 if WP="$(first_existing "$DIR/../../governor/worker-prompt.md" "$DIR/../../../governor/worker-prompt.md")"; then
   assert_contains "$(cat "$WP")" "worktree:new -- <name> --adopt" "worker-prompt.md documents the --adopt flag ($WP)"
