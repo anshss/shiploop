@@ -2030,9 +2030,8 @@ govern::repo_is_public() { # <repo-short-name> -> rc 0 public, 1 private/interna
   [[ "$v" == "public" ]]
 }
 
-# Bound (seconds) for the capability probes below (the --tools flag probe and the real-vs-stub
-# claude_bin check further down). A synchronous probe ahead of a real spawn's kill traps being
-# armed means a `claude` wrapper/shim that hangs would otherwise hang the ENTIRE spawn with no
+# Bound (seconds) for the parse probe below. A synchronous probe ahead of a real spawn's kill traps
+# being armed means a `claude` wrapper/shim that hangs would otherwise hang the ENTIRE spawn with no
 # cleanup path. 5s is ample: a parse probe errors out at argument validation and never reaches an
 # API call. Override via GOVERN_EDP_PROBE_TIMEOUT_S.
 _GOVERN_EDP_PROBE_TIMEOUT_S="${GOVERN_EDP_PROBE_TIMEOUT_S:-5}"
@@ -2060,42 +2059,12 @@ govern::claude_flag_parses() { # <bin> <flag> <value> -> rc 0 parses, 1 unknown/
   esac
 }
 
-# Capability probe: does $claude_bin support `--tools`? This
-# file ships to every fleet, the fleet's CLI version is not ours, and an unknown flag kills EVERY
-# worker at argument parsing (an outage that govern's failure classifier cannot even see). Same
-# run-scoped cache so a long run probes at most once.
-# Test seam: pre-seed _GOVERN_TOOLS_SUPPORTED=1|0 to skip the probe entirely.
-_GOVERN_TOOLS_PROBE_CACHE="${GOVERN_TOOLS_PROBE_CACHE:-${GOVERN_RUN_DIR:-$GOVERNOR_DIR}/.claude-tools-support}"
-govern::claude_supports_tools_flag() { # <claude_bin> -> rc 0 supported, 1 not
-  local bin="$1"
-  local cached=""
-  if [[ -n "${_GOVERN_TOOLS_SUPPORTED:-}" ]]; then
-    if [[ "$_GOVERN_TOOLS_SUPPORTED" == "1" ]]; then return 0; else return 1; fi
-  fi
-  [[ -f "$_GOVERN_TOOLS_PROBE_CACHE" ]] && cached="$(cat "$_GOVERN_TOOLS_PROBE_CACHE" 2>/dev/null || true)"
-  if [[ -z "$cached" ]]; then
-    # Parsed as `--tools <value>`: the value only has to be plausible, since a known flag exits
-    # at the missing-input check before the value is ever interpreted.
-    if govern::claude_flag_parses "$bin" '--tools' 'Bash'; then
-      cached="1"
-    else
-      cached="0"
-    fi
-    if [[ "${_GOVERN_EDP_TIMED_OUT:-0}" == "1" ]]; then
-      govern::log "claude CLI ($bin) flag probe TIMED OUT after ${_GOVERN_EDP_PROBE_TIMEOUT_S}s (possible hanging wrapper/shim), treating as unsupported this run; omitting --tools"
-    fi
-    mkdir -p "$(dirname "$_GOVERN_TOOLS_PROBE_CACHE")" 2>/dev/null || true
-    printf '%s' "$cached" > "$_GOVERN_TOOLS_PROBE_CACHE" 2>/dev/null || true
-  fi
-  if [[ "$cached" == "1" ]]; then return 0; else return 1; fi
-}
-
 # Run <cmd...> under a wall-clock bound, portably. Prefers the system `timeout` (always present on
 # Linux; also what a homebrew-coreutils macOS box exposes), then `gtimeout` (homebrew coreutils'
 # macOS-safe name), and falls back to the hand-rolled watchdog below when NEITHER is on PATH — so a
 # bare macOS box with no coreutils still gets a bound instead of an unbounded hang. Exits 124 on
 # expiry in every branch, mirroring GNU `timeout`, so the caller can tell "timed out" from "ran and
-# exited nonzero on its own". Shared by every capability probe above.
+# exited nonzero on its own". Used by the parse probe above.
 govern::run_bounded() { # <secs> <cmd...>
   local secs="$1"; shift
   if command -v timeout >/dev/null 2>&1; then
@@ -2134,56 +2103,6 @@ govern::_run_with_manual_timeout() { # <secs> <cmd...>
   cat "$out_file" 2>/dev/null
   rm -f "$out_file" 2>/dev/null || true
   return "$rc"
-}
-
-# ── Real-vs-stub claude_bin guard ──────────────────────────────────────────────────────────
-# 227+ files (re-verified as ~529) under the workspace's logs/govern/run-*/ticket-*/worker*.jsonl
-# turned out to be test-fixture output, not real worker sessions: an ad-hoc manual repro wired a
-# fake `claude` onto PATH/GOVERN_CLAUDE_BIN to poke at the harness by hand, without also exporting
-# GOVERN_WS_ROOT or GOVERN_LOG_ROOT (every test under templates/govern/test/ DOES export one of
-# those, via mk_ws_stub or inline, so the suite itself was never the source). WS_ROOT then silently
-# fell through to the real workspace and the fixture output landed in the real tree.
-#
-# Same parse-probe idiom as the capability checks above, but the point here is authenticity, not
-# a specific flag: the real CLI parses `--max-turns` and stops at its missing-input validation,
-# behavior a hand-rolled fixture script has no reason to reproduce (a fixture faking only a
-# plausible `--help` banner fails here). `--max-turns` is itself hidden from `--help` on some CLI
-# versions yet parses on the real binary, so this check never depends on help output. Cached the
-# same way (run-scoped file) so a long run probes at most once.
-# Test seam: pre-seed _GOVERN_REAL_CLAUDE_BIN=1|0 to skip the probe entirely.
-_GOVERN_REAL_BIN_PROBE_CACHE="${GOVERN_REAL_BIN_PROBE_CACHE:-${GOVERN_RUN_DIR:-$GOVERNOR_DIR}/.claude-real-bin}"
-govern::claude_bin_is_real() { # <claude_bin> -> rc 0 real CLI, 1 stub/unrecognized
-  local bin="$1" cached=""
-  if [[ -n "${_GOVERN_REAL_CLAUDE_BIN:-}" ]]; then
-    if [[ "$_GOVERN_REAL_CLAUDE_BIN" == "1" ]]; then return 0; else return 1; fi
-  fi
-  [[ -f "$_GOVERN_REAL_BIN_PROBE_CACHE" ]] && cached="$(cat "$_GOVERN_REAL_BIN_PROBE_CACHE" 2>/dev/null || true)"
-  if [[ -z "$cached" ]]; then
-    if govern::claude_flag_parses "$bin" '--max-turns' '1'; then
-      cached="1"
-    else
-      cached="0"
-    fi
-    mkdir -p "$(dirname "$_GOVERN_REAL_BIN_PROBE_CACHE")" 2>/dev/null || true
-    printf '%s' "$cached" > "$_GOVERN_REAL_BIN_PROBE_CACHE" 2>/dev/null || true
-  fi
-  [[ "$cached" == "1" ]]
-}
-
-# Refuses a write under the REAL, unconfigured log root ($WS_ROOT/logs/govern — i.e. both
-# GOVERN_LOG_ROOT and GOVERN_WS_ROOT unset) when claude_bin doesn't look like the real CLI. A
-# normal production spawn is untouched (no override, but a real claude_bin passes the probe
-# above); a hermetic test is untouched (mk_ws_stub always exports GOVERN_WS_ROOT, and every
-# non-mk_ws_stub test that actually spawns exports GOVERN_LOG_ROOT). Only the exact ad-hoc
-# the dangerous combination — real-tree resolution plus a fixture/stub binary — is refused, and
-# only unless the caller opts in with GOVERN_ALLOW_REAL_LOG_WRITE=1.
-govern::guard_real_log_write() { # <claude_bin>
-  local bin="$1"
-  [[ -n "${GOVERN_WS_ROOT:-}" ]] && return 0
-  [[ -n "${GOVERN_LOG_ROOT:-}" ]] && return 0
-  [[ "${GOVERN_ALLOW_REAL_LOG_WRITE:-0}" == "1" ]] && return 0
-  govern::claude_bin_is_real "$bin" && return 0
-  govern::die "refusing to write worker logs under the real log root ($LOG_ROOT): claude_bin ($bin) does not look like the real Claude Code CLI, and this is exactly how fixture pollution happened. Export GOVERN_WS_ROOT or GOVERN_LOG_ROOT to a scratch dir for a manual/test repro, or set GOVERN_ALLOW_REAL_LOG_WRITE=1 to proceed anyway."
 }
 
 # The branch name a worker should use for ticket N on a given repo: neutral `sl-<hex>` on a PUBLIC

@@ -267,7 +267,7 @@ if [ -f "$ROOT/governor/.ticket-seq" ]; then
   git -C "$ROOT" config user.name t
   git -C "$ROOT" commit -qm "fixture: ticket-seq"
 fi
-out="$(env -u GOVERN_RUN_DIR -u GOVERN_VIS_CACHE -u GOVERN_TOOLS_PROBE_CACHE bash "$TOOL" 2>&1)"; rc=$?
+out="$(env -u GOVERN_RUN_DIR -u GOVERN_VIS_CACHE bash "$TOOL" 2>&1)"; rc=$?
 assert_eq "$rc" "0" "23. bare run (no GOVERN_RUN_DIR) exits 0"
 assert_eq "$(git -C "$ROOT" status --porcelain -- governor/ | wc -l | tr -d ' ')" "0" \
   "23. nothing untracked under governor/ after a bare run"
