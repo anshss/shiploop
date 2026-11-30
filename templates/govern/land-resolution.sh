@@ -522,7 +522,7 @@ fi
 # itself never clobbers a pre-existing (hand-written, richer) summary: we capture whatever
 # repo-relative path it printed (freshly written OR already-kept) so the pointer (step 6) is
 # recorded either way, exactly as before.
-vdoc=""; vdoc_rel=""
+vdoc=""; vdoc_rel=""; vdoc_att=""
 ranlive="$(printf '%s' "$report" | jq -r '.validation.ranLiveTest // false' 2>/dev/null || echo false)"
 evidence="$(printf '%s' "$report" | jq -r '.validation.evidence // ""' 2>/dev/null || true)"
 if [[ "$ranlive" == "true" && -n "$evidence" ]]; then
@@ -542,9 +542,14 @@ if [[ "$ranlive" == "true" && -n "$evidence" ]]; then
   vdoc_rel="$(bash "$DIR/validation-record.sh" \
     --ticket "$N" --title "${ticket_title:-validation}" --evidence "$evidence" \
     --source "governor resolve (run $(basename "${GOVERN_RUN_DIR:-manual}"))" --gating machine \
+    ${GOVERN_EVIDENCE_ROOT:+--evidence-root "$GOVERN_EVIDENCE_ROOT"} \
     ${vr_pr_args[@]+"${vr_pr_args[@]}"})" \
     || { govern::log "bookkeep #$N: validation-record.sh failed, continuing the resolve without a sink record"; vdoc_rel=""; }
-  if [[ -n "$vdoc_rel" ]]; then vdoc="$meta_root/$vdoc_rel"; fi
+  if [[ -n "$vdoc_rel" ]]; then
+    vdoc="$meta_root/$vdoc_rel"
+    # attachments the record copied in (cited evidence files) sit beside it and ride the same commit
+    vdoc_att="${vdoc%.md}"
+  fi
 fi
 
 # 4. Commit (in the dir holding tickets.md — the main checkout in real use), then publish.
@@ -567,6 +572,7 @@ pr="$(printf '%s' "$report" | jq -r '
   for pf in ${patched_files[@]+"${patched_files[@]}"}; do git add "$pf" && commit_paths+=("$pf"); done   # lesson target + (on overflow) CLAUDE-APPENDIX.md
   git add "$SEQ_FILE" 2>/dev/null && commit_paths+=("$SEQ_FILE")  # high-water mark (absolute path; no-op if outside repo, e.g. tests)
   [[ -n "$vdoc" ]] && git add "$vdoc" 2>/dev/null && commit_paths+=("$vdoc")  # promoted validation summary (absolute path)
+  if [[ -n "$vdoc_att" && -d "$vdoc_att" ]]; then git add -f -- "$vdoc_att" && commit_paths+=("$vdoc_att"); fi
   if [[ ${#commit_paths[@]} -gt 0 ]]; then
     git commit -q -m "docs(tickets): resolve #$N ($pr)" -- "${commit_paths[@]}" || true
   else

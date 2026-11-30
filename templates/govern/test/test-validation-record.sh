@@ -100,4 +100,57 @@ bash "$VR" --ticket 53 --title "gated machine" --evidence "e" --source "governor
 grep -q "Gating: machine-checked" "$T/.claude/shiploop/validation/ticket-53-gated-machine.md"
 assert_eq "$?" "0" "G: a machine-checked record says so in the file"
 
+# ── 7. evidence files: record, delete the worktree, the copy survives ───────────────────────────
+WT="$(mktemp -d)"
+( cd "$WT" && git init -q && git config user.email t@t && git config user.name t \
+  && printf 'logs/investigations/\n' > .gitignore && mkdir -p logs/investigations/ticket-1 src \
+  && printf 'PNGDATA' > logs/investigations/ticket-1/shot.png && printf 'code' > src/tracked.ts \
+  && git add .gitignore src/tracked.ts && git commit -qm init )
+ev="PASS, drove the UI: logs/investigations/ticket-1/shot.png and (src/tracked.ts), also logs/investigations/ticket-1/gone.png."
+out7="$(bash "$VR" --ticket 70 --title "attach case" --evidence "$ev" --source test --gating self --evidence-root "$WT" 2>/dev/null)"
+rm -rf "$WT"
+att="$T/.claude/shiploop/validation/ticket-70-attach-case"
+assert_eq "$(cat "$att/logs/investigations/ticket-1/shot.png" 2>/dev/null)" "PNGDATA" "7. the gitignored screenshot is readable from the sink after the worktree is deleted"
+assert_contains "$(cat "$T/$out7")" "## Attachments" "7. the record has an Attachments section"
+assert_contains "$(cat "$T/$out7")" "ticket-70-attach-case/logs/investigations/ticket-1/shot.png" "7. the record maps the cited path to its durable copy"
+assert_not_contains "$(cat "$T/$out7")" "tracked.ts\` ->" "7. a tracked path is not listed as an attachment"
+assert_eq "$(test -e "$att/src/tracked.ts" && echo y || echo n)" "n" "7. a tracked path is not copied"
+assert_contains "$(cat "$T/$out7")" "gone.png\` -> NOT PRESERVED (missing at record time)" "7. a missing logs/investigations path is marked NOT PRESERVED"
+
+# size cap: an attachment past the cap is skipped and marked
+WT="$(mktemp -d)"
+( cd "$WT" && git init -q && printf 'logs/\n' > .gitignore && mkdir -p logs/investigations \
+  && dd if=/dev/zero of=logs/investigations/big.bin bs=1024 count=2048 2>/dev/null )
+out8="$(GOVERN_VALIDATION_ATTACH_MAX_MB=1 bash "$VR" --ticket 71 --title "cap case" --evidence "see logs/investigations/big.bin" --source test --gating self --evidence-root "$WT" 2>/dev/null)"
+rm -rf "$WT"
+assert_contains "$(cat "$T/$out8")" "NOT PRESERVED (over size cap)" "7. an over-cap attachment is marked and skipped"
+assert_eq "$(test -e "$T/.claude/shiploop/validation/ticket-71-cap-case/logs/investigations/big.bin" && echo y || echo n)" "n" "7. an over-cap attachment is not copied"
+
+# --print-path-only stays write-free even with citable files
+out9="$(bash "$VR" --ticket 72 --title "dry" --evidence "see logs/investigations/x.png" --source test --gating self --print-path-only)"
+assert_eq "$(test -e "$T/.claude/shiploop/validation/ticket-72-dry.md" && echo y || echo n)" "n" "7. --print-path-only writes nothing"
+
+# ── 8. containment and secrets: nothing outside the root, no credential-shaped names ────────────
+WT="$(mktemp -d)"; OUT="$(mktemp -d)"
+printf 'OUTSIDE' > "$OUT/outside.txt"
+( cd "$WT" && mkdir -p root/logs/investigations/dir && cd root && git init -q && printf 'logs/\n' > .gitignore \
+  && printf 'SECRET=1' > logs/investigations/.env && printf 'ok' > logs/investigations/dir/a.txt \
+  && printf 'SECRET=2' > logs/investigations/dir/.env && printf 'PNG' > logs/investigations/ok.png )
+ev="see /etc/hosts and ../outside.txt and logs/investigations/.env and logs/investigations/dir/ and logs/investigations/ok.png"
+cp "$OUT/outside.txt" "$WT/outside.txt"
+printf 'logs/\n' > "$T/.gitignore"   # the unanchored ignore every fleet carries
+out10="$(bash "$VR" --ticket 73 --title "contain" --evidence "$ev" --source test --gating self --evidence-root "$WT/root" 2>/dev/null)"
+att="$T/.claude/shiploop/validation/ticket-73-contain"
+rec="$(cat "$T/$out10")"
+assert_contains "$rec" "/etc/hosts\` -> NOT PRESERVED (outside the evidence root)" "8. an absolute path outside the root is marked"
+assert_contains "$rec" "../outside.txt\` -> NOT PRESERVED (outside the evidence root)" "8. a .. escape is marked"
+assert_eq "$(find "$att" -name hosts -o -name outside.txt 2>/dev/null | wc -l | tr -d ' ')" "0" "8. outside files are not copied"
+assert_contains "$rec" ".env\` -> NOT PRESERVED (secret-shaped name)" "8. a .env is marked"
+assert_eq "$(test -e "$att/logs/investigations/.env" && echo y || echo n)" "n" "8. a .env is not copied"
+assert_eq "$(cat "$att/logs/investigations/dir/a.txt" 2>/dev/null)" "ok" "8. a directory is copied"
+assert_eq "$(test -e "$att/logs/investigations/dir/.env" && echo y || echo n)" "n" "8. a .env inside a copied directory is removed"
+assert_contains "$rec" "ok.png\` -> \`.claude/shiploop/validation/ticket-73-contain/logs/investigations/ok.png\` (copied; gitignored here" \
+  "8. a copy that a gitignore matches is flagged"
+rm -rf "$WT" "$OUT"
+
 assert_done

@@ -59,6 +59,7 @@ cd0306577f5e0145aea6c3f4db7532569115d716e2e054b97554e4aff87af77f  .claude/comman
 d7b5aa44644f829c5b0767312600e2fb7b6416d190b745605e0ed7d19fe9ce75  .claude/commands/flows.md
 
 # -- .claude/commands/validated.md --
+39d6892b7559bcc5cc99d31f401bb6176cd829f9bb12d09e100eb66a58402dc7  .claude/commands/validated.md
 6ca3f750ef8b3014f8163ab9c8415fc9cec7c361e9bef0c081447d5e7f89b78b  .claude/commands/validated.md
 700d1615608d98e194ff5db85e0afd0236eb9887540da2198ec76ced7fa70b1b  .claude/commands/validated.md
 99d747cda892b5aa8089ff4cd44eb45058683d3e999bf6b8b2dae22c055e0f41  .claude/commands/validated.md
@@ -296,6 +297,7 @@ f3ba0e7d9241e31ba2ed585988e6a2f694fdeaaa22125cda6e72356ff9797b35  govern/govern-
 
 # -- govern/land-resolution.sh --
 04a8c08068498d8293da224847d54b98001b06767e2fb61903818efa0c9333d1  govern/land-resolution.sh
+3423f1046cfdfdffd651ec6f2004d7543ebc01b5c973a25979989340fef38297  govern/land-resolution.sh
 349ab699475b8a15d1c51473303e949e693508e76c9f293f72526ae3082561be  govern/land-resolution.sh
 52e06bcf1554e9a72607474b617ba8aef3d6aaef412704eb3d8055b85016950d  govern/land-resolution.sh
 5738e4e92a0c05c5d5ea537cd374622d8f01589f9e8cb7c90a0edb85c5422c27  govern/land-resolution.sh
@@ -557,6 +559,7 @@ d76ddceca7b60f9832dcc50ed358ffdaea116b8d599bec9dbeec540289d127f7  govern/preflig
 8200e6cfc5b2ac7fe5270111c48ec4462f8ee147b20bd7f0006026ec7d63d849  govern/resolve-ticket.sh
 866a8744f6902a0a077648b9ad6778180b86565af66bd08ac11d7490d5fc48a4  govern/resolve-ticket.sh
 8cd6f67e515136a69ffdf036caef790d356c6a9606b6b89d29c088c76920171f  govern/resolve-ticket.sh
+a02a2f7364055e498f7bcf8ac3cacb8e8f993369b6021d4d71fabc218ba934ed  govern/resolve-ticket.sh
 ba29e57556028498dc7be537a7e41f82732ea25ccc23dc5360c8561d222cf88c  govern/resolve-ticket.sh
 c4d82d6541e1fb84312e66cbad32f36cf3b22d79956bbc73e0468011a9201da8  govern/resolve-ticket.sh
 c9ce53e1750cfd51bb050e81faabf573afe0c3af73af67a5819b853486f36763  govern/resolve-ticket.sh
@@ -648,6 +651,7 @@ d12d06f54a8d197010f63e5e3429adf215c6cf92b2d0b748771041b6b98c3b2a  govern/ticket-
 # -- govern/validation-record.sh --
 0b314b8292a1221cee4e20c2223a835100a0c22294283a6e9397adc717d4963a  govern/validation-record.sh
 2a611aa0acd9f8da40afcdbe2d5106ef3dd5594c26d0618723d927097c9f8534  govern/validation-record.sh
+8a0465d82c39f4a55057edac8871c9481a0b8603de77773c9e2b29d7c06ab79d  govern/validation-record.sh
 dbbb57e0ec91e67131c6299543ccba460bcd7e83d0214fe8a58f2267ef925d53  govern/validation-record.sh
 
 # -- govern/validations-pending-apply.sh --
@@ -1029,6 +1033,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 0d5161a757b13c7c708fca688e49b857b3bbd3410eb20cdfa93bfb4cb1aa37c4  scripts/govern/test/test-bg-reap-helper.sh
 0d723e270a81b3351fa10fb320b3f51ed6ff222e64649a3ae1b39390ba235cef  scripts/govern/test/test-bookkeep-overlap-autostash-pop.sh
 0db7818d70fbd8b2b3dd9d69dcd77895d7814e328440ad910b4033d343c233dd  scripts/govern/test/test-lock-exclusive-sites.sh
+0e1e8528a1066b7a5bca048287da1bc0f8c800cb0c66ed3e5de316c5aade1d93  scripts/govern/test/test-model-profile.sh
 0e58d2b86fde276b97d4f0207617adaca6690976940d2fa2bfd09d2dbea00a46  scripts/govern/test/test-pr-hygiene.sh
 0e8c5e2db390a791219c1c370da9683f32a055a3da738fdef923592cc925723e  scripts/govern/test/test-ticket-numbering.sh
 0ebc9dfbb65aaf988d06444a340b53f960f15d5792f6c3061565306cffed6f8e  scripts/govern/test/test-public-pr-hygiene.sh
@@ -1036,6 +1041,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 0efa8db07d750744cc45162db21eaee44e1f44f448cf2a4b2e422686c8652c08  scripts/govern/test/test-multi-pr-merge.sh
 0f448a24cb5a2b4341029934a7ea4c321f351feb9b81cbb007bc6d50d41b658c  scripts/govern/test/test-sync-templates.sh
 0febe919ed68333fcd224f797ab54f69adb9e6627d2901271e45db666daddfe8  scripts/govern/test/test-concurrency.sh
+10947ea0be2abf17cd2d4c60e974c2c081174fea9509e954dc9fe3040c4d09e8  scripts/govern/test/test-post-merge-check.sh
 10d70c1d7ab55810ce99c80facaa2d5f0857184a8c10f2411aa68aadbbe31279  scripts/govern/test/test-agent-progress-guard.sh
 11b9ee65d6a4d2002a6871b1d095e6babdbafa5b9abfa3ff2868d66d96bf6365  scripts/govern/test/test-ticket-route-guard.sh
 11c7be404033b42fee93edc5e5f6b28c8a046f520d748a1f83d26249c0951c1b  scripts/govern/test/test-model-ceiling.sh
@@ -1302,6 +1308,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 5ea7e9c169ee593d99774f9298ef83fb56552fba634748d4a1c8ebc01f97b3bf  scripts/govern/test/test-timeout-classification.sh
 5f47e5eeb0af0e27fa14c110bc35e7c643955f1b272f96cbeba6088697d8b528  scripts/govern/test/test-detect-inputs.sh
 5faddcc360b3552e68964a70197e8738ca5e47ff302ed61d5a774ba8d3c947a5  scripts/govern/test/assert.sh
+6010144f22760a196efabcd20b604c90bfe5af06daa53502bd6feea391d54bbe  scripts/govern/test/test-launcher-setup.sh
 602170e5f2c9b140006758377b960f1c287e44fdcaa2e3c0d10d5dbac51f36ef  scripts/govern/test/test-dispatch-packet.sh
 6076003aeb4be0f2dda976f91f797b526c34dce20a282420c26cc9a8846bfc18  scripts/govern/test/test-claudemd-trim.sh
 60b76bc415335b61eab19b48c1f17e3685b78171879df67f4ae3cb4f653d036a  scripts/govern/test/test-worktree-rm-stack-kill.sh
@@ -1475,6 +1482,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 96365094378ee314a8c83377240bf5a09c2c10ccc001d22d55bdc08cdffb1e71  scripts/govern/test/test-config-check.sh
 967baef93ead0e407de781693c25cae99448a6524554850a9bc27b486799d4cd  scripts/govern/test/test-merge-vocabulary.sh
 9697340937f35b4bc20eedd87638459e54c128ee541d6326bd81aa33455ece94  scripts/govern/test/test-events-monitor.sh
+97df900d044c0876b364c6ac1d0d354195901fbf8cbb18001972d35367efddf3  scripts/govern/test/test-dispatch-gate.sh
 982202900f4cbd35f65ad434456a3084beeaa9cc96d08ca1a59370db2c7ce644  scripts/govern/test/test-update-config-converge.sh
 98577d7bac01c0a1c4945428e29b582a265f68ef8a52d0fef5af551e4ab97677  scripts/govern/test/test-sync-port-merged-marker.sh
 989ff4bef6f649a42e9ccec62b64ffbf6eec06ff44dd06ddfce715443849c256  scripts/govern/test/test-supervisor-selection.sh
@@ -1528,6 +1536,7 @@ a6b2963e55f0bf3cc61c57a6bfd98bf35e0638a54ed608e34c77b0de871cd520  scripts/govern
 a6ce1210d23a6c8f0aabf71da02bfbecf60636a9b16b2c39116aba5a9a4269ba  scripts/govern/test/assert.sh
 a6d6369be228b892a1b5df71633c8993f74ed568c9b1ae8fdf1c2577dd13a7d9  scripts/govern/test/test-subrepo-hook-resilience.sh
 a70c24a551d221d11c51585513d1059ff4698ef97da37d145c0f97312e20a259  scripts/govern/test/test-learnings-digest.sh
+a744f3cb1fd22faae17c6fbc80049ab07d685f2ff0dda85bbb4e480e7c81bb2d  scripts/govern/test/test-govern-ship.sh
 a75e5c221adb7bfae78c5c7b2d5655d8d542ac3ad5b89bda06b97a4f256f9eef  scripts/govern/test/test-disposition-parse.sh
 a79f376133cbc46a57b9a068d8a1684b2d7894353a387e8a436f5e15c61b8c5c  scripts/govern/test/test-improve-triage.sh
 a80ffb13bbe8bda6294fcf857c11d819c0f4f0f731412200cf673e64caed5974  scripts/govern/test/test-lesson-placement.sh
@@ -1728,6 +1737,7 @@ de25a6522665e938bb136a244d5762c95eae82af051455ff1a280c3ab1ea3151  scripts/govern
 de4421339774966ad86b47724c35a54d7cdb3aef4d26473a2ff8481528e742eb  scripts/govern/test/test-escalations.sh
 de6bc34f5f2db1027e56c4278c7e130eee310c55087b41801b4e99dc804d1e92  scripts/govern/test/test-validation-ticket-recognizer.sh
 de978bd825c3e344f65e76b2a52130f4877bedd9a9a6202b721a905b98e3cf15  scripts/govern/test/test-await-ci.sh
+df09eaeb26eefff079b3ea86b613d6706183ed7650fdf96a0861e3844b2f7a09  scripts/govern/test/assert.sh
 df7b1173758980b8462fb2dd1a2e594180baea18aeef7256bf7024b5c707bbe6  scripts/govern/test/test-lock-claim-exclusive.sh
 dfc5ef31253557c66e8b3e76af85f8bb976d8f1ce0cdb08dc81bc0c22613f197  scripts/govern/test/test-worker-event-emit.sh
 dfcd9b2b7c6407ac9699a1b61895e48fadcb75a9650339ac5b28cba8951be87b  scripts/govern/test/test-proposal-gate.sh
@@ -1738,6 +1748,7 @@ e0dc65c9290e996a18cb5a0a59d43ff13844d762b7a4b20a842c08483df394f0  scripts/govern
 e0e9418a9cee2b0a1ba2bde232f4a2e0f8c7d21d23cf1d9c4d12b68a0cb90d8e  scripts/govern/test/test-flows-stamp-terminal.sh
 e10a825103b3a6b24932d67b8599484158a956fcc284940c3c138e3d6fe97a93  scripts/govern/test/test-router-posture-vf-deny.sh
 e17fee62d40a7eeaa104fc2e0a36a89605ca4cd0c3f6e250207d733c16899363  scripts/govern/test/test-ticket-sweep.sh
+e19010ed1107a5e0e4e2d3abda2af2c87d5a2d2ee5fa875710ebdcb2d5f5e6d0  scripts/govern/test/test-update-config-converge.sh
 e1a5d2e54139c03921b469ac449985e0a86555d2b3cc2d940dc37b2a9c41aa47  scripts/govern/test/test-infra-halt.sh
 e1e2432dff845b72794f429c941b83b8f9d3a57f4ec22d72032bf15b60b1e4db  scripts/govern/test/test-tokenjam-runid.sh
 e1e3772232baa98eef42328a74ffd69f8de669372cd0276fedb188ff4bfa50ee  scripts/govern/test/test-select-ticket.sh
