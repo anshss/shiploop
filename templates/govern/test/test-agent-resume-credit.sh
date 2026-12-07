@@ -32,7 +32,7 @@ resume_payload() { # <agent> <yes|no> [message body]
 }
 state_of() { cat "$TMPDIR/metarepo-agent-watchdog-wallclock-$1" 2>/dev/null; }
 set_state() { printf '%s\n' "$2" > "$TMPDIR/metarepo-agent-watchdog-wallclock-$1"; }
-denied() { printf '%s' "$1" | grep -q '"permissionDecision":"deny"'; }
+denied() { grep -q '"permissionDecision":"deny"' <<<"$1"; }
 state_close() { # <agent> <expected_first> <expected_last>, each within 2s
   awk -v s="$(state_of "$1")" -v f="$2" -v l="$3" \
     'BEGIN { n = split(s, a, " "); exit !(n == 2 && a[1] >= f - 2 && a[1] <= f + 2 && a[2] >= l - 2 && a[2] <= l + 2 && a[1] <= a[2]) }'
