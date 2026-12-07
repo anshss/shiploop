@@ -103,6 +103,21 @@ assert_contains "$pcontent1" "cap it at three" "1. the Proposed solution is in t
 assert_contains "$pcontent1" "Advisor-consult budget for #7: 1" "1. the stated-grade budget (1) is precomputed for the worker"
 assert_contains "$pcontent1" "Worktree: $CASE_T/wt/t7" "1. the worktree path is in the packet"
 assert_not_contains "$pcontent1" "GOVERN_BATCH_MEMBER_TURNS" "1. a single-ticket packet carries no batch-turns line"
+assert_contains "$pcontent1" "Wall-clock cap: 3600" "1. an unset GOVERN_AGENT_WALLCLOCK records the 3600 default in the header"
+rm -rf "$CASE_T"
+
+# 1b. the cap override on the dispatch command's env reaches the packet header
+setup_case
+out1b="$(GOVERN_AGENT_WALLCLOCK=5400 run_dp 7)"
+assert_contains "$(cat "$(printf '%s\n' "$out1b" | sed -n '1p')")" "Wall-clock cap: 5400" "1b. GOVERN_AGENT_WALLCLOCK=5400 is recorded in the packet header"
+rm -rf "$CASE_T"
+setup_case
+out1c="$(GOVERN_AGENT_WALLCLOCK=abc run_dp 7)"
+assert_contains "$(cat "$(printf '%s\n' "$out1c" | sed -n '1p')")" "Wall-clock cap: 3600" "1c. a non-numeric value records 3600, like the guard"
+rm -rf "$CASE_T"
+setup_case
+out1d="$(GOVERN_AGENT_WALLCLOCK=0 run_dp 7)"
+assert_contains "$(cat "$(printf '%s\n' "$out1d" | sed -n '1p')")" "Wall-clock cap: 0" "1d. 0 (unbounded) is recorded as 0"
 rm -rf "$CASE_T"
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════

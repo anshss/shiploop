@@ -115,13 +115,18 @@ included, exactly as the earlier attempt left them.
 Append terse bullets to `.governor-notes.md` at your worktree root (git-ignored) **as you go** — a
 timeout kills you before any final write: relevant files/symbols with `file:line`, ones you RULED
 OUT, the root cause, what failed and why, the exact repro/build/validate commands. Mark uncertainty
-AS uncertain.
+AS uncertain. Once real work sits on disk, keep the handoff block below current as you go rather than
+writing it once at the end: a session can end with no final turn, and a capped worker can still write
+`.governor-notes.md` after its other tool calls are denied.
 
 **If your worktree was adopted, it may already hold `.governor-notes.md` from an earlier attempt.**
 Those are that attempt's OWN claims, not verified fact: read them as a starting point, never as
 ground truth. Re-run anything load-bearing yourself (the repro, the failing command, the file:line
 it points at) before you build on it; an earlier attempt can be wrong or stale, and the earlier
 attempt writing something down is not the same as you having checked it.
+
+A `**Pre-approvals:**` field in your ticket holds decisions the advisor already made, written as "if X,
+do Y": act on them, and never hold your turn waiting on the advisor for one.
 
 **Before you finish on a `failed`, `parked`, or timed-out outcome, append a handoff block** to that
 file: these six lines, markers and bold labels verbatim, under ~4000 bytes. Skip it on a clean
@@ -160,9 +165,9 @@ negative fails SILENTLY — an abandoned billable resource reads as a normal par
   if the wait does not fit that shape (or any longer wait outgrows it), report what shipped plus
   what is pending and stop. A leader SendMessage is the one exception: a message DOES re-invoke an
   idle receiver, so waiting on a sent message is not this failure. A SendMessage resume re-invokes
-  an idle worker only while it is under the wall-clock cap: past the cap its clock is keyed on its
-  agent_id and never resets, so every post-resume call is denied and the advisor re-dispatches
-  instead (the deny text says so).
+  an idle worker and gives back only the time it spent stopped below the wall-clock cap: past the
+  cap every post-resume call is denied and the advisor re-dispatches instead (the deny text says
+  so). The cap is the `Wall-clock cap:` your packet names, 3600s when it names none.
 - **About to wait on something long → say so in ONE line before you go quiet, naming what you wait
   on.** A background task you correctly must not poll (a test suite, a consult reply, a
   provisioning job) and a genuine stall look identical from outside: nobody watching your session

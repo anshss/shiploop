@@ -10,7 +10,7 @@
 # investigator's findings folded into the proposal ride along automatically), the recorded-gotchas
 # block for every path the tickets name, each member's advisor-consult budget, the worktree path,
 # every touched sub-repo's own CLAUDE.md path, and each member's test command when its proposal
-# names one (a **Test:** field). More than one member also gets the GOVERN_BATCH_MEMBER_TURNS value.
+# names one (a **Test:** field), and the `Wall-clock cap:` the worker's watchdog enforces. More than one member also gets the GOVERN_BATCH_MEMBER_TURNS value.
 #
 # Prints exactly two lines on stdout: the packet path, then the one-line dispatch prompt in the
 # contract form router-posture-guard.sh also parses:
@@ -161,6 +161,12 @@ PACKET="$WORKTREE_PATH/.dispatch-packet.md"
   else
     printf 'Role: %s\n' "$WORKER_ROLE"
   fi
+  # The wall-clock cap the worker's watchdog enforces, read from THIS process's env at cut time
+  # (the guard runs in the parent session, whose env a dispatch command never reaches). Unset or
+  # non-digits is 3600, like the guard; 0 is unbounded.
+  _wc_cap="${GOVERN_AGENT_WALLCLOCK:-3600}"
+  case "$_wc_cap" in (*[!0-9]*) _wc_cap=3600 ;; esac
+  printf 'Wall-clock cap: %s\n' "$_wc_cap"
   if [[ -n "$TOUCHED_REPOS" ]]; then
     for _r in $TOUCHED_REPOS; do
       if [[ -f "$WORKTREE_PATH/$_r/CLAUDE.md" ]]; then

@@ -32,6 +32,8 @@ assert_eq "$(jq -r '[.env.BASH_DEFAULT_TIMEOUT_MS, .env.BASH_MAX_TIMEOUT_MS, .en
   "1800000,3600000,1" "1. the three env keys are written"
 assert_eq "$(jq -r '.hooks.PostToolUse[] | select(.matcher == "Bash|Monitor") | .hooks[].command' "$S1")" \
   "bash $W1/scripts/bg-task-ledger.sh 2>/dev/null || true" "1. the ledger hook is wired on PostToolUse Bash|Monitor"
+assert_eq "$(jq -r '.hooks.PostToolUse[] | select(.matcher == "SendMessage") | .hooks[].command' "$S1")" \
+  "bash $W1/scripts/agent-resume-credit.sh 2>/dev/null || true" "1. the resume credit hook is wired on PostToolUse SendMessage"
 assert_contains "$(jq -r '[.hooks.SubagentStop[].hooks[].command] | join("\n")' "$S1")" "worker-report-capture.sh" \
   "1. the report capture is wired on SubagentStop"
 assert_eq "$(jq -r '[.hooks.SubagentStop[].hooks[], .hooks.TeammateIdle[].hooks[] | select(.command | test("agent-progress-guard")) | .timeout] | join(",")' "$S1")" \
@@ -56,6 +58,7 @@ assert_eq "$(jq -r '[.env.BASH_MAX_TIMEOUT_MS, .env.GOVERN_BG_WAIT_GUARD] | join
 assert_eq "$(jq -r '[.hooks.SubagentStop[].hooks[] | select(.command | test("agent-progress-guard")) | .timeout] | join(",")' "$S2")" \
   "1800" "2. the existing guard's 15s timeout is raised to 1800"
 assert_contains "$(jq -r '[.hooks.PostToolUse[]?.hooks[].command] | join("\n")' "$S2")" "bg-task-ledger.sh" "2. the ledger hook is added"
+assert_contains "$(jq -r '[.hooks.PostToolUse[]?.hooks[].command] | join("\n")' "$S2")" "agent-resume-credit.sh" "2. the resume credit hook is added"
 assert_contains "$(jq -r '[.hooks.SubagentStop[].hooks[].command] | join("\n")' "$S2")" "worker-report-capture.sh" \
   "2. the report capture is added"
 
