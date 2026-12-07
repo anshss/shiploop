@@ -104,6 +104,13 @@ one of them. Piping the worker's report into `npm run govern:resolve -- <N>` is 
 root repo only, and a meta-repo's nested sub-repo `.git` directories do not come along, leaving a
 tree that cannot commit or push. `npm run worktree:new -- t<N>` allocates the real thing.
 
+**Why dispatch carries a cap and pre-approvals.** A worker that asks you a question holds its turn until
+a notification wakes you, so it waits a full advisor turn for the reply; a decision written into the
+ticket's `**Pre-approvals:**` ("if X, do Y") is one it never has to ask. A worker that hits the
+wall-clock cap loses its context: the guard denies its tool calls, and the re-dispatch starts from the
+handoff block in `.governor-notes.md` plus the adopted worktree, so a long ticket is better dispatched
+with a raised cap (the packet's `Wall-clock cap:` line shows what it got) or split in two.
+
 ---
 
 ## Why filing happens at a checkpoint, not mid-discussion

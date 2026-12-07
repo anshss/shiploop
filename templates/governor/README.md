@@ -179,10 +179,17 @@ breaker (`GOVERN_MAX_TICKET_FAILS`, default 2 consecutive failed/timed-out/budge
 files an escalation and stops re-spawning that ONE ticket rather than retrying it forever.
 - `GOVERN_AGENT_WALLCLOCK` (3600s): the worker's wall-clock cap. `agent-watchdog-guard.sh` denies a
   child's further tool calls past it (landing via `govern:ship` and the report write still pass); it
-  does not kill the worker. A capped worker is re-dispatched, never resumed: the cap is keyed on
-  agent_id and never resets, so a resumed worker is denied at every call; `npm run govern:dispatch
-  -- <N>` adopts the preserved worktree, with GOVERN_AGENT_WALLCLOCK raised for that dispatch if the
-  task needs longer. `0` = unbounded.
+  does not kill the worker; a Write or Edit of `.governor-notes.md` also still passes, so a capped
+  worker can leave its handoff. The cap reaches the guard through the dispatch packet: `dispatch-packet.sh`
+  records `Wall-clock cap: <seconds>` from the env of the dispatch command, and the guard reads it from
+  the packet named on line 1 of the child's own transcript, falling back to the session's
+  GOVERN_AGENT_WALLCLOCK for a child with no packet. `GOVERN_AGENT_WALLCLOCK=<seconds> npm run
+  govern:dispatch -- <N>` therefore raises the cap for that one dispatch. A stopped worker that is
+  resumed by SendMessage (a result naming `resumedAgentId`, handled by `agent-resume-credit.sh`)
+  gets back only the time it spent stopped below the cap. A capped worker is re-dispatched, never
+  resumed: `last` is stamped on denied calls too, so a resumed capped worker is still past the cap;
+  `npm run govern:dispatch -- <N>` adopts the preserved worktree and its new packet records the
+  raised cap. `0` = unbounded. `GOVERN_AGENT_RESUME_CREDIT=0` turns the resume credit off.
 - `GOVERN_WORKER_TIMEOUT` (3600s) is not an enforced bound and is not exported into a worker's
   environment: only `flows-file.sh` reads it, as the budget a slow-provision flow is flagged against.
 

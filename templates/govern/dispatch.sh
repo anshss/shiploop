@@ -39,7 +39,7 @@ ticket_field() { # <N> <marker-regex> -> the field's text, trailing blank lines 
 }
 
 print_blocks() { # <N>... -> each ticket's Proposed solution and Done when blocks, verbatim
-  local n ps dw rc
+  local n ps dw rc pa
   for n in "$@"; do
     printf '\n#%s Proposed solution:\n' "$n"
     # The proposal is read through the same extractor the pre-dispatch gate uses
@@ -57,6 +57,11 @@ print_blocks() { # <N>... -> each ticket's Proposed solution and Done when block
     printf '\n#%s Done when:\n' "$n"
     dw="$(ticket_field "$n" '^(\\*\\*Done when:?\\*\\*|Done when:)')"
     printf '%s\n' "${dw:-(none found)}"
+    pa="$(ticket_field "$n" '^(\\*\\*Pre-approvals:?\\*\\*|Pre-approvals:)')"
+    if [[ -n "$pa" ]]; then
+      printf '\n#%s Pre-approvals:\n' "$n"
+      printf '%s\n' "$pa"
+    fi
   done
   return 0
 }
@@ -137,7 +142,7 @@ for batch in "${PROCEED[@]}"; do
   printf '\n== batch %s ==\n' "$batch"
   IFS=',' read -r -a members <<< "$batch"
   print_blocks "${members[@]}"
-  printf '\nPacket: %s\nSpawn it with exactly this call:\n\nAgent(\n  subagent_type: "%s",\n  name: "worker-%s",\n' "$packet" "$SPAWN_TYPE" "$primary"
+  printf '\nPacket: %s\nWall-clock cap: %ss\nSpawn it with exactly this call:\n\nAgent(\n  subagent_type: "%s",\n  name: "worker-%s",\n' "$packet" "$(sed -n 's/^Wall-clock cap: \([0-9]*\)$/\1/p' "$packet" | sed -n '1p')" "$SPAWN_TYPE" "$primary"
   # Under a profile the call carries no model: the model-router mod sets it from the role at spawn.
   if [[ -z "$MODEL_PROFILE" && "$MODEL_ALIAS" != "sonnet" ]]; then printf '  model: "%s",\n' "$MODEL_ALIAS"; fi
   printf '  description: "Resolve ticket %s",\n  prompt: "%s"\n)\n' "$primary" "$prompt"

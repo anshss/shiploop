@@ -59,7 +59,7 @@ stamp_packet() { # <worktree-name> <age-seconds-ago>
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 # setup: five worktrees, one per scenario
 # ══════════════════════════════════════════════════════════════════════════════════════════════
-for n in t1 t2 t3 t4 t5 t6; do
+for n in t1 t2 t3 t4 t5 t6 t7; do
   ( cd "$T" && bash "$NEW" "$n" --skip-bootstrap >/dev/null 2>&1 )
 done
 
@@ -81,6 +81,10 @@ stamp_packet t4 7200
 stamp_packet t6 7200
 ( cd "$T/wt/t6/alpha" && echo pushed-work >> file.txt && git commit -qam "pushed work" \
     && git branch -q t6-upstream && git branch -q --set-upstream-to=t6-upstream )
+
+# t7: clean, 4000s old, but its packet header names a 7200s cap -> KEEP (not past its own cap)
+stamp_packet t7 4000
+printf 'Wall-clock cap: 7200\n' >> "$T/wt/t7/.dispatch-packet.md"
 
 # t5: no packet at all -> outside --sweep's scope
 rm -f "$T/wt/t5/.dispatch-packet.md" 2>/dev/null
@@ -104,6 +108,10 @@ assert_contains "$out" "commit(s) beyond its base" "4. ...and names why (real wo
 
 assert_eq "$([ -e "$T/wt/t5" ] && echo present || echo gone)" "present" "5. a worktree with no packet at all is untouched"
 assert_not_contains "$out" "'t5'" "5. ...and never even mentioned (outside --sweep's scope)"
+
+assert_eq "$([ -e "$T/wt/t7" ] && echo present || echo gone)" "present" "7. a worktree younger than the cap its packet header names is kept"
+assert_contains "$out" "kept 't7'" "7. the sweep reports t7 as kept"
+assert_contains "$out" "7200s cap" "7. ...against the packet's own cap, not the env default"
 
 assert_eq "$([ -e "$T/wt/t6" ] && echo present || echo gone)" "present" "6. a clean worktree whose commit is already pushed is kept"
 assert_contains "$out" "kept 't6'" "6. the sweep reports t6 as kept"

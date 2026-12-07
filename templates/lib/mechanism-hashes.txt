@@ -183,6 +183,7 @@ e532e30c0f1621d93f1683596727b3ef4704ba5dac84f0ac3c5916a78a70de20  govern/determi
 
 # -- govern/dispatch-packet.sh --
 0111b6eab10d56c5b1102f5da2c364911be282b13430bf5f6c936f5d4667746b  govern/dispatch-packet.sh
+88c687cbbdb6a748edfc43be3d3d52cd0bfb07392364c9371945e51f14b7dbb9  govern/dispatch-packet.sh
 8f21cc62eab8e0f30cf0cce7ada899451997c7d90875be7e159181e02f479b94  govern/dispatch-packet.sh
 d144ae491b4d4b0955e8aa8797544067236c02e3e831587ecd26c96a41aacfbd  govern/dispatch-packet.sh
 efbb3aae5b0405304da1bff0a168ab8be14e632e9d4a44ac47fe015806df8f53  govern/dispatch-packet.sh
@@ -191,6 +192,7 @@ f89de5cb253c6da424ac7ab967efb2cb9775a33f0aba81705cfc32d44974a92b  govern/dispatc
 
 # -- govern/dispatch.sh --
 0a3e92a462da093be437f6d2c81fd4a5a6b6c674565b6af0b2ac9d7f7dd2070e  govern/dispatch.sh
+80bf328698330ed6b2d03e620ea29d36a4f9c3049bbb11d97a127887ff7d21f5  govern/dispatch.sh
 8e2269731bde7f7cd14fbbe462acca300697610bc6af7b8b1bf50122516be0bb  govern/dispatch.sh
 d285db7fe024ed664ecc9afbd04e54596ed94f18440d78a190b179019bc77aa9  govern/dispatch.sh
 
@@ -687,6 +689,9 @@ ae09fff35dce1bae53fc0847b59ddc7e69ac80b94081ea5380aacc2943696624  hooks/advisor-
 7792da9507ee630680b03263f4cb640a17b6d52884486090c5e98402acac4b5d  hooks/agent-progress-guard.sh
 b2a235d52001e3e624b274e5196d3e1e889fba3cc16d977768151e5ef8ad4a88  hooks/agent-progress-guard.sh
 
+# -- hooks/agent-resume-credit.sh --
+e2683adade2afe017455288eb408118dc50506fe0e50daf63665421cb228db19  hooks/agent-resume-credit.sh
+
 # -- hooks/agent-watchdog-guard.sh --
 112348fc160be8cc588e1d7ebbbeee07d8a1d06b1b0f254fd117e37746ec004a  hooks/agent-watchdog-guard.sh
 3f45a520e2285f44068761c7e45b8aa37f5e9e65458e49221042a165de82bd0e  hooks/agent-watchdog-guard.sh
@@ -694,6 +699,7 @@ b2a235d52001e3e624b274e5196d3e1e889fba3cc16d977768151e5ef8ad4a88  hooks/agent-pr
 46712e280047b401150007b7d0e4c5d55a82dfe2b985c060ce8a369982236212  hooks/agent-watchdog-guard.sh
 4821cd409607c92c83fbe47395b231f7cc3100012077574600746e12b327290d  hooks/agent-watchdog-guard.sh
 54e429a7039b8710e974203ee0536ec16bc07a39e62305ec3f5236834616cc8b  hooks/agent-watchdog-guard.sh
+6d851148fcf2ce223635c8d106fb76c5f34e3f72b19968dbd09ebf1109dfb32b  hooks/agent-watchdog-guard.sh
 a16618e3f0ef0f91a2ce3cc790ccb49e75ca04043850edf6d3b19cc5f32cb16b  hooks/agent-watchdog-guard.sh
 aedb1b87e48ea58cf8942ed85364d2228a5a58c7c8713ccaa29e194c18a12e3c  hooks/agent-watchdog-guard.sh
 b662aad7c57b80f2e0f5d5e347531120e49cd58c190f05fe8e83689d4dce6646  hooks/agent-watchdog-guard.sh
@@ -932,6 +938,7 @@ ecab9d9b0e74eadec1ca56533ab57beb4a0ffce15f6efefc90b9b6800ff340d5  worktree/reap.
 168b671f35f62d04d37f0ebe41e849670ab143680305c874e4518eeb28024598  worktree/rm.sh
 19e2d8d3050869b395b1d78b508af0e8b5bfc1cb1797cbb9523076d9a00a8015  worktree/rm.sh
 1cb930ed8877214d4e3bf1875ef5306416c6fac40af0eb243da5210ac95e635d  worktree/rm.sh
+290c5f50d012414759d84f30852cf33f5fc38365781650fec472429eb9d03bdd  worktree/rm.sh
 3755ab9fb01e36398ef5c9376fd5b390ce2f3d142d6b12b8d83b17fad5ed65b8  worktree/rm.sh
 39cf7f6d21ded0586e972b4978330dbe2e6a765bd20f4a3add6e11e9f3d7728c  worktree/rm.sh
 6df57726f5856c34a8d5f01cf493c0e699e63c4ba8b02f96e590ff4fde3393ef  worktree/rm.sh

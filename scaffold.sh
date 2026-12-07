@@ -135,7 +135,7 @@ mechanism_map() {
       for s in doctor dev sync tail; do
         printf '%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
-      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile agent-progress-guard agent-watchdog-guard advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
+      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile agent-progress-guard agent-watchdog-guard agent-resume-credit advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
         printf 'hooks/%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
       for s in session-state preflight githooks install-semaphore run-probe; do
@@ -1114,6 +1114,8 @@ component_settings() {
     ]}],
     "PostToolUse": [{ "matcher": "Bash|Monitor", "hooks": [
       { "type": "command", "command": "bash $root/scripts/bg-task-ledger.sh 2>/dev/null || true", "timeout": 10 }
+    ]}, { "matcher": "SendMessage", "hooks": [
+      { "type": "command", "command": "bash $root/scripts/agent-resume-credit.sh 2>/dev/null || true", "timeout": 10 }
     ]}],
     "PreToolUse": [{ "matcher": "Read|Bash|Agent", "hooks": [
       { "type": "command", "command": "bash $root/scripts/router-posture-guard.sh 2>/dev/null || true", "timeout": 10 }
@@ -1248,6 +1250,10 @@ EOF
 { "type": "command", "command": "bash $root/scripts/bg-task-ledger.sh 2>/dev/null || true", "timeout": 10 }
 EOF
 )
+  post_credit=$(cat <<EOF
+{ "type": "command", "command": "bash $root/scripts/agent-resume-credit.sh 2>/dev/null || true", "timeout": 10 }
+EOF
+)
   report_capture=$(cat <<EOF
 { "type": "command", "command": "bash $root/scripts/worker-report-capture.sh 2>/dev/null || true", "timeout": 30 }
 EOF
@@ -1268,6 +1274,7 @@ EOF
     --argjson ptw "$pt_watchdog" --argjson pts "$pt_steer" --argjson we "$we_emit" \
     --argjson sp "$stop_hook" --argjson ag "$agent_guard" --argjson se "$se_cleanup" \
     --argjson agi "$agent_guard_idle" --argjson pl "$post_ledger" --argjson rc "$report_capture" \
+    --argjson prc "$post_credit" \
     '[
       {event:"SessionStart", matcher:"*", items:[
         {marker:"session-snapshot\\.sh",         hook:$ss_snap},
@@ -1289,6 +1296,7 @@ EOF
                                                         {marker:"worker-report-capture\\.sh",   hook:$rc}]},
       {event:"TeammateIdle",     matcher:"*",         items:[{marker:"agent-progress-guard\\.sh",    hook:$agi}]},
       {event:"PostToolUse",      matcher:"Bash|Monitor", items:[{marker:"bg-task-ledger\\.sh",      hook:$pl}]},
+      {event:"PostToolUse",      matcher:"SendMessage", items:[{marker:"agent-resume-credit\\.sh",  hook:$prc}]},
       {event:"SessionEnd",       matcher:"*",         items:[{marker:"session-end-cleanup\\.sh",     hook:$se}]}
     ]') || die "settings-merge: failed to build hook spec (jq error)"
   local jq_prog
@@ -1441,7 +1449,7 @@ probe_files() {
       for s in doctor dev sync tail; do
         printf 'scripts/%s.sh\t%s/%s.sh\n' "$s" "$T" "$s"
       done
-      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile agent-progress-guard agent-watchdog-guard advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
+      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile agent-progress-guard agent-watchdog-guard agent-resume-credit advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
         printf 'scripts/%s.sh\t%s/hooks/%s.sh\n' "$s" "$T" "$s"
       done
       for s in session-state preflight githooks install-semaphore run-probe; do

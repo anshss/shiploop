@@ -370,7 +370,8 @@ sweep_candidate_ok() { # <path>
     SWEEP_REASON="no parseable creation timestamp in .dispatch-packet.md"
     return 1
   fi
-  cap="${GOVERN_AGENT_WALLCLOCK:-3600}"
+  cap="$(awk '/^## /{exit} /^Wall-clock cap: [0-9]+[[:space:]]*$/{print $3; exit}' "$packet" 2>/dev/null || true)"
+  [ -n "$cap" ] || cap="${GOVERN_AGENT_WALLCLOCK:-3600}"
   now="$(date +%s)"
   age=$((now - epoch))
   if [ "$age" -lt "$cap" ]; then

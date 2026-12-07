@@ -45,10 +45,13 @@
 #
 # THE CAP SHIPS ON, with its own kill switch (0 disables it): an inert-by-default watchdog is the
 # defect this whole design exists to close. The default is not a derived constant, it is a starting
-# point, tunable per fleet:
-#   GOVERN_AGENT_WALLCLOCK (seconds, default 3600): the SAME 1h starting point the retired
-#     launcher's own GOVERN_WORKER_TIMEOUT used to ship, carried over unchanged rather than
-#     inventing a new number for the identical question ("how long is too long for one child").
+# point, tunable per dispatch:
+#   GOVERN_AGENT_WALLCLOCK (seconds, default 3600): read by dispatch-packet.sh at cut time and
+#     recorded in the packet header as `Wall-clock cap: <seconds>`. This hook runs in the PARENT
+#     session, so its own env is the session's startup env and a value set on a dispatch command
+#     never reaches it; the packet is the channel that does. A child's cap is resolved from its own
+#     packet (see the wall-clock section below), and the session's GOVERN_AGENT_WALLCLOCK is the
+#     fallback for any child that has none.
 # Deliberately its OWN switch, NOT GOVERN_AGENT_SUPERVISION (the idle-supervision knob).
 # Conflating them would mean one kill switch silently disables unrelated mechanisms.
 set -uo pipefail
@@ -73,7 +76,8 @@ deny() { # <reason text> -> emits the PreToolUse deny JSON and exits 0
   exit 0
 }
 
-# 0 when this call lands finished work: Bash running govern:ship, or Write/Edit under governor/reports/.
+# 0 when this call lands finished work: Bash running govern:ship, Write/Edit under governor/reports/,
+# or Write/Edit of a .governor-notes.md (the handoff a capped worker must still be able to leave).
 landing_call() {
   local tool cmd path
   tool="$(get tool_name)"
@@ -92,44 +96,111 @@ landing_call() {
         path="$(get file_path)"
       fi
       case "$path" in *..*) return 1 ;; esac
-      case "$path" in governor/reports/*|*/governor/reports/*) return 0 ;; esac ;;
+      case "$path" in governor/reports/*|*/governor/reports/*) return 0 ;; esac
+      case "$path" in .governor-notes.md|*/.governor-notes.md) return 0 ;; esac ;;
   esac
   return 1
 }
 
 # ── wall-clock ───────────────────────────────────────────────────────────────────────────────
-# Keyed on agent_id, first-seen time recorded in a state file — same ${TMPDIR:-/tmp} per-key
-# state-file idiom router-posture-guard.sh already uses for its per-session warn/fanout counters.
-# Like those, this file is never swept: it is a few bytes per child the OS's own tmp cleanup
-# eventually reclaims, the same tradeoff already accepted for the counters it's modeled on.
-# A cap is a STOP, not a pause: the clock is keyed on agent_id and never resets, so a resumed
-# agent is denied at every call for the rest of its life. The deny says so and names the remedy:
-# the advisor re-dispatches the ticket, which adopts the preserved worktree, raising
-# GOVERN_AGENT_WALLCLOCK for that dispatch if the task needs longer. A SendMessage resume of a
-# capped agent buys nothing and is never the remedy.
-wallclock_cap="${GOVERN_AGENT_WALLCLOCK:-3600}"
-case "$wallclock_cap" in (*[!0-9]*) wallclock_cap=3600 ;; esac
+# Keyed on agent_id, state recorded in a file holding "<first> <last>": the first-seen epoch and
+# the epoch of this agent's most recent PreToolUse call. Same ${TMPDIR:-/tmp} per-key state-file
+# idiom router-posture-guard.sh already uses for its per-session warn/fanout counters. Like those,
+# these files are never swept: a few bytes per child the OS's own tmp cleanup eventually reclaims.
+# The cap is measured from FIRST, never from a gap: one long foreground call (a 27-minute suite)
+# is itself a long gap between PreToolUse events, so a clock reset on gaps would let a busy child
+# escape the cap this hook exists to enforce. The ONLY thing that moves `first` is an EXPLICIT
+# resume: agent-resume-credit.sh, a PostToolUse(SendMessage) hook in the parent session, credits
+# back (now - last) when the SendMessage result names `resumedAgentId`, a field present only on a
+# resume of a stopped agent. `last` is what makes that credit exact: it is the moment the child was
+# last ALIVE. `last` is stamped on denied calls too, so a child already past the cap that is resumed
+# is still past it: a capped child is re-dispatched, never resumed.
+#
+# THE CAP is resolved per child from its own dispatch packet. The child's transcript line 1 is its
+# spawn prompt, which names `<worktree>/.dispatch-packet.md`; the packet HEADER (everything before
+# its first `## ` line, so a ticket block quoting the line cannot set it) carries `Wall-clock cap:
+# <seconds>`. Only line 1 is read: a child that merely READ a packet later in its run (an
+# investigator) must never inherit that packet's cap. The answer is cached in a sidecar
+# `<state>.cap` holding "<seconds> <source>" and never re-read, so re-cutting a packet does not move
+# a running child's cap. A child whose transcript exists but whose line 1 names no packet gets the
+# session's GOVERN_AGENT_WALLCLOCK (default 3600) cached; a child whose transcript does not exist yet
+# gets that value for this call only, cached nowhere.
+packet_cap_for() { # -> "<seconds> <source>" on stdout, "" when the transcript cannot be found yet
+  local tp atp tr line1 ppath hdr cap
+  tp="$(get transcript_path)"
+  atp="$(get agent_transcript_path)"
+  tr=""
+  if [ -n "$atp" ] && [ -f "$atp" ]; then
+    tr="$atp"
+  elif [ -n "$tp" ] && [ "${tp##*/}" = "agent-${safe_id}.jsonl" ] && [ -f "$tp" ]; then
+    tr="$tp"
+  elif [ -n "$tp" ] && [ -f "${tp%.jsonl}/subagents/agent-${safe_id}.jsonl" ]; then
+    tr="${tp%.jsonl}/subagents/agent-${safe_id}.jsonl"
+  fi
+  [ -n "$tr" ] || return 0
+  line1="$(head -n 1 "$tr" 2>/dev/null || true)"
+  ppath="$(printf '%s' "$line1" | grep -oE '/[^" \\]*/\.dispatch-packet\.md' 2>/dev/null | sed -n '1p')"
+  cap=""
+  if [ -n "$ppath" ] && [ -f "$ppath" ]; then
+    hdr="$(awk '/^## /{exit} /^Wall-clock cap: [0-9]+[[:space:]]*$/{print $3; exit}' "$ppath" 2>/dev/null || true)"
+    [ -n "$hdr" ] && cap="$hdr"
+  fi
+  if [ -n "$cap" ]; then printf '%s packet' "$cap"; else printf 'env env'; fi
+  return 0
+}
+
+env_cap="${GOVERN_AGENT_WALLCLOCK:-3600}"
+case "$env_cap" in (*[!0-9]*) env_cap=3600 ;; esac
+wc_state="${TMPDIR:-/tmp}/metarepo-agent-watchdog-wallclock-${safe_id}"
+cap_src="env"
+wallclock_cap="$env_cap"
+cached_cap="$(cat "${wc_state}.cap" 2>/dev/null || true)"
+case "$cached_cap" in
+  [0-9]*" "packet|[0-9]*" "env)
+    wallclock_cap="${cached_cap%% *}"; cap_src="${cached_cap#* }" ;;
+  *)
+    resolved="$(packet_cap_for)"
+    if [ -n "$resolved" ]; then
+      case "$resolved" in
+        "env env") wallclock_cap="$env_cap"; cap_src="env" ;;
+        *) wallclock_cap="${resolved%% *}"; cap_src="packet" ;;
+      esac
+      printf '%s %s' "$wallclock_cap" "$cap_src" > "${wc_state}.cap" 2>/dev/null || true
+    fi ;;
+esac
+case "$wallclock_cap" in (*[!0-9]*|"") wallclock_cap=3600 ;; esac
 if [ "$wallclock_cap" != "0" ]; then
-  wc_state="${TMPDIR:-/tmp}/metarepo-agent-watchdog-wallclock-${safe_id}"
   now="$(date +%s)"
   if [ -f "$wc_state" ]; then
-    first="$(cat "$wc_state" 2>/dev/null || true)"
+    state="$(cat "$wc_state" 2>/dev/null || true)"
+    first="${state%%[!0-9]*}"          # leading digits = first-seen epoch
+    rest="${state#"$first"}"           # what follows = " <last>" (or empty in a single-number file)
+    last="${rest# }"                   # a single-number file: last falls back to first, so an
+    [ -n "$last" ] || last="$first"    # un-credited resume credits nothing (safe default)
     case "$first" in (*[!0-9]*|"") first="$now" ;; esac
+    case "$last" in (*[!0-9]*|"") last="$first" ;; esac
   else
-    first="$now"
-    printf '%s' "$now" > "$wc_state" 2>/dev/null || true
+    first="$now"; last="$now"
   fi
+  # last=now on EVERY call, so a later resume credits exactly now-minus-last-alive
+  printf '%s %s\n' "$first" "$now" > "$wc_state" 2>/dev/null || true
   elapsed=$(( now - first ))
   if [ "$elapsed" -ge "$wallclock_cap" ] 2>/dev/null; then
     # Past the cap, LANDING still passes: a `govern:ship` call (npm run govern:ship, or
-    # scripts/govern/ship.sh directly) and a Write/Edit of a file under governor/reports/. A worker
-    # that finished its work just before the cap would otherwise be unable to open its PR or leave its
-    # report, and the work it already did is lost. This is an allowance for finishing, not a security
-    # boundary: everything else is denied exactly as before.
+    # scripts/govern/ship.sh directly), a Write/Edit of a file under governor/reports/, and a
+    # Write/Edit of .governor-notes.md. A worker that finished its work just before the cap would
+    # otherwise be unable to open its PR or leave its report, and a capped worker would be unable to
+    # leave the handoff the next attempt starts from. This is an allowance for finishing, not a
+    # security boundary: everything else is denied exactly as before.
     if landing_call; then
       exit 0
     fi
-    deny "[AGENT WATCHDOG] wall-clock: this child (agent_id=${agent_id}, agent_type=${agent_type:-unknown}) has been running ~${elapsed}s, past the ${wallclock_cap}s cap (GOVERN_AGENT_WALLCLOCK). Do not start another tool call, except to land work you already finished: a govern:ship call and a Write under governor/reports/ still pass. Stop now and return your final response as your structured report: an honest status, and if you cannot finish, a filled escalation naming what is left and why. This agent cannot be resumed: its wall-clock is keyed on its agent_id and never resets, so every call after a resume is denied too. Name in the escalation that the advisor re-dispatches the ticket (npm run govern:dispatch -- <N> adopts this worktree with its uncommitted work), raising GOVERN_AGENT_WALLCLOCK for that dispatch if the task genuinely needs longer."
+    if [ "$cap_src" = "packet" ]; then
+      cap_from="the Wall-clock cap in its dispatch packet"
+    else
+      cap_from="GOVERN_AGENT_WALLCLOCK, the session default, because no dispatch packet named a cap"
+    fi
+    deny "[AGENT WATCHDOG] wall-clock: this child (agent_id=${agent_id}, agent_type=${agent_type:-unknown}) has been running ~${elapsed}s, past the ${wallclock_cap}s cap (${cap_from}). Do not start another tool call, except to land work you already finished: a govern:ship call, a Write or Edit under governor/reports/, and a Write or Edit of .governor-notes.md still pass. Append your handoff block to .governor-notes.md, then stop and return your final response as your structured report: an honest status, and if you cannot finish, a filled escalation naming what is left and why. This agent cannot be resumed: a resume gives back only time the child spent stopped below the cap, and this child is past it, so every call after a resume is denied too. Name in the escalation that the advisor re-dispatches the ticket with GOVERN_AGENT_WALLCLOCK=<seconds> npm run govern:dispatch -- <N>: that adopts this worktree with its uncommitted work, and the new packet records the raised cap."
   fi
 fi
 
