@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.20.35 - 2026-12-07
+
+### Fixed
+
+**A wall-clock cap raised at dispatch reaches the worker, a resumed worker gets its paused time back, and a capped worker can still leave its handoff.**
+
+- `GOVERN_AGENT_WALLCLOCK=<seconds> npm run govern:dispatch -- <N>` raises that worker's cap. The guard runs as a hook in the parent session, so it only ever saw the session's startup env and a value set on the dispatch command never reached it. `dispatch-packet.sh` now records the cap in the packet header as `Wall-clock cap: <seconds>`. The guard reads it from the packet named on line 1 of the child's own transcript, from the header only so a quoted ticket line cannot set it, caches it per child, and falls back to the session's `GOVERN_AGENT_WALLCLOCK` for a child with no packet. `dispatch.sh` prints the cap under each batch's packet line, the deny text names where the cap came from, and `worktree:rm --sweep` reads the packet's cap for its age gate.
+- A worker that stopped below the cap and is resumed by SendMessage gets the stopped time back instead of being denied at once. The new `agent-resume-credit.sh` PostToolUse(SendMessage) hook, registered by the scaffold, credits the time since the child's last call when the result names `resumedAgentId`; the clock file holds `<first> <last>`. A child already past the cap stays past it, so a capped worker is still re-dispatched, never resumed. `GOVERN_AGENT_RESUME_CREDIT=0` turns the credit off.
+- Past the cap, a Write or Edit of `.governor-notes.md` still passes, so a capped worker can leave the handoff the next attempt starts from. worker-prompt.md tells workers to keep that handoff current once real work sits on disk.
+- A `**Pre-approvals:**` ticket field carries decisions the advisor already made, written as "if X, do Y". It reaches the worker inside the packet, worker-prompt.md says to act on it without asking, and `dispatch.sh` prints it next to the proposal.
+- The seed CLAUDE.md and appendix add the dispatch checks: confirm the proposal's premise against the code, raise the cap for that dispatch or split the ticket when the work plausibly runs past about 50 minutes, and write pre-approvals for decisions the worker would otherwise stop to ask about. `seed-hashes.txt` carries the new seeds, which reach a fleet only where its copy is byte-identical to a shipped version.
+
+Validation: every PR check passed, including all eight govern suite shards and the hook tests. Cap resolution, the header-only read, the line-1-only read, the per-child cache, the sweep age gate and the resume credit are covered by hermetic suite cases; no live capped worker was run.
+
 ## 1.20.34 - 2026-12-01
 
 ### Fixed
