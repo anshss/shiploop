@@ -135,7 +135,7 @@ mechanism_map() {
       for s in doctor dev sync tail; do
         printf '%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
-      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile agent-progress-guard agent-watchdog-guard agent-resume-credit advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
+      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile model-family-line agent-progress-guard agent-watchdog-guard agent-resume-credit advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
         printf 'hooks/%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
       for s in session-state preflight githooks install-semaphore run-probe; do
@@ -1107,7 +1107,8 @@ component_settings() {
       { "type": "command", "command": "bash $root/scripts/learnings-digest.sh 2>/dev/null || true", "timeout": 10 },
       { "type": "command", "command": "bash $root/scripts/check-main-on-main.sh 2>/dev/null || true", "timeout": 10 },
       { "type": "command", "command": "bash $root/scripts/validations-pending-hook.sh 2>/dev/null || true", "timeout": 15 },
-      { "type": "command", "command": "bash $root/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 }
+      { "type": "command", "command": "bash $root/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 },
+      { "type": "command", "command": "bash $root/scripts/model-family-line.sh 2>/dev/null || true", "timeout": 10 }
     ]}],
     "UserPromptSubmit": [{ "matcher": "*", "hooks": [
       { "type": "command", "command": "bash $root/scripts/router-posture-reminder.sh 2>/dev/null || true", "timeout": 10 }
@@ -1181,7 +1182,7 @@ component_settings_merge() {
   # introduced hook (e.g. validations-pending-hook.sh added after an install already had
   # session-snapshot.sh) never got appended to an existing settings.json. Per-hook checking fixes that:
   # a hook lands iff its own marker is absent, and re-running is idempotent (all markers then present).
-  local ss_snap ss_learn ss_main ss_val ss_reconcile up_reminder pt_guard pt_rules pt_watchdog stop_hook agent_guard se_cleanup we_emit
+  local ss_snap ss_learn ss_main ss_val ss_reconcile ss_family up_reminder pt_guard pt_rules pt_watchdog stop_hook agent_guard se_cleanup we_emit
   local post_ledger agent_guard_idle report_capture
   ss_snap=$(cat <<EOF
 { "type": "command", "command": "bash $root/scripts/session-snapshot.sh 2>/dev/null || true", "timeout": 15 }
@@ -1201,6 +1202,10 @@ EOF
 )
   ss_reconcile=$(cat <<EOF
 { "type": "command", "command": "bash $root/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 }
+EOF
+)
+  ss_family=$(cat <<EOF
+{ "type": "command", "command": "bash $root/scripts/model-family-line.sh 2>/dev/null || true", "timeout": 10 }
 EOF
 )
   up_reminder=$(cat <<EOF
@@ -1269,7 +1274,7 @@ EOF
   local spec
   spec=$(jq -n \
     --argjson ss_snap "$ss_snap" --argjson ss_learn "$ss_learn" \
-    --argjson ss_main "$ss_main" --argjson ss_val "$ss_val" --argjson ss_rec "$ss_reconcile" \
+    --argjson ss_main "$ss_main" --argjson ss_val "$ss_val" --argjson ss_rec "$ss_reconcile" --argjson ss_fam "$ss_family" \
     --argjson up "$up_reminder" --argjson pt "$pt_guard" --argjson ptr "$pt_rules" \
     --argjson ptw "$pt_watchdog" --argjson pts "$pt_steer" --argjson we "$we_emit" \
     --argjson sp "$stop_hook" --argjson ag "$agent_guard" --argjson se "$se_cleanup" \
@@ -1281,7 +1286,8 @@ EOF
         {marker:"learnings-digest\\.sh",         hook:$ss_learn},
         {marker:"check-main-on-main\\.sh",       hook:$ss_main},
         {marker:"validations-pending-hook\\.sh", hook:$ss_val},
-        {marker:"session-reconcile\\.sh",        hook:$ss_rec}
+        {marker:"session-reconcile\\.sh",        hook:$ss_rec},
+        {marker:"model-family-line\\.sh",        hook:$ss_fam}
       ]},
       {event:"UserPromptSubmit", matcher:"*",         items:[{marker:"router-posture-reminder\\.sh", hook:$up}]},
       {event:"PreToolUse",       matcher:"Read|Bash|Agent", items:[{marker:"router-posture-guard\\.sh",    hook:$pt}]},
@@ -1449,7 +1455,7 @@ probe_files() {
       for s in doctor dev sync tail; do
         printf 'scripts/%s.sh\t%s/%s.sh\n' "$s" "$T" "$s"
       done
-      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile agent-progress-guard agent-watchdog-guard agent-resume-credit advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
+      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile model-family-line agent-progress-guard agent-watchdog-guard agent-resume-credit advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
         printf 'scripts/%s.sh\t%s/hooks/%s.sh\n' "$s" "$T" "$s"
       done
       for s in session-state preflight githooks install-semaphore run-probe; do

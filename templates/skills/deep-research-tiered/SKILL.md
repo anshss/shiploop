@@ -1,6 +1,6 @@
 ---
 name: deep-research-tiered
-description: Deep research harness: fan-out search, fetch, adversarially verify, synthesize a cited report. Prefer `Workflow({name:'deep-research-tiered', args:{question, models?}})` over built-in `deep-research` — same output, cheap tiered defaults (scope/search=sonnet, fetch=haiku, verify=sonnet, synthesize=inherit). Use for deep multi-source fact-checked research; if the question is underspecified, ask 2-3 clarifying questions first, then pass the refined question.
+description: Deep research harness: fan-out search, fetch, adversarially verify, synthesize a cited report. Prefer `Workflow({name:'deep-research-tiered', args:{question, models?}})` over built-in `deep-research` — same output, model-tiered stages (the session's family decides each model under a model profile). Use for deep multi-source fact-checked research; if the question is underspecified, ask 2-3 clarifying questions first, then pass the refined question.
 ---
 
 # deep-research-tiered — model-tiered deep-research (workspace override)
@@ -9,12 +9,17 @@ Shiploop workspaces ship a model-tiered override of the built-in `deep-research`
 it over the built-in in this workspace:
 
 ```
-Workflow({name: 'deep-research-tiered', args: '<question>'})                                  // cheap-tier defaults
+Workflow({name: 'deep-research-tiered', args: '<question>'})                                  // tiered defaults
 Workflow({name: 'deep-research-tiered', args: {question: '<q>', models: {                     // brain overrides
-  scope: 'sonnet', search: 'sonnet', fetch: 'haiku',
-  verify: 'sonnet', synthesize: 'opus',
+  scope: 'inherit', search: 'inherit', fetch: 'inherit',
+  verify: 'inherit', synthesize: 'inherit',                                                   // a model id pins that stage
 }}})
 ```
+
+**Under a model profile** (`SHIPLOOP_MODEL_PROFILE`, named in the session-start line) `args.models`
+takes a model of the session's family or `'inherit'`, never a Claude alias: a plugin hook rewrites
+every stage that names anything else to `'inherit'`, so each runs on the session's own model. A
+family model pins that stage (for example `verify: '<family model>'` when verification needs more).
 
 Same output shape as the built-in. The five stages (Scope → Search → Fetch → Verify → Synthesize)
 each accept an explicit model pin via `args.models`. Null-semantics contract:
@@ -23,9 +28,10 @@ each accept an explicit model pin via `args.models`. Null-semantics contract:
 - literal string `"inherit"` → no model pinned (session model handles the stage)
 - any other string → pin that model
 
-The tiered defaults keep a brainless invocation cheap: `scope=sonnet`, `search=sonnet`,
-`fetch=haiku` (with `effort: 'low'`), `verify=sonnet`, `synthesize=inherit`. Only synthesis
-inherits the session model by default — that's the one stage where the frontier tier pays.
+On a plain Claude launch (no profile) the script's own defaults keep a brainless invocation cheap:
+the Scope, Search and Verify stages run a mid-tier model, Fetch the cheapest (with
+`effort: 'low'`), and only Synthesis inherits the session model, the one stage where the frontier
+tier pays. The exact aliases are in `.claude/workflows/deep-research.js`.
 
 ## Naming and precedence
 

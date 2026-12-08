@@ -21,7 +21,7 @@
 #            (one needs the payload's agent_type, the other needs the filesystem, and that function
 #            is a pure read of a transcript). Both close false positives that were costing real
 #            work:
-#              - a read-only agent type (lookup, investigator) is never stalled. Producing no diff
+#              - a read-only agent type (lookup, investigator, investigator-retry) is never stalled. Producing no diff
 #                is what success looks like for it.
 #              - the stall only stands if the WORKING TREE also failed to change. The transcript
 #                signal counts Edit/Write/NotebookEdit tool_uses, and a child that changes files
@@ -222,7 +222,7 @@ result="$(
       # two findings reports in one day: both children spent their final message arguing they were
       # not stuck instead of delivering what they had found, and the findings were lost. agent_type
       # is on the payload already, the same field agent-watchdog-guard.sh keys its own scoping on.
-      case ",${GOVERN_READONLY_AGENT_TYPES:-lookup,investigator}," in
+      case ",${GOVERN_READONLY_AGENT_TYPES:-lookup,investigator,investigator-retry}," in
         *",${agent_type},"*) exit 0 ;;
       esac
       # A child named `ro-...` is read-only by declaration, whatever its type: same reason as above.

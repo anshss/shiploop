@@ -229,6 +229,16 @@ permission_mode="${permission_mode:-}"
 agent_model="${agent_model:-}"
 [ -n "$tool_name" ] || exit 0
 
+# The advisor may open a spawn prompt with a `Model: <id>` line naming a family model (the
+# model-router mod reads it). The fields above arrive with newlines flattened to spaces, so the line
+# is split off here once: every reader below sees the ticket contract ("Resolve #12.") at the start
+# of the prompt, and the preparer reads the named model from dp_prompt_model.
+dp_prompt_model=""
+if [[ "$agent_prompt" =~ ^[[:space:]]*Model:[[:space:]]*([^[:space:]]+)[[:space:]]+(.*)$ ]]; then
+  dp_prompt_model="${BASH_REMATCH[1]}"
+  agent_prompt="${BASH_REMATCH[2]}"
+fi
+
 # A worker is any of the worker types: `worker` for a first attempt, `worker-retry` for the one
 # retry on the family's top model. Same doctrine, same body, two names, so every "is this a
 # worker" question below asks this and never the one literal.
@@ -267,11 +277,11 @@ esac
 if [ "$tool_name" = "Agent" ]; then
   [ "${GOVERN_TICKET_ROUTE_GUARD:-1}" = "0" ] && exit 0
   # Already the worker agent type, or a read-only data-collection child: nothing
-  # to route. `lookup`/`investigator` are read-only BY THEIR OWN `tools:` line (Read,
+  # to route. `lookup`/`investigator`/`investigator-retry` are read-only BY THEIR OWN `tools:` line (Read,
   # Grep, Glob, Bash -- no Write/Edit/Agent), so this is provable from the type alone,
   # never a prompt-shape heuristic, and neither counts against the fan-out cap below.
   case "$subagent_type" in
-    lookup|investigator) exit 0 ;;
+    lookup|investigator|investigator-retry) exit 0 ;;
   esac
 
   # ── shared probe + ticket-number resolution ────────────────────────────────
@@ -405,7 +415,8 @@ print(json.dumps({
     # written into the packet's `Model:` line, never denied. Under an active model profile
     # (SHIPLOOP_MODEL_PROFILE) the call's agent type is written into a `Role:` line instead and a
     # `model` the call passed is not recorded: the model-router mod sets the model from the role
-    # at spawn. Every allowed spawn returns the
+    # at spawn, and a prompt that opens with `Model: <id>` naming one of the family's PICKER models has
+# that id written beside Role as a `Model:` line. Every allowed spawn returns the
     # tickets' Proposed solution and Done when blocks plus the packet path as additionalContext, so
     # the advisor sees the ticket at spawn time. Anything the hook cannot prepare (no govern scripts
     # on this install, no ticket number in the call, a packet that fails to write) degrades to a
@@ -435,6 +446,23 @@ print(json.dumps({
         dp_profile="${SHIPLOOP_MODEL_PROFILE:-}"
         [[ "$dp_profile" =~ ^[A-Za-z0-9_.-]+$ ]] || dp_profile=""
         dp_role="$subagent_type"
+        # The family model the prompt names, as the profile spells it: only a PICKER entry counts, so
+        # an alias or a model of another family is never recorded.
+        dp_model_entry=""
+        if [ -n "$dp_profile" ] && [ -n "$dp_prompt_model" ]; then
+          dp_pfile=""
+          for dp_pdir in "${GOVERN_MODEL_PROFILE_DIR:-}" "$SELF_ROOT/scripts/lib/model-profiles" "$SELF_ROOT/lib/model-profiles"; do
+            [ -n "$dp_pdir" ] && [ -f "$dp_pdir/$dp_profile.conf" ] && { dp_pfile="$dp_pdir/$dp_profile.conf"; break; }
+          done
+          if [ -n "$dp_pfile" ]; then
+            dp_want="$(printf '%s' "${dp_prompt_model%%\[*}" | tr '[:upper:]' '[:lower:]')"
+            dp_picker="$(sed -n -E 's/^[[:space:]]*PICKER[[:space:]]*=[[:space:]]*(.*)$/\1/p' "$dp_pfile" | sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"(.*)"$/\1/' | sed -n '1p')"
+            while IFS= read -r dp_pm; do
+              [ -n "$dp_pm" ] || continue
+              if [ "$(printf '%s' "${dp_pm%%\[*}" | tr '[:upper:]' '[:lower:]')" = "$dp_want" ]; then dp_model_entry="$dp_pm"; break; fi
+            done <<< "$(printf '%s' "$dp_picker" | tr '|' '\n')"
+          fi
+        fi
         dp_packet="$(printf '%s' "$agent_prompt" | grep -oE '[^[:space:]]*\.dispatch-packet\.md' | sed -n '1p' || true)"
         dp_fresh=0
         if [ -n "$dp_packet" ] && [ -f "$dp_packet" ]; then
@@ -460,6 +488,9 @@ print(json.dumps({
             else
               dp_tmp="$(awk -v r="Role: ${dp_role}" '{print} /^Worktree: /&&!d{print r; d=1}' "$dp_packet")" && printf '%s\n' "$dp_tmp" > "$dp_packet"
             fi
+            # The family model line follows the prompt too: it is rewritten beside Role, or dropped
+            # when the prompt names none, and only the packet header is touched.
+            dp_tmp="$(awk -v m="${dp_model_entry:+Model: ${dp_model_entry}}" 'BEGIN{h=1} h&&/^## /{h=0} h&&/^Model: /{next} {print} h&&/^Role: /&&m!=""{print m}' "$dp_packet")" && printf '%s\n' "$dp_tmp" > "$dp_packet"
           elif grep -q '^Model: ' "$dp_packet"; then
             dp_tmp="$(sed -E "s/^Model: .*/Model: ${dp_alias}/" "$dp_packet")" && printf '%s\n' "$dp_tmp" > "$dp_packet"
           elif grep -q '^Role: ' "$dp_packet"; then
@@ -490,7 +521,7 @@ print(json.dumps({
             exit 0
           fi
           if [ -n "$dp_profile" ]; then
-            dp_out="$(bash "$dp_gdir/dispatch-packet.sh" "$dp_csv" --role "$dp_role" 2>/dev/null || true)"
+            dp_out="$(bash "$dp_gdir/dispatch-packet.sh" "$dp_csv" --role "$dp_role" ${dp_model_entry:+--model "$dp_model_entry"} 2>/dev/null || true)"
           else
             dp_out="$(bash "$dp_gdir/dispatch-packet.sh" "$dp_csv" --model "$dp_alias" 2>/dev/null || true)"
           fi
@@ -499,7 +530,7 @@ print(json.dumps({
         if [ -n "$dp_packet" ] && [ -f "$dp_packet" ]; then
           dp_blocks="$(bash "$dp_gdir/dispatch.sh" --print-blocks "$dp_csv" 2>/dev/null || true)"
           dp_on="Model: ${dp_alias}"
-          [ -z "$dp_profile" ] || dp_on="Role: ${dp_role}"
+          [ -z "$dp_profile" ] || dp_on="Role: ${dp_role}${dp_model_entry:+, Model: ${dp_model_entry}}"
           dp_ctx="[DISPATCH] Worker spawn prepared. Packet: ${dp_packet} (${dp_on}). The tickets as the worker will implement them:
 ${dp_blocks}"
         fi

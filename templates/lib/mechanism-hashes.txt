@@ -11,6 +11,9 @@
 # GENERATED: do not hand-edit. Regenerate after any mechanism template change:
 #     bash tools/gen-mechanism-hashes.sh > templates/lib/mechanism-hashes.txt
 
+# -- .claude/agents/investigator-retry.md --
+a477fcdab793bcf49b743229946e5dc9297120cf57d391fc7bdd073a74a1b2db  .claude/agents/investigator-retry.md
+
 # -- .claude/agents/investigator.md --
 b59dcc3d342b389f7985c194e1a215cfede7f0050cf3b86120d17034496de384  .claude/agents/investigator.md
 f613f5b45ab53a2f1988be7d4a224afb0bc24feeb1f1a42a465b9e5c558da98e  .claude/agents/investigator.md
@@ -183,6 +186,7 @@ e532e30c0f1621d93f1683596727b3ef4704ba5dac84f0ac3c5916a78a70de20  govern/determi
 
 # -- govern/dispatch-packet.sh --
 0111b6eab10d56c5b1102f5da2c364911be282b13430bf5f6c936f5d4667746b  govern/dispatch-packet.sh
+2c1a51149273df33a615568934bf63c46b85850f24e7778d75bdd99eb470753d  govern/dispatch-packet.sh
 88c687cbbdb6a748edfc43be3d3d52cd0bfb07392364c9371945e51f14b7dbb9  govern/dispatch-packet.sh
 8f21cc62eab8e0f30cf0cce7ada899451997c7d90875be7e159181e02f479b94  govern/dispatch-packet.sh
 d144ae491b4d4b0955e8aa8797544067236c02e3e831587ecd26c96a41aacfbd  govern/dispatch-packet.sh
@@ -195,6 +199,7 @@ f89de5cb253c6da424ac7ab967efb2cb9775a33f0aba81705cfc32d44974a92b  govern/dispatc
 80bf328698330ed6b2d03e620ea29d36a4f9c3049bbb11d97a127887ff7d21f5  govern/dispatch.sh
 8e2269731bde7f7cd14fbbe462acca300697610bc6af7b8b1bf50122516be0bb  govern/dispatch.sh
 d285db7fe024ed664ecc9afbd04e54596ed94f18440d78a190b179019bc77aa9  govern/dispatch.sh
+ea147fc1b9aadeb2926a0e0c31ab8215d2fb28ccab805b9bd0f7a44423c94750  govern/dispatch.sh
 
 # -- govern/dry-run.sh --
 0015d84ea60644df89e7ade98511d64a8328e747b386b2dd43b16ee6cfd85da9  govern/dry-run.sh
@@ -396,6 +401,7 @@ ac0940dff48ff65a3bf9757e73c28ad0a972d54578f5cad40a19285a5ff971f5  govern/lib/com
 afea48774111c03ea7c6bc24ee80dbbf9b79c0aaa7d93c750891d29bfee96573  govern/lib/common.sh
 b005ea120edefbe525dbb64852198cd2cb217c5ef1a934f30cce13348c937401  govern/lib/common.sh
 b61f164d56265af97c3ede0a4d21a5e620d64dbdcc11e1430ee12707495e1e9c  govern/lib/common.sh
+b894838aa322f4d4aff9e2f34bf478a60e75fa1e9c4490ea277b216e76e8c02e  govern/lib/common.sh
 b89c29872c53b667b9befe34a382aa60c2c2babced876a71d1e89511d7485215  govern/lib/common.sh
 b9575caa68685ace8095fde44b45ca564447f4b471746bd6eb8c1bf1cbdd3717  govern/lib/common.sh
 bcad6265e5b1df9654443a382026e34d9332fe9972b9bc0a22246c52e1d03c71  govern/lib/common.sh
@@ -633,6 +639,7 @@ ed583a87ac63d5b129cb9a9a75a74904f6fdc6b6eb02a8e404e4167049971612  govern/statusl
 4b5167906d6624e804df9b214bc08e243580ab93e57695150cf6ee3f3264249f  govern/sync-port.sh
 81807468f4a30dc00775c9b9d302e51fa5a9186a105a1abbb3f199d92d646a5f  govern/sync-port.sh
 87182869590ff6a7b04ef86ef6ea5b16054bb57f61a69d822e7f88b78a25e9dd  govern/sync-port.sh
+87737be51ea032571ca36af7f2711975b749368e39d4f7b42ea6ed3f527a015d  govern/sync-port.sh
 9b5e57bc43c4483591975dca5fe78388b86619cf99d23d7376ebb64b9a16d6e8  govern/sync-port.sh
 9e3c61b29c3d703d80ea6904b101d233b6eecf385a0a1fb169002681499d539d  govern/sync-port.sh
 a0a1bee8a7b8ac28a470c10885a87701af31fbaa7dd6788e91f37bcffaec54cd  govern/sync-port.sh
@@ -683,6 +690,7 @@ ae09fff35dce1bae53fc0847b59ddc7e69ac80b94081ea5380aacc2943696624  hooks/advisor-
 0e572300a85fad7abd61593ce2343cc24ec53c83be9395170c864212e14a58e4  hooks/agent-progress-guard.sh
 2a415a8a3f32ff4ffcbc89eaaea899b604a86c2a7895faaf7888059cc4781e09  hooks/agent-progress-guard.sh
 2c2e0a71af2c215f99535fa42a925119e17fc087589107e02504c0aa2359f68c  hooks/agent-progress-guard.sh
+3ca57c17c9bf2e037ece10b56555df40bed6411510c12bf99e8a2b21f191549b  hooks/agent-progress-guard.sh
 45368384fe871a9c48f26dae0cc633ad957bf9b347979ebe67b1456693b39659  hooks/agent-progress-guard.sh
 658b2f787aed695483a90b9c5fe6a46eaa7af26038ce130de945ec29c5da2c52  hooks/agent-progress-guard.sh
 77581326349665b6422caac8870e45a23418019c53e5e2231349ce9a21655d03  hooks/agent-progress-guard.sh
@@ -727,6 +735,9 @@ aac0bb77d33a0e2d172c9b21a923ff7f106299c90a95b54bf920074fde64abb6  hooks/check-ma
 d8650d54676be587084766254a39afe075cf8b862dae3f3189fa78bd0be7d6ca  hooks/learnings-digest.sh
 f86a3d0d3b3db1e2ef8d169dbe637db5dc34b4ee407ef0e85e4cfbc02da36b97  hooks/learnings-digest.sh
 
+# -- hooks/model-family-line.sh --
+a5f528c410208ea7b5b41144a955257e6a8f6f728e81e96d6964952269fc0456  hooks/model-family-line.sh
+
 # -- hooks/router-posture-guard.sh --
 0bf149ffa486a414a0b7eb478a4288f32c88c0c4c85466010daddfb1829f7afc  hooks/router-posture-guard.sh
 12ea5a5b6a17449451cc68d266f3a4db17a656346a57cdc7c7f1105d40c3e674  hooks/router-posture-guard.sh
@@ -752,6 +763,7 @@ f86a3d0d3b3db1e2ef8d169dbe637db5dc34b4ee407ef0e85e4cfbc02da36b97  hooks/learning
 99f17d9c69bdc78079b1c22da79c66148af6b4d22f63944f4115ef2095126c89  hooks/router-posture-guard.sh
 bde2ef4564aa6f71407475e836898c67de65ebf09688d3334b326bae428d624e  hooks/router-posture-guard.sh
 ce4964144ee2d2a3a4d826de5244ba3c3349620ddb1972f96f653aa6cd941f1f  hooks/router-posture-guard.sh
+d31c5cb1fd2305be4471ec5291c0c80cb5c4478b2d39b28496721b9418aef934  hooks/router-posture-guard.sh
 e52a6fffdbcedf93f360dfed8b3298d04713ef1ea3485cb51114441d523a9907  hooks/router-posture-guard.sh
 ea7a6d66eb7431f3cb69ff54c286620dee534a30122301ad4504ec39242ed957  hooks/router-posture-guard.sh
 ed1bfea89e5911e7ac70b2fb0d39333f1229ca0524a767d636964832e1088090  hooks/router-posture-guard.sh
@@ -833,6 +845,7 @@ c1a24a9207ae1856cb935a4659ef13130995d01e977bf567b9fbf067dd90ba52  hooks/worker-e
 
 # -- hooks/worker-report-capture.sh --
 0d2c460c94509649ab0304f541f5ad87a1822c96acf2e4bc518ebb8ec9be80c1  hooks/worker-report-capture.sh
+395647d541746af0d1b10346cbd2cf9398d485f70837eb51f98b74b755880e86  hooks/worker-report-capture.sh
 8b13800039bd4e76085cd865b78f6575ed07ce96baa1d9e9d3186288892a9dd3  hooks/worker-report-capture.sh
 
 # -- lib/githooks.sh --
@@ -847,6 +860,7 @@ cbb11549ebf7e1ee467947def4d0f6bbe303c173776f31a4309187109b68f5c7  lib/githooks.s
 69c67af298c6d6738d404edd81abfdd107830c943c35798abab6ab0a11f97064  lib/install-semaphore.sh
 
 # -- lib/model-profiles/claude.conf --
+2b331e8ef37b8109bc67a6cd2b1af63fcee7bd24afdae64de395c68e90eec6b0  lib/model-profiles/claude.conf
 59e65286a394890ab16f0642d057d2839e50eacbfb051f29474903326528c50b  lib/model-profiles/claude.conf
 8f01304e58c3ed9388483bf84516b2361172744e71f07a00e7ae78e965940398  lib/model-profiles/claude.conf
 
@@ -855,6 +869,7 @@ cbb11549ebf7e1ee467947def4d0f6bbe303c173776f31a4309187109b68f5c7  lib/githooks.s
 30a8d2981fadca5d1ac00351c9a423ed5ba0da80288d2ed51539913b915e80e7  lib/model-profiles/glm.conf
 5b08d0b0828db6eb54c9e06c3dca3494382aa66fb3720d6498b94d4d729e9a72  lib/model-profiles/glm.conf
 82e97a0baa852d3428a1a146ab1faf6f5c7f88e25685914998d1c351e929323a  lib/model-profiles/glm.conf
+b8d67a82999c4ad4ab5d0aa712aa7e1e89f55a12fdc56d862021c57a7ff21382  lib/model-profiles/glm.conf
 
 # -- lib/preflight.sh --
 b3bff1e12dba403eacf5ae0f64ea0f737799fbed1fcb86006b76d9d8f99c85fb  lib/preflight.sh

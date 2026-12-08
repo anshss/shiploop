@@ -65,7 +65,7 @@ run_installer() {
 LAUNCH_SCRIPT='
 claude() {
   echo "STUB-CLAUDE"
-  for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN API_TIMEOUT_MS CLAUDE_CODE_MAX_CONTEXT_TOKENS CLAUDE_CODE_AUTO_COMPACT_WINDOW ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL SHIPLOOP_MODEL_PROFILE; do
+  for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN API_TIMEOUT_MS CLAUDE_CODE_MAX_CONTEXT_TOKENS CLAUDE_CODE_AUTO_COMPACT_WINDOW ANTHROPIC_DEFAULT_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL SHIPLOOP_MODEL_PROFILE; do
     eval "echo \"$v=\${$v}\""
   done
   for a in "$@"; do echo "ARG:$a"; done
@@ -100,6 +100,7 @@ assert_contains "$(cat "$RC1")" "--plugin-dir \"$HUB_P\"" "1. the block embeds t
 
 # ── 2. the settings file is byte-exact ────────────────────────────────────────────────────────
 EXPECTED_GLM='{
+  "model": "glm-5.4[1m]",
   "modelPicker": {
     "replaceBuiltInOptions": true,
     "options": [
@@ -183,6 +184,7 @@ P7="$ROOT/profiles"; mkdir -p "$P7"
 cat > "$P7/od.conf" <<'PROFILE'
 FAMILY=od
 # ROLE_fake="commented-out"
+SESSION_MODEL="od-4[1m]"
 PICKER="od-4[1m]|od-4|od-4-mini-32b[2m]|od-2025-11-27-flash|od3-turbo|od-lite"
 WINDOW=250000
 ROLE_advisor="od-4[1m]"
@@ -192,6 +194,7 @@ TIER_ORDER="advisor investigator worker"
 PROFILE
 cat > "$P7/nw.conf" <<'PROFILE'
 FAMILY=nw
+SESSION_MODEL="nw-big"
 PICKER="nw-big|nw-small"
 ROLE_advisor="nw-big"
 ROLE_investigator="nw-big"
@@ -215,8 +218,11 @@ modelsettings7="$(sed -n '/"modelSettings"/,/^  }/p' "$H7/.claude/settings-od.js
 assert_eq "$(grep -c '"autoCompactWindow"' <<<"$modelsettings7")" "5" "7. modelSettings holds one entry per bare id (od-4 with and without a suffix is written once)"
 assert_contains "$modelsettings7" "$(printf ' { "autoCompactWindow": 250000 }\n  }')" "7. the last modelSettings entry carries no trailing comma"
 assert_contains "$(cat "$RC7")" 'export CLAUDE_CODE_MAX_CONTEXT_TOKENS="250000"' "7. the block exports the profile's window"
-assert_contains "$(cat "$RC7")" 'export ANTHROPIC_DEFAULT_SONNET_MODEL="od-4-mini-32b[2m]"' "7. the sonnet slot takes ROLE_investigator"
-assert_contains "$(cat "$RC7")" 'export ANTHROPIC_DEFAULT_HAIKU_MODEL="od-lite"' "7. the haiku slot takes ROLE_worker"
+assert_contains "$(cat "$RC7")" 'export ANTHROPIC_DEFAULT_MODEL="od-4[1m]"' "7. the block exports the profile's SESSION_MODEL as the start model"
+assert_contains "$(cat "$RC7")" 'export ANTHROPIC_DEFAULT_HAIKU_MODEL="od-lite"' "7. the haiku slot takes the last PICKER entry"
+assert_not_contains "$(cat "$RC7")" 'ANTHROPIC_DEFAULT_SONNET_MODEL' "7. no sonnet slot is pinned"
+assert_not_contains "$(cat "$RC7")" 'ANTHROPIC_DEFAULT_OPUS_MODEL' "7. no opus slot is pinned"
+assert_contains "$(cat "$H7/.claude/settings-od.json")" '"model": "od-4[1m]",' "7. the settings file names the start model"
 assert_contains "$(cat "$RC7")" 'export SHIPLOOP_MODEL_PROFILE="od"' "7. the block exports the family as SHIPLOOP_MODEL_PROFILE"
 if command -v jq >/dev/null 2>&1; then
   jq -e . "$H7/.claude/settings-od.json" >/dev/null 2>&1 && printf 'ok   - 7. the fixture settings file parses as JSON\n' || { echo "FAIL - 7. the fixture settings file parses as JSON"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
@@ -248,11 +254,11 @@ run_installer "$H8" "$RC8" '../etc/passwd'
 P8="$ROOT/p8"; mkdir -p "$P8"
 cp "$PROFILES/glm.conf" "$P8/mismatch.conf"; sed -i.bak 's/^FAMILY=glm/FAMILY=other/' "$P8/mismatch.conf"
 cp "$PROFILES/glm.conf" "$P8/badwindow.conf"; sed -i.bak 's/^WINDOW=.*/WINDOW="1e6"/' "$P8/badwindow.conf"
-cp "$PROFILES/glm.conf" "$P8/norole.conf"; sed -i.bak '/^ROLE_worker=/d' "$P8/norole.conf"
+cp "$PROFILES/glm.conf" "$P8/nosession.conf"; sed -i.bak '/^SESSION_MODEL=/d' "$P8/nosession.conf"
 cp "$PROFILES/glm.conf" "$P8/quote.conf"; sed -i.bak 's/^PICKER=.*/PICKER="glm-5.4[1m]\\"x"/' "$P8/quote.conf"
-# mismatch: FAMILY names another family; badwindow: WINDOW is not a whole number; norole: no
-# ROLE_worker; quote: an id that would need JSON escaping.
-for f in mismatch badwindow norole quote; do
+# mismatch: FAMILY names another family; badwindow: WINDOW is not a whole number; nosession: no
+# SESSION_MODEL; quote: an id that would need JSON escaping.
+for f in mismatch badwindow nosession quote; do
   run_installer "$H8" "$RC8" "$f" "$P8"
   [ "$rc" -eq 1 ] && printf 'ok   - 8. malformed profile (%s): refused\n' "$f" || { echo "FAIL - 8. malformed profile ($f): refused (rc=$rc)"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
 done
@@ -296,9 +302,13 @@ for shell in bash zsh; do
   assert_contains "$out" "API_TIMEOUT_MS=3000000" "9. $shell: the conf's default timeout applies"
   assert_contains "$out" "CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000" "9. $shell: the context window export"
   assert_contains "$out" "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" "9. $shell: the auto-compact export"
-  assert_contains "$out" "ANTHROPIC_DEFAULT_OPUS_MODEL=glm-5.4[1m]" "9. $shell: opus slot is ROLE_advisor"
-  assert_contains "$out" "ANTHROPIC_DEFAULT_SONNET_MODEL=glm-5.4[1m]" "9. $shell: sonnet slot is ROLE_investigator"
-  assert_contains "$out" "ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-5.3-flash[1m]" "9. $shell: haiku slot is ROLE_worker"
+  assert_contains "$out" "ANTHROPIC_DEFAULT_MODEL=glm-5.4[1m]" "9. $shell: the start model is the profile's SESSION_MODEL"
+  assert_contains "$out" "ANTHROPIC_DEFAULT_OPUS_MODEL=
+" "9. $shell: no opus slot is pinned"
+  assert_contains "$out" "ANTHROPIC_DEFAULT_SONNET_MODEL=
+" "9. $shell: no sonnet slot is pinned"
+  assert_contains "$out" "ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-5.3-flash[1m]" "9. $shell: the haiku slot is the last PICKER entry"
+  assert_not_contains "$out" "ARG:--model" "9. $shell: the launcher passes no --model"
   assert_contains "$out" "SHIPLOOP_MODEL_PROFILE=glm" "9. $shell: the profile is exported"
   # Nothing leaks: after the function returns, the caller's shell has none of it.
   out="$(env -i HOME="$H9" PATH="$PATH" "$shell" -c '. "$HOME/.zshrc"; (glm --x >/dev/null 2>&1); echo "after=${ANTHROPIC_BASE_URL:-unset} ${SHIPLOOP_MODEL_PROFILE:-unset}"' 2>&1)"; rc=$?

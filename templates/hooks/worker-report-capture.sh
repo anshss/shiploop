@@ -105,7 +105,8 @@ if [ -n "$packet" ] && [ -f "$packet" ]; then
   nums="$(sed -n 's/^## Ticket #\([0-9][0-9]*\).*/\1/p' "$packet" | awk '!seen[$0]++')"
 fi
 if [ -z "$nums" ]; then
-  first_line="$(sed -n '1p' <<< "$prompt" | sed -E 's/([Pp][Rr]|[Pp]ull [Rr]equest)[[:space:]]*#[0-9]+/ /g')"
+  # A prompt that opens with the advisor's `Model: <id>` line carries the ticket line after it.
+  first_line="$({ grep -v -E '^[[:space:]]*Model:[[:space:]]' <<< "$prompt" || true; } | sed -n '1p' | sed -E 's/([Pp][Rr]|[Pp]ull [Rr]equest)[[:space:]]*#[0-9]+/ /g')"
   nums="$(grep -oE '#[0-9]+' <<< "$first_line" | tr -d '#' | awk '!seen[$0]++')"
 fi
 [ -n "$nums" ] || exit 0

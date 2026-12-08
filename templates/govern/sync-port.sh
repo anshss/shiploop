@@ -78,6 +78,19 @@ CLAUDE_BIN="${GOVERN_CLAUDE_BIN:-claude}"
 # FIRST-ATTEMPT floor for ticket workers (sonnet), and porting a mechanism fix across repos is a
 # judgment-heavy job that should not silently downgrade when the worker floor moves.
 PORTER_MODEL="${GOVERN_SYNC_PORTER_MODEL:-opus}"
+# Under an active model profile the porter runs on a model of the family, never an alias: it
+# defaults to the model of the profile's top role, and GOVERN_SYNC_PORTER_MODEL must name one of the
+# family's PICKER models.
+if [[ -n "$(govern::model_profile_file)" ]]; then
+  if [[ -n "${GOVERN_SYNC_PORTER_MODEL:-}" ]]; then
+    PORTER_MODEL="$(govern::model_profile_picker_entry "$GOVERN_SYNC_PORTER_MODEL")"
+    [[ -n "$PORTER_MODEL" ]] || govern::die "GOVERN_SYNC_PORTER_MODEL='$GOVERN_SYNC_PORTER_MODEL' is not a model of the SHIPLOOP_MODEL_PROFILE=$(govern::model_profile_name) family; name one of: $(govern::model_profile_picker | tr '\n' ' ')"
+  else
+    _ladder="$(govern::model_profile_get TIER_ORDER)"
+    PORTER_MODEL="$(govern::model_profile_get "ROLE_${_ladder%% *}")"
+    [[ -n "$PORTER_MODEL" ]] || govern::die "the SHIPLOOP_MODEL_PROFILE=$(govern::model_profile_name) profile holds no model for its top role (TIER_ORDER '${_ladder}')"
+  fi
+fi
 # The porter is the one dispatch that defaults to the top tier, which makes it the site where an
 # operator raising the knob above the driving session would bite first. Same clamp as every other.
 PORTER_MODEL="$(govern::model_clamp "$PORTER_MODEL")"

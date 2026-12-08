@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dispatch.sh <N>[,<N>...] [<N>[,<N>...] ...] [--model <haiku|sonnet|opus>]: the one command that
+# dispatch.sh <N>[,<N>...] [<N>[,<N>...] ...] [--model <haiku|sonnet|opus|family model>]: the one command that
 # turns "I want a worker on ticket N" into a gated, ready-to-paste spawn.
 #
 # What it does, in order, so none of it depends on the advisor remembering a step:
@@ -15,11 +15,14 @@
 #      the printed call is the one that passes.
 #
 # Under an active model profile (SHIPLOOP_MODEL_PROFILE) the worker's model is the profile's model
-# for its role, chosen at spawn by the model-router mod, so --model is refused in favor of
-# --role <worker|worker-retry>: the packet gets a `Role:` line and the printed call names the
-# role's agent type and carries no `model` at all.
+# for its role, chosen at spawn by the model-router mod: the packet gets a `Role:` line and the
+# printed call names the role's agent type (--role <worker|worker-retry>) and carries no `model`
+# param at all. --model takes one of the family's PICKER models, never an alias: the packet then
+# also records `Model: <id>` and the printed prompt starts with that line, which is how the router
+# learns the advisor's choice.
 #
 # Usage: dispatch.sh 12 | 12,14 | 12 15 | 12,14 15 [--model opus | --role worker-retry]
+#        under a profile: [--model <family model>] [--role worker-retry]
 # Exit code: 0 whenever a verdict was produced (a skip or refuse is information, not an error),
 # non-zero only for a malformed invocation or a packet that could not be written.
 set -euo pipefail
@@ -81,16 +84,17 @@ BATCH_ARGS=()
 MODEL_PROFILE="${SHIPLOOP_MODEL_PROFILE:-}"
 [[ "$MODEL_PROFILE" =~ ^[A-Za-z0-9_.-]+$ ]] || MODEL_PROFILE=""
 ROLE_ARGS=()
-USAGE="usage: dispatch.sh <N>[,<N>...] [<N>[,<N>...] ...] [--model <haiku|sonnet|opus> | --role <worker|worker-retry>]"
+MODEL_ID=""
+USAGE="usage: dispatch.sh <N>[,<N>...] [<N>[,<N>...] ...] [--model <haiku|sonnet|opus> | --role <worker|worker-retry>] (under a profile --model takes a family model)"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --model)
-      [[ $# -ge 2 ]] || govern::die "--model needs a value (haiku|sonnet|opus)"
-      [[ -z "$MODEL_PROFILE" ]] || govern::die "SHIPLOOP_MODEL_PROFILE=$MODEL_PROFILE is active: the worker's model comes from that profile's model for its role, so pass --role <worker|worker-retry>, not --model"
-      MODEL_ALIAS="$2"; shift 2 ;;
+      [[ $# -ge 2 ]] || govern::die "--model needs a value (haiku|sonnet|opus, or a family model under a profile)"
+      if [[ -n "$MODEL_PROFILE" ]]; then MODEL_ID="$2"; else MODEL_ALIAS="$2"; fi
+      shift 2 ;;
     --model=*)
-      [[ -z "$MODEL_PROFILE" ]] || govern::die "SHIPLOOP_MODEL_PROFILE=$MODEL_PROFILE is active: the worker's model comes from that profile's model for its role, so pass --role <worker|worker-retry>, not --model"
-      MODEL_ALIAS="${1#--model=}"; shift ;;
+      if [[ -n "$MODEL_PROFILE" ]]; then MODEL_ID="${1#--model=}"; else MODEL_ALIAS="${1#--model=}"; fi
+      shift ;;
     --role) [[ $# -ge 2 ]] || govern::die "$USAGE"; ROLE_ARGS=(--role "$2"); shift 2 ;;
     --role=*) ROLE_ARGS=(--role "${1#--role=}"); shift ;;
     *) BATCH_ARGS+=("$1"); shift ;;
@@ -101,6 +105,13 @@ case "$MODEL_ALIAS" in
   haiku|sonnet|opus) ;;
   *) govern::die "not a model alias: '$MODEL_ALIAS' (use haiku, sonnet or opus)" ;;
 esac
+# Under a profile --model names a model of the family, as the family spells it; an alias would name
+# a model of another family.
+if [[ -n "$MODEL_PROFILE" && -n "$MODEL_ID" ]]; then
+  _entry="$(govern::model_profile_picker_entry "$MODEL_ID")"
+  [[ -n "$_entry" ]] || govern::die "not a model of the SHIPLOOP_MODEL_PROFILE=$MODEL_PROFILE family: '$MODEL_ID'. Name one of: $(govern::model_profile_picker | tr '\n' ' ')"
+  MODEL_ID="$_entry"
+fi
 # --role means nothing without a profile: the type's own definition decides the model then.
 if [[ -z "$MODEL_PROFILE" && "${#ROLE_ARGS[@]}" -gt 0 ]]; then
   govern::die "--role names a role in a model profile, and no profile is active (SHIPLOOP_MODEL_PROFILE is unset): without one pass --model <haiku|sonnet|opus>"
@@ -131,12 +142,15 @@ fi
 for batch in "${PROCEED[@]}"; do
   [[ -n "$batch" ]] || continue
   if [[ -n "$MODEL_PROFILE" ]]; then
-    out="$(bash "$DIR/dispatch-packet.sh" "$batch" ${ROLE_ARGS[@]+"${ROLE_ARGS[@]}"})" || govern::die "dispatch-packet failed for $batch"
+    MODEL_FLAG=()
+    [[ -z "$MODEL_ID" ]] || MODEL_FLAG=(--model "$MODEL_ID")
+    out="$(bash "$DIR/dispatch-packet.sh" "$batch" ${ROLE_ARGS[@]+"${ROLE_ARGS[@]}"} ${MODEL_FLAG[@]+"${MODEL_FLAG[@]}"})" || govern::die "dispatch-packet failed for $batch"
   else
     out="$(bash "$DIR/dispatch-packet.sh" "$batch" --model "$MODEL_ALIAS")" || govern::die "dispatch-packet failed for $batch"
   fi
   packet="$(printf '%s\n' "$out" | sed -n '1p')"
-  prompt="$(printf '%s\n' "$out" | sed -n '2p')"
+  # The prompt is every line after the packet path: one line, or two when it starts `Model: <id>`.
+  prompt="$(printf '%s\n' "$out" | sed -n '2,$p')"
   primary="${batch%%,*}"
 
   printf '\n== batch %s ==\n' "$batch"
