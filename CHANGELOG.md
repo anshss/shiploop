@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.20.36 - 2026-12-08
+
+### Fixed
+
+**Under a model profile every subagent runs on its family's models, capped at the session's own model, and the advisor raises one by naming a family model.**
+
+- The model router decides every subagent's model under an active profile and ignores the Agent call's `model` alias. A role type gets its profile model, capped at the session's model. `worker-retry` and the new `investigator-retry` run on their own model whatever the session is. Every other type (`general-purpose`, `Explore`, a custom agent, a spawn with no type) runs on the session's model, and a session switched with `/model` keeps its children on the new model.
+- The advisor raises a child's model by naming a family model: `govern:dispatch -- <N> --model <id>` for a worker, a `Model: <id>` first prompt line for any other child. Under a profile `--model` takes a family model and refuses an alias. The dispatch packet records the choice, and the posture guard, the dispatch preparer and report capture all read a prompt that opens with that line.
+- New `investigator-retry` agent: the read-only retry for an investigator that came back short, on the family's top model. The progress guard treats it as read-only, like `investigator`.
+- The router rewrites `deep-research-tiered` workflow calls so each stage runs on a family model it names or on the session's model. A workflow agent runs on its script's own model, which a spawn hook cannot change.
+- `govern::model_rank` ranks by the profile's `PICKER` order, so every family model ranks and a session on a model no role runs is its own ceiling.
+- `tools/launcher-setup.sh` pins no `opus` or `sonnet` slot. The family's settings file names its start model, `ANTHROPIC_DEFAULT_MODEL` points the `/model` Default row at it, and only the haiku slot stays, on the family's cheapest model, for Claude Code's own background calls. `sync-port.sh` names a family model under a profile.
+- A new SessionStart line names the active family and its models, and tells the operator to switch with `/model` and `s` so the choice stays out of plain `claude` sessions.
+- `tools/model-router-probe.sh --all` proves the routing against the real engine, offline.
+
 ## 1.20.35 - 2026-12-07
 
 ### Fixed
