@@ -3703,12 +3703,43 @@ govern::model_profile_role() { # <role> -> the profile's model for it, "" when n
   govern::model_profile_get "ROLE_${role}"
 }
 
+# The family models an advisor may name, one per line, highest first: the profile's PICKER. Empty
+# with no profile.
+govern::model_profile_picker() { # -> the PICKER models, one per line, "" when no profile or no PICKER
+  local picker picks m
+  picker="$(govern::model_profile_get PICKER)"
+  [[ -n "$picker" ]] || return 0
+  IFS='|' read -r -a picks <<< "$picker"
+  for m in ${picks[@]+"${picks[@]}"}; do
+    [[ -n "$m" ]] && printf '%s\n' "$m"
+  done
+  return 0
+}
+
+# The PICKER entry (suffix included) a model id names, compared without its [1m] suffix and without
+# regard to case, or "" when the id is not a model of the active family. An alias is never one.
+govern::model_profile_picker_entry() { # <id> -> the PICKER entry, "" when not a family model
+  local want m
+  want="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')"
+  want="${want%%\[*}"
+  [[ -n "$want" ]] || return 0
+  while IFS= read -r m; do
+    [[ -n "$m" ]] || continue
+    if [[ "$(printf '%s' "$m" | tr '[:upper:]' '[:lower:]')" == "$want" || "$(printf '%s' "${m%%\[*}" | tr '[:upper:]' '[:lower:]')" == "$want" ]]; then
+      printf '%s' "$m"
+      return 0
+    fi
+  done <<< "$(govern::model_profile_picker)"
+  return 0
+}
+
 # ── model ladder, session ceiling, and the clamp ────────────────────────────────────────────────
-# Under an active model profile the ladder is the profile's TIER_ORDER: a model's rank is the
-# position of the first role on that list whose ROLE_ value it is, so the list reads highest first
-# and two roles on one model share a rank. A model the profile does not place falls through to the
-# Claude ladder below, so an alias someone passes by habit still ranks sensibly. With no profile
-# active nothing here runs and the Claude ladder is the whole ladder, as before.
+# Under an active model profile the ladder is the profile's PICKER: a model's rank is its position
+# on that list, highest first, the same order the model-router mod caps a spawn against. Every
+# model of the family ranks, whether or not a role runs on it. A model the profile does not place
+# falls through to the Claude ladder below, so an alias someone passes by habit still ranks
+# sensibly. With no profile active nothing here runs and the Claude ladder is the whole ladder, as
+# before.
 #
 # The ladder used to be three bare aliases (haiku/sonnet/opus) because that was the entire tier set
 # the harness could dispatch at. It now has to compare a bare alias against a FULL model id, because
@@ -3728,15 +3759,18 @@ govern::model_profile_role() { # <role> -> the profile's model for it, "" when n
 # only which family the caller meant. The old haiku<sonnet<opus ordering is preserved exactly, so
 # every existing govern::model_max caller is unaffected.
 govern::model_rank() { # model alias OR full model id -> total-ordered int (0 = unknown/unrankable)
-  local m fam base rest major minor idx role rm
+  local m fam base rest major minor idx rm
   m="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')"
   m="${m%%\[*}"                       # claude-opus-5[1m] -> claude-opus-5
   # The profile ladder, highest first: rank (100 - position) * 10000, so every profile tier sits
   # a whole "family" step apart and all of them outrank any Claude name the fallback would rank.
-  if [[ -n "${SHIPLOOP_MODEL_PROFILE:-}" ]]; then
+  if [[ -n "${SHIPLOOP_MODEL_PROFILE:-}" && -n "$m" ]]; then
     idx=0
-    for role in $(govern::model_profile_get TIER_ORDER); do
-      rm="$(govern::model_profile_get "ROLE_$role" | tr '[:upper:]' '[:lower:]')"
+    local picker picks
+    picker="$(govern::model_profile_get PICKER)"
+    IFS='|' read -r -a picks <<< "$picker"
+    for rm in ${picks[@]+"${picks[@]}"}; do
+      rm="$(printf '%s' "$rm" | tr '[:upper:]' '[:lower:]')"
       rm="${rm%%\[*}"
       if [[ -n "$rm" && "$rm" == "$m" ]]; then echo "$(( (100 - idx) * 10000 ))"; return 0; fi
       idx=$((idx + 1))
@@ -3842,10 +3876,10 @@ govern::model_ceiling() { # -> "opus", or the session model verbatim when its FA
   # session in a family ABOVE opus reports itself verbatim.
   local sm fam_sm fam_opus top ladder
   sm="$(govern::session_model)"
-  # Under an active profile the ceiling is the session's own place on the profile's ladder, and an
-  # undetectable session gets that ladder's top: "never spawn above your own tier" reads the tier
-  # off TIER_ORDER, with no Claude name to fall back on. A profile whose file is missing has no
-  # ladder, and the Claude ceiling below applies as though none were named.
+  # Under an active profile the ceiling is the session's own place on the profile's PICKER ladder,
+  # and an undetectable session gets the model of TIER_ORDER's first role, with no Claude name to
+  # fall back on. A profile whose file is missing has no ladder, and the Claude ceiling below
+  # applies as though none were named.
   if [[ -n "${SHIPLOOP_MODEL_PROFILE:-}" ]]; then
     ladder="$(govern::model_profile_get TIER_ORDER)"
     top="$(govern::model_profile_get "ROLE_${ladder%% *}")"

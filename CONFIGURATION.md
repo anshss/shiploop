@@ -10,8 +10,8 @@ fresh install is inert until you opt in.
 | `GOVERN_AUTONOMY` | `pr-only` | Trust-ladder rung (`observe` / `pr-only` / `auto`); absent = `auto` for pre-knob installs |
 | `GOVERN_KEEP_BLOCK_UNTIL_MERGE` | `0` (off) | A PR left open by `GOVERN_AUTONOMY` observe/pr-only keeps its ticket block: resolve reports the PR as still unmerged and lands nothing until a resolve after the merge |
 | `GOVERN_MERGE_REPOS` | empty | Per-repo auto-merge allowlist (requires `auto`) |
-| `GOVERN_MODEL_CEILING` | `1` (on) | Session ceiling: every model govern's other headless `claude` dispatches (sync porter) launch is clamped to `max(opus, the model of the session that spawned it)`: only a session above opus may spawn above opus, and never above itself. The worker subagent is not clamped by this: its model is the `model:` in `.claude/agents/worker.md` (`sonnet`) unless the advisor raises it per dispatch with `npm run govern:dispatch -- <N> --model <haiku|sonnet|opus>`. `0` disables the clamp |
-| `SHIPLOOP_MODEL_PROFILE` | unset | The model family the session runs on, as the name of a `scripts/lib/model-profiles/<family>.conf` file (`glm`, `claude`). Set, shiploop speaks roles: the agent type is the role and the plugin's model-router mod gives each spawn the family's model for it; `govern:dispatch` takes `--role` and refuses `--model`; the packet records `Role:`; the model ceiling reads the profile's `TIER_ORDER`. Unset, no profile is read and every one of those paths behaves as before. A launcher exports it; never put it in a `settings.json` `env` block for one workspace only |
+| `GOVERN_MODEL_CEILING` | `1` (on) | Session ceiling for headless `claude` launches: the sync porter's model is clamped to `max(opus, the model of the session that spawned it)` (under a model profile, to the session's own place on the profile's `PICKER` ladder): only a session above opus may spawn above opus, and never above itself. Agent spawns are capped by a different rail: under a profile the model-router mod caps every role type and every other type at the session's model, and a `Model: <id>` prompt line and the two retry types are raises the advisor chooses, which nothing caps. Without a profile a worker is not clamped: its model is the `model:` in `.claude/agents/worker.md` unless the advisor raises it per dispatch with `npm run govern:dispatch -- <N> --model <haiku|sonnet|opus>`. `0` disables the clamp |
+| `SHIPLOOP_MODEL_PROFILE` | unset | The model family the session runs on, as the name of a `scripts/lib/model-profiles/<family>.conf` file (`glm`, `claude`). Set, shiploop speaks roles: the agent type is the role and the plugin's model-router mod decides each spawn's model from the family and the session's own model; `govern:dispatch` takes `--role` and a `--model` that names a family model (an alias is refused); the packet records `Role:`, and `Model:` when one was named; the model ceiling reads the profile's `PICKER`. Unset, no profile is read and every one of those paths behaves as before. A launcher exports it; never put it in a `settings.json` `env` block for one workspace only |
 | `GOVERN_MODEL_PROFILE_DIR` | empty | Where `<family>.conf` files live. Empty: the workspace's `scripts/lib/model-profiles/`, then the hub's `templates/lib/model-profiles/`. Mainly a seam for tests and for a launcher keeping profiles outside any workspace; `tools/launcher-setup.sh` honors it too |
 | `GOVERN_WORKER_ROLE` | `worker` | Under a profile, the role `govern:dispatch` dispatches unless `--role` says otherwise (`worker` or `worker-retry`). Ignored with no profile active |
 | `GOVERN_VALIDATION_ATTACH_MAX_MB` | `20` | Cap on the evidence files `validation-record.sh` copies into `.claude/shiploop/validation/ticket-<N>-<slug>/` for one record; a cited file past it is listed `NOT PRESERVED (over size cap)` |
@@ -136,7 +136,7 @@ environment variables if you need to change one.
 | `GOVERN_RULES_STATE_DIR` | `$TMPDIR` | Where `rules-on-touch.sh` writes its per-session, per-pack delivery stamps (tests point this at a scratch dir) |
 | `GOVERN_RULES_LOCAL` | `scripts/rules-on-touch.local.sh` | This workspace's own rule packs: define `rules_local_triggers` and `rules_local_pack_text` there to extend the hook without editing the template |
 | `WSP_ANALYTICS_QUERY_CMD` | empty | Command a flow's passive-evidence check (`templates/govern/lib/flows.sh`) shells out to for analytics data; unset means the check degrades to "no passive evidence" |
-| `GOVERN_DISPATCH_GATE` | `1` (on) | The dispatch preparer in `templates/hooks/router-posture-guard.sh`: an `Agent(subagent_type: "worker")` call whose prompt names no fresh packet (one that exists, lists every ticket in the call, and is younger than `GOVERN_DISPATCH_FRESH_HOURS`) gets one cut by the hook, running the same pre-dispatch gates and `dispatch-packet.sh` that `npm run govern:dispatch` runs. A `skip:` or `refuse:` verdict is the only deny and carries the verdict line. The call's `model` param (none means sonnet) is recorded in the packet's `Model:` line, never denied. Every allowed spawn returns the tickets' Proposed solution and Done when blocks and the packet path as `additionalContext`. `0` turns it off |
+| `GOVERN_DISPATCH_GATE` | `1` (on) | The dispatch preparer in `templates/hooks/router-posture-guard.sh`: an `Agent(subagent_type: "worker")` call whose prompt names no fresh packet (one that exists, lists every ticket in the call, and is younger than `GOVERN_DISPATCH_FRESH_HOURS`) gets one cut by the hook, running the same pre-dispatch gates and `dispatch-packet.sh` that `npm run govern:dispatch` runs. A `skip:` or `refuse:` verdict is the only deny and carries the verdict line. Without a profile the call's `model` param (none means the type's own default) is recorded in the packet's `Model:` line, never denied; under one the packet records `Role:` and, when the prompt starts with `Model: <id>` naming a family model, that id. Every allowed spawn returns the tickets' Proposed solution and Done when blocks and the packet path as `additionalContext`. `0` turns it off |
 | `GOVERN_DISPATCH_FRESH_HOURS` | `6` | How old a dispatch packet may be before the gate above treats it as stale and asks for a fresh `govern:dispatch` |
 | `GOVERN_STATUS_WORKERS` | `1` (on) | The live-worker section of `templates/govern/status.sh`, read from the newest session's subagent transcripts: dispatched-at, last tool call, idle time, pending background tasks, PR state and the tail of a gate log the worker named. `0` omits it. `GOVERN_STATUS_SUBAGENTS_DIR` points it at a specific `subagents/` directory |
 | `GOVERN_STATUS_PR` | `1` (on) | Whether that section asks `gh` for the PR state of each worker's branch (one bounded call per sub-repo). `0` skips the network call |
@@ -152,42 +152,75 @@ environment variables if you need to change one.
 
 ## Model choice
 
-The worker subagent runs `sonnet` by default (`model:` in `.claude/agents/worker.md`). The advisor raises the model for one dispatch with `npm run govern:dispatch -- <N>[,<N>...] --model <haiku|sonnet|opus>`; the choice is recorded in the dispatch packet as a `Model:` line. Nothing escalates the model automatically, and a ticket carries no `Model:` or `Effort:` field.
+The advisor chooses a child by agent type, and the model comes from the session's family. Nothing escalates the model automatically, and a ticket carries no `Model:` or `Effort:` field: `Model:` is a line in a dispatch packet and at the top of a spawn prompt, never a ticket field.
+
+### The Claude defaults (no profile)
+
+A plain `claude` launch has no profile. The worker subagent runs `sonnet` by default (`model:` in `.claude/agents/worker.md`), `investigator` runs `sonnet`, `lookup` runs `haiku`, and the two retry types run `opus`. The advisor raises the model for one dispatch with `npm run govern:dispatch -- <N>[,<N>...] --model <haiku|sonnet|opus>`, recorded in the dispatch packet as a `Model:` alias line, and sizes any other child by the `model` alias on the Agent call. `deep-research-tiered` runs its own tiered aliases (`scope`, `search` and `verify` on `sonnet`, `fetch` on `haiku`, `synthesize` inherited).
+
+Under `SHIPLOOP_MODEL_PROFILE=claude` the model-router mod pins each role to the exact id in `claude.conf` instead, and the Agent tool's `model` is ignored like any other family's: a `general-purpose` spawn with `model: haiku` from an Opus session runs on Opus, and a cheaper child is chosen with a first prompt line `Model: claude-haiku-5-5`. A plain `claude` launch has no profile and sizes children by alias as above.
 
 ### Other model families: profiles and roles
 
-A session on a model family other than Claude's reaches its models through slot aliases, so every
-role's model is an accident of one global alias map. A **model profile** replaces that map for
-shiploop's own spawns. It is one data file per family, `scripts/lib/model-profiles/<family>.conf`
+A session on a model family other than Claude's has no Claude aliases to size a child with: an alias
+would resolve to whatever one global alias map pointed it at. A **model profile** replaces that
+guesswork. Shiploop learns each family from its profile, and nothing translates a Claude alias into
+another family's model: not the router, not the launcher. It is one data file per family, `scripts/lib/model-profiles/<family>.conf`
 (`glm.conf` and `claude.conf` ship; adding a family is adding one file), holding:
 
 | Key | Holds |
 |---|---|
 | `SESSION_MODEL` | What `claude --model` gets for the advisor's own session |
-| `PICKER` | The `/model` lineup, highest first, `\|-separated`. `tools/launcher-setup.sh` renders it into the `modelPicker` settings file the launcher starts Claude Code with (see **Launching a family** below); nothing else reads it |
+| `PICKER` | The family's models, highest first, `\|-separated`. It is the `/model` lineup (`tools/launcher-setup.sh` renders it into the `modelPicker` settings file, see **Launching a family** below), the set of models an advisor may name (`Model: <id>`, `govern:dispatch --model <id>`, `GOVERN_SYNC_PORTER_MODEL`), and the ladder a spawn is ranked on: a model's rank is its position here, with the `[1m]` suffix ignored |
 | `WINDOW` | Optional. The context window every id in the family serves, in tokens. Set, the launcher exports it as `CLAUDE_CODE_MAX_CONTEXT_TOKENS` and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and the settings file gives each bare id that `autoCompactWindow`; Claude Code knows the window only of its own model names, so without it a bare `glm-*` id is metered against 200k and compacts early. Left out (the shipped `claude.conf`), the launcher sets no window and the settings file carries none |
-| `ROLE_<role>` | One model per shiploop role: `advisor`, `worker`, `worker_retry`, `investigator`, `lookup`. The key is the agent type with dashes taken as underscores |
-| `TIER_ORDER` | The roles highest first: the family's tier ladder |
+| `ROLE_<role>` | One model per shiploop role: `advisor`, `worker`, `worker_retry`, `investigator`, `investigator_retry`, `lookup`. The key is the agent type with dashes taken as underscores |
+| `TIER_ORDER` | The roles highest first. The first role's model is what a headless launch (the sync porter) defaults to; no role's model may sit above the previous one's on `PICKER` |
 
 A launcher selects one with `SHIPLOOP_MODEL_PROFILE=<family>` (the installer below writes one; a hand-written launcher works the same). With it set:
 
 - **The router.** The shiploop plugin carries a mod (`hooks/model-router.js`) whose `agent.spawn`
-  hook reads the profile and hands each spawn the model for its role. The advisor never passes
-  `model`: it picks a type, and the type is the role. A type the profile holds no role for (a custom agent type,
-  `general-purpose`, `Explore`) is left alone and inherits the session's model, as does a resumed
-  run. The mod needs Claude Code 2.1.287 or later and a session that has the plugin loaded
-  (`/plugin install shiploop@shiploop`, or `claude --plugin-dir <this checkout>`).
-- **Dispatch.** `npm run govern:dispatch -- <N> [--role <worker|worker-retry>]`: the packet records
-  `Role:`, the printed `Agent` call names the role's type and carries no `model`, and `--model` is
-  refused because an alias would name another family's model. `worker-retry` is the worker on its
-  one retry, on the family's top model.
-- **The ceiling.** `govern::model_rank` places a model by its first position on `TIER_ORDER`, and
-  `govern::model_ceiling` reads the same ladder, so "never spawn above your own tier" holds for the
-  family without a Claude name anywhere.
+  hook decides every spawn's model from the profile and the spawning session's own model
+  (`parentModel`); it never reads the `model` the call passed, so the Agent tool's `model` is
+  ignored. The advisor picks a type, and the first matching rule wins:
+  1. A prompt whose first line is `Model: <id>`, with `<id>` a `PICKER` model, is the advisor
+     naming a family model: the spawn gets it, uncapped. Anything else on a `Model:` line is
+     ignored.
+  2. `worker-retry` and `investigator-retry` get their `ROLE_` model, uncapped: the one raise the
+     profile itself makes. A retry is the one re-attempt after a cheap-tier miss, never a first
+     attempt.
+  3. Any other role type (`worker`, `investigator`, `lookup`) gets its `ROLE_` model, capped at the
+     session: a role model that ranks above the session's model is replaced by the session's.
+  4. Any other type (`general-purpose`, `Explore`, a custom or plugin agent, no type at all) gets
+     the session's model, whatever its definition says.
+  A session whose model is not on the `PICKER` means the profile and the session disagree, so
+  there is nothing to cap against: a `Model:` line still applies, a role or retry type gets its
+  `ROLE_` model uncapped, and any other type goes through unchanged. A resumed run, a fork and a
+  workflow agent are left alone. The mod needs Claude Code 2.1.296 or later and a session that has
+  the plugin loaded (`/plugin install shiploop@shiploop`, or `claude --plugin-dir <this checkout>`).
+- **Workflows.** A workflow agent runs on its script's own `model` option, which no spawn hook can
+  change, so a second hook (`tool.call` on `Workflow`) rewrites the arguments of the shipped
+  `deep-research-tiered` workflow: each of the five stages keeps a `PICKER` model it names and
+  otherwise becomes `'inherit'`, which the script reads as "pin nothing", so the stage runs on the
+  session's model. A string `args` becomes `{ question }` first. Other workflows, and inline
+  `script` or `scriptPath` calls, go through untouched: under a profile a script of your own names a
+  family model or none. Claude Code's bundled `deep-research` pins no model and already runs on the
+  session's.
+- **Dispatch.** `npm run govern:dispatch -- <N> [--role <worker|worker-retry>] [--model <id>]`: the
+  packet records `Role:` and, with `--model`, `Model: <id>`; the printed `Agent` call names the
+  role's type, carries no `model` param, and its prompt starts with the `Model: <id>` line. `--model`
+  takes a `PICKER` model; an alias is refused with the family's models listed. `worker-retry` is the
+  worker on its one retry, on the family's top model; `investigator-retry` is the investigator's.
+- **The ladder.** `govern::model_rank` ranks a model by its `PICKER` position, so every family model
+  ranks whether or not a role runs on it, and `govern::model_ceiling` reads the same ladder. The
+  router caps spawns on it; `govern::model_clamp` caps headless launches (the sync porter).
+- **The advisor is told.** `scripts/model-family-line.sh` runs at SessionStart under a profile and
+  prints the family and its models, highest first, plus the operator's `/model` hint: press `s` to
+  switch for this session only, because `Enter` saves the id into the user settings every launch
+  reads, a plain `claude` included. With no profile it prints nothing.
 
 With `SHIPLOOP_MODEL_PROFILE` unset no profile is read: the router returns every spawn unchanged,
-the definitions' own `model:` lines apply, `--model` works as above, and the Claude ladder is the
-whole ladder. The same workspace therefore runs on Claude with no per-workspace change.
+the definitions' own `model:` lines apply, `--model` takes a Claude alias as above, and the Claude
+ladder is the whole ladder. The same workspace therefore runs on Claude with no per-workspace change.
 
 ### Launching a family: the launcher installer
 
@@ -199,24 +232,28 @@ family is wired the same way on any machine. It writes three things and nothing 
 
 | Writes | What |
 |---|---|
-| `~/.claude/settings-<family>.json` | Regenerated on every run, byte for byte the same for the same profile: a `modelPicker` row per `PICKER` id, `replaceBuiltInOptions: true`, and with `WINDOW` set an `autoCompactWindow` per bare id. The label is derived from the id (`glm-5.3-flash[1m]` is "GLM 5.3 Flash"); the description names the highest `TIER_ORDER` role that runs the id ("Advisor tier"), or says that no shiploop role does |
+| `~/.claude/settings-<family>.json` | Regenerated on every run, byte for byte the same for the same profile: `"model"` set to `SESSION_MODEL` (the start model), a `modelPicker` row per `PICKER` id, `replaceBuiltInOptions: true`, and with `WINDOW` set an `autoCompactWindow` per bare id. The label is derived from the id (`glm-5.3-flash[1m]` is "GLM 5.3 Flash"); the description names the highest `TIER_ORDER` role that runs the id ("Advisor tier"), or says that no shiploop role does |
 | `~/.shiploop/launchers/<family>.conf` | Created only when absent, mode 600, holding `BASE_URL`, `AUTH_TOKEN` and `API_TIMEOUT_MS` as placeholders. The installer never reads, prints or overwrites it: fill the two values in by hand |
 | `$SHELL_RC` (default `~/.zshrc`) | One marked block, `# >>> shiploop launcher (<family>) >>>` to `# <<< shiploop launcher (<family>) <<<`, defining `<family>()`. Re-running replaces the block in place; nothing outside the markers is touched, and the file keeps its inode and mode, so a symlinked rc stays a symlink |
 
 `<family>()` opens a subshell, reads the conf, and refuses to launch while `BASE_URL` or
 `AUTH_TOKEN` is still a placeholder (it names the file, never its contents). Otherwise it exports
-the endpoint and the token, `API_TIMEOUT_MS`, the three slot aliases
-(`ANTHROPIC_DEFAULT_OPUS_MODEL` is `ROLE_advisor`, `ANTHROPIC_DEFAULT_SONNET_MODEL` is
-`ROLE_investigator`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` is `ROLE_worker`) and
-`SHIPLOOP_MODEL_PROFILE=<family>`, with `CLAUDE_CODE_MAX_CONTEXT_TOKENS` and
+the endpoint and the token, `API_TIMEOUT_MS`, `ANTHROPIC_DEFAULT_MODEL` (the profile's
+`SESSION_MODEL`), `ANTHROPIC_DEFAULT_HAIKU_MODEL` (the profile's last `PICKER` entry, the family's
+cheapest model) and `SHIPLOOP_MODEL_PROFILE=<family>`, with `CLAUDE_CODE_MAX_CONTEXT_TOKENS` and
 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` too when the profile has `WINDOW`, then runs
 `claude --settings ~/.claude/settings-<family>.json --plugin-dir <hub checkout> "$@"`. None of it
-reaches the calling shell. Because the plugin is loaded only through the launcher, its model-router
+reaches the calling shell. The block pins no `opus` or `sonnet` alias and passes no `--model`: the
+start model comes from the settings file (`--settings` outranks the `model` the user settings
+hold, which a `/model` switch in another family may have saved) and `ANTHROPIC_DEFAULT_MODEL`
+(Claude Code 2.1.236 or later) makes the `/model` picker's Default row resolve to the family's
+model. The haiku slot stays pinned because Claude Code uses it for its own background calls, not
+for shiploop routing. An operator's own `--model` still wins. Because the plugin is loaded only through the launcher, its model-router
 mod maps shiploop spawns to the family's models in a launched session and leaves a plain `claude`
 session alone.
 
 A run is validated before anything is written. An unknown family, a profile without
-`ROLE_advisor`, `ROLE_investigator` or `ROLE_worker`, a `WINDOW` that is not a whole number, an id
+`SESSION_MODEL` or `PICKER`, a `WINDOW` that is not a whole number, an id
 that is not a plain model name, or an rc whose markers are missing on one side, duplicated, or out
 of order, leaves every file untouched. One finding does not block: a `<family>()` defined outside
 the block, which shadows it or is shadowed by it depending on order. Remove that definition.

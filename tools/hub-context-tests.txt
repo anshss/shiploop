@@ -42,4 +42,5 @@ test-update-run-probe
 test-pipefail-shape-guard
 test-resolve-labs-select
 test-model-router
+test-model-family-line
 test-launcher-setup

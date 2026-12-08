@@ -75,22 +75,26 @@ answer needs more than one or two file reads, delegate; if you already know the 
 
 A **worker** is the trim, single-ticket session that resolves one `## #N` end to end and opens one
 PR: `Agent(subagent_type: "worker")` from a live session. The scaffolded definition at
-`.claude/agents/worker.md` pins the tool set and the default model (`sonnet`) in frontmatter and points at the canonical doctrine, `governor/worker-prompt.md`, rather than
+`.claude/agents/worker.md` pins the tool set and the Claude default model in frontmatter and points at the canonical doctrine, `governor/worker-prompt.md`, rather than
 restating it. The run shows up in the session UI with live token counts and an openable transcript,
 and its structured report comes back to the driver. Dispatch it with
-`npm run govern:dispatch -- <N>[,<N>...] [--model <haiku|sonnet|opus>]`, which runs the gates (the
+`npm run govern:dispatch -- <N>[,<N>...] [--model <model>]`, which runs the gates (the
 scripts own that list, read `pre-dispatch-check.sh` rather than a copy of it here), prints their
-verdict and the exact `Agent` call. The model is the advisor's per-dispatch choice, `sonnet` unless
-raised; nothing escalates it automatically. `npm run govern:status` shows what is running.
+verdict and the exact `Agent` call. The model comes from the session's family and the advisor names
+a different one per dispatch when the work needs it (the family's models, see CONFIGURATION.md);
+nothing escalates it automatically. `npm run govern:status` shows what is running.
 
 **Roles under a model profile.** A session launched on another model family sets
 `SHIPLOOP_MODEL_PROFILE=<family>`. Shiploop then speaks roles, not model names: `worker` is a
 ticket's first attempt, `worker-retry` (the same definition under another name) its retry,
-`lookup` and `investigator` the read-only children, and the plugin's model-router mod gives each
-spawn the family's model for its role at spawn. The profile is one file per family,
-`scripts/lib/model-profiles/<family>.conf`, holding one model per role and the role ladder. With
-the variable unset no profile is read: the definitions' own `model:` lines apply and `--model`
-works as above. A type the profile holds no role for is left alone and inherits the session's model.
+`lookup` and `investigator` the read-only children (`investigator-retry` the investigator's one
+retry), and the plugin's model-router mod decides each spawn's model at spawn: a role gets the
+family's model for it, capped at the session's own model (a retry is uncapped), and every other type
+gets the session's model. A prompt whose first line is `Model: <id>` naming one of the family's
+models is the advisor's own choice and is uncapped. The profile is one file per family,
+`scripts/lib/model-profiles/<family>.conf`, holding the family's models, one per role, and the role
+ladder. With the variable unset no profile is read: the definitions' own `model:` lines apply and
+`--model` works as in CONFIGURATION.md.
 
 Anything else you spawn with the `Agent` tool is a **subagent**, never a worker. The distinction is
 load-bearing rather than cosmetic: `worker` is a literal string in the call, so a routing rule that

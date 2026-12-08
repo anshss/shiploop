@@ -16,6 +16,9 @@
 #  12. port touches a mechanism file → hash manifest regenerated + committed in-branch.
 #  13. port touches no mechanism file → no regen, no annotation.
 #  14. generator unclassifiable → PR body names the manifest regen at creation.
+#  15. the porter's model: with no profile it is `opus`; under a model profile it is a family model
+#      (the top role's, clamped to the session's model), and an alias in GOVERN_SYNC_PORTER_MODEL
+#      is refused before anything runs.
 #
 # Every heavy dep is stubbed via the script's env seams.
 set -uo pipefail
@@ -395,5 +398,45 @@ out="$( tool_env "$s"
 assert_eq "$rc" "0" "14. unclassifiable port → exit 0"
 assert_contains "$(cat "$ghrec" 2>/dev/null)" "Manifest regen required" \
   "14. PR body names the manifest regen at creation"
+
+# ── Case 15: the porter's --model under a profile ─────────────────────────────────────────────────
+PROF15="$ROOT/profiles15"; mkdir -p "$PROF15"
+cat > "$PROF15/tfam.conf" <<'CONF'
+FAMILY=tfam
+PICKER="tf-top[1m]|tf-mid|tf-floor[1m]"
+ROLE_advisor="tf-top[1m]"
+ROLE_worker="tf-floor[1m]"
+TIER_ORDER="advisor worker"
+CONF
+run15() { # <sandbox> <profile-or-empty> <session-model> [porter-model] -> sets out15, rc15, args15
+  # tool_env reads the sandbox from the global `s` (its own `local H="$s/harness"` is evaluated
+  # before its local `s` is assigned), so the sandbox is assigned there.
+  s="$1"; s15="$1"; shift
+  local porter="$s15/porter.sh" rec="$s15/args.txt" gh="$s15/gh.sh" mrec="$s15/merge-record.txt" merge="$s15/merge.sh"
+  mk_porter_stub "$s15/inner.sh" "$s15/templates/templates/govern/spawn-worker.sh"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexec bash "%s" "$@"\n' "$rec" "$s15/inner.sh" > "$porter"; chmod +x "$porter"
+  mk_gh_stub "$gh"; mk_merge_stub "$merge" "$mrec"
+  out15="$( tool_env "$s15"
+    export GOVERN_CLAUDE_BIN="$porter" GOVERN_GH_BIN="$gh" GOVERN_MERGE_CMD="$merge"
+    export GOVERN_SCAFFOLD_TEST_CMD="/usr/bin/true" GOVERN_SESSION_MODEL="$2"
+    export STUB_STATUS=ported STUB_ADD_LINE='echo "run v2 generic mechanism"'
+    if [ -n "$1" ]; then export SHIPLOOP_MODEL_PROFILE="$1" GOVERN_MODEL_PROFILE_DIR="$PROF15"; else unset SHIPLOOP_MODEL_PROFILE GOVERN_MODEL_PROFILE_DIR; fi
+    if [ -n "${3:-}" ]; then export GOVERN_SYNC_PORTER_MODEL="$3"; else unset GOVERN_SYNC_PORTER_MODEL; fi
+    bash "$TOOL" 2>&1 )"; rc15=$?
+  args15="$(cat "$rec" 2>/dev/null)"
+}
+porter_model() { sed -n -E 's/.*--model ([^ ]+).*/\1/p' <<<"$args15" | sed -n '1p'; }
+run15 "$(mk_sandbox)" "" "opus"
+assert_eq "$(porter_model)" "opus" "15. with no profile the porter runs on opus, as before"
+run15 "$(mk_sandbox)" tfam "tf-top[1m]"
+assert_eq "$(porter_model)" "tf-top[1m]" "15. under a profile the porter defaults to the top role's family model"
+run15 "$(mk_sandbox)" tfam "tf-mid"
+assert_eq "$(porter_model)" "tf-mid" "15. ...clamped to the session's model when the session sits lower"
+run15 "$(mk_sandbox)" tfam "tf-top[1m]" "tf-floor"
+assert_eq "$(porter_model)" "tf-floor[1m]" "15. GOVERN_SYNC_PORTER_MODEL names a PICKER model, written as the family spells it"
+run15 "$(mk_sandbox)" tfam "tf-top[1m]" "opus"
+assert_eq "$rc15" "1" "15. GOVERN_SYNC_PORTER_MODEL=opus under a profile is refused"
+assert_contains "$out15" "tf-top[1m] tf-mid tf-floor[1m]" "15. ...and the refusal lists the family's models"
+assert_eq "$args15" "" "15. ...before the porter is spawned"
 
 assert_done

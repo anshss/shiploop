@@ -68,6 +68,12 @@ cap "$T/t7.jsonl" '{"status":"resolved"}'
 assert_eq "$(ls "$R" | grep -c '^77\.json$')" "0" "PR #77 on the first line is not taken as a ticket"
 assert_eq "$(status_of 601)" "resolved" "the ticket number beside it is"
 
+# 7b. a prompt that opens with the advisor's Model line carries its ticket line after it: with no
+# packet to read, the fallback takes the first line that is not the Model line.
+{ prompt "$(printf 'Model: glm-5.4[1m]\nResolve #602. Do the work.')"; } > "$T/t7b.jsonl"
+cap "$T/t7b.jsonl" '{"status":"resolved"}'
+assert_eq "$(status_of 602)" "resolved" "a Model line before the ticket line does not hide the ticket from the fallback"
+
 # 8. kill switch.
 { prompt "Resolve #701."; } > "$T/t8.jsonl"
 jq -cn --arg tp "$T/t8.jsonl" '{agent_type:"worker",agent_transcript_path:$tp,last_assistant_message:"{\"status\":\"resolved\"}"}' \

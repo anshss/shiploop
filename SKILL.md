@@ -1,6 +1,6 @@
 ---
 name: shiploop
-description: Self-improving multi-agent harness: wraps N git sub-repos as one workspace, dispatches named tickets to workers, each a single-ticket session run as a subagent (sonnet by default, raised per dispatch by the advisor), promoting lessons into CLAUDE.md. Use when working in or scaffolding a meta-repo workspace (sub-folders each own .git; root has scripts/ + queue/tickets.md + governor/). Scaffold via /shiploop:setup.
+description: Self-improving multi-agent harness: wraps N git sub-repos as one workspace, dispatches named tickets to workers, each a single-ticket session run as a subagent (its model comes from the session's family, another named by the advisor when the work needs it), promoting lessons into CLAUDE.md. Use when working in or scaffolding a meta-repo workspace (sub-folders each own .git; root has scripts/ + queue/tickets.md + governor/). Scaffold via /shiploop:setup.
 ---
 
 # shiploop — self-improving multi-agent harness
@@ -11,8 +11,8 @@ A workspace root holding N independent git repos as sub-folders — each its own
 — where the root is *also* its own git repo holding config, cross-cutting scripts, the ticket queue,
 the governor, and shared AI context. A self-improving multi-agent harness sits on top (worktrees +
 tickets + governor + hooks): a worker is a trim, single-ticket session, one per ticket, dispatched
-as a `worker` subagent that runs `sonnet` by default, the advisor raising the model per dispatch
-when the work needs it (no automatic escalation); every
+as a `worker` subagent whose model comes from the session's family, the advisor naming another
+model per dispatch when the work needs it (no automatic escalation); every
 resolved ticket promotes a durable lesson into the git-tracked `CLAUDE.md`.
 
 Example shape: `your-workspace/{api,console,website}/` (three sub-folders, each its own git
@@ -58,7 +58,7 @@ Examples use `npm run` (default `ROOT_PM`); substitute `pnpm <script>` / `yarn <
 | `npm run worktree:exec -- <slug> [-- <cmd>]` | Run a command with that slot's env |
 | `npm run worktree` | Worktree dispatcher (`new` / `rm` / `status` / `exec`) |
 | `npm run govern:pre-dispatch -- <N>` | Every pre-spawn gate for ticket N, one verdict line: `proceed` / `skip: <reason>` / `refuse: <reason>` |
-| `npm run govern:dispatch -- <N>[,<N>...] [--model <haiku\|sonnet\|opus> \| --role <worker\|worker-retry>]` | Runs the gates, records what the worker runs on in the dispatch packet (the model, default `sonnet`; or, under a model profile, the role), prints the verdict, the ticket and the exact `Agent` call |
+| `npm run govern:dispatch -- <N>[,<N>...] [--model <model> \| --role <worker\|worker-retry>]` | Runs the gates, records what the worker runs on in the dispatch packet (the role under a model profile, plus the model when `--model` names one), prints the verdict, the ticket and the exact `Agent` call |
 | `npm run govern:status` | What is running now: active workers, their age and pending background tasks |
 | *(say "work on \<tickets\>")* | Dispatch a `worker` subagent for ticket N and pipe its JSON report onward (see Dispatch below) |
 | `npm run govern:resolve -- <N>` | Reads the worker's report from `governor/reports/<N>.json` (or JSON on stdin): awaits CI, merges, lands the resolution and deletes the queue block |
@@ -137,18 +137,17 @@ either way: would knowing this save a future session 5+ min?
 There is no `/govern` command, and there is no always-on loop behind it either. Dispatch runs
 inside YOUR session, one ticket at a time; the gates and the landing are scripts, and only the worker runs in a model session of its own:
 
-1. `npm run govern:dispatch -- <N>[,<N>...] [--model <alias>]` runs every pre-spawn gate (the scripts
+1. `npm run govern:dispatch -- <N>[,<N>...] [--model <model>]` runs every pre-spawn gate (the scripts
    own the list), prints the verdict (`proceed` / `skip: <reason>` / `refuse: <reason>`) and, on
-   `proceed`, the exact `Agent` call. The worker defaults to `sonnet`; `--model` raises it for that
-   one dispatch. Nothing escalates the model automatically. Under a model profile
-   (`SHIPLOOP_MODEL_PROFILE=<family>`, see CONFIGURATION.md) the type is the role instead: the call
-   carries no `model`, the plugin's model-router mod picks the family's model for the role at spawn,
-   a retry is `subagent_type: "worker-retry"`, and `--role` replaces `--model`.
+   `proceed`, the exact `Agent` call. The type is the role: the call carries no `model`, the
+   session's family decides it (the plugin's model-router mod, see CONFIGURATION.md), a retry is
+   `subagent_type: "worker-retry"` (`--role`), and `--model` names a different model of the family
+   for that one dispatch. Nothing escalates the model automatically.
 2. On `proceed`, dispatch `Agent(subagent_type: "worker")` for that ticket. A worker spawn with no fresh
    packet gets one cut automatically by the hook (the same path as `govern:dispatch`), and the advisor
    receives the ticket's proposed solution and done-when as context at spawn time. The only refusal is
    a pre-dispatch gate verdict (dependency unmerged, failure streak, drift), shown verbatim; the model
-   is never refused, whatever the advisor passes (default `sonnet`) is recorded in the packet. The worker runs the
+   is never refused, whatever model the advisor names is recorded in the packet. The worker runs the
    doctrine in `governor/worker-prompt.md`, self-services its own worktree, implements the ticket's
    proposed solution, and returns a JSON report: it never merges and never touches
    `queue/tickets.md`.
@@ -170,7 +169,7 @@ gate/dispatch/land steps is the anti-pattern this design replaces; if `pre-dispa
 returns `skip`/`refuse`, or `resolve-ticket.sh` exits non-zero, report why, don't take over.
 
 Dispatch requires a live session: a worker is a subagent, not a separate process, so there is no
-headless or unattended path any more. `claude -p "ping" --model sonnet --strict-mcp-config` should
+headless or unattended path any more. `claude -p "ping" --strict-mcp-config` should
 print text, not a 401 (`claude login` once if it 401s), if you need to sanity-check the CLI itself.
 
 **Autonomy is a ladder — observe → pr-only → auto**, set by `GOVERN_AUTONOMY` in

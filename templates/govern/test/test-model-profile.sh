@@ -7,16 +7,21 @@
 #      active profile answers its values; a name that is not a plain name, a missing file and an
 #      unknown key each read as unset; GOVERN_MODEL_PROFILE_DIR overrides where profiles live.
 #   2. the model ladder: with no profile the Claude ladder is unchanged; under a profile a model
-#      ranks by its first position on TIER_ORDER, an alias falls through to the Claude ladder, the
-#      session ceiling reads the same ladder, and a profile whose file is missing changes nothing.
-#   3. dispatch-packet.sh: under a profile the packet carries `Role:` and never `Model:`, the role
-#      comes from --role, then GOVERN_WORKER_ROLE, then worker, and --model is refused; with no
-#      profile the packet is the `Model:` line it always was and --role is refused.
+#      ranks by its position on PICKER (every family model ranks, role or not), an alias falls
+#      through to the Claude ladder, the session ceiling reads the same ladder, and a profile whose
+#      file is missing changes nothing.
+#   3. dispatch-packet.sh: under a profile the packet carries `Role:`, the role comes from --role,
+#      then GOVERN_WORKER_ROLE, then worker; --model takes a PICKER model and adds a `Model: <id>`
+#      line (and a prompt that starts with it), an alias is refused with the family's models
+#      listed; with no profile the packet is the `Model:` alias line it always was and --role is
+#      refused.
 #   4. dispatch.sh: under a profile the printed Agent call names the role's type and carries no
-#      model; with no profile the call is unchanged.
+#      `model` param, and --model <family model> starts the printed prompt with `Model: <id>`; with
+#      no profile the call is unchanged.
 #   5. router-posture-guard.sh's dispatch preparer: under a profile the packet's Role line follows
-#      the call's type, a `model` the call passed is ignored, a packet cut under the other mode has
-#      its line converted, and the extra context names the role.
+#      the call's type, a `model` the call passed is ignored, a prompt that starts `Model: <id>`
+#      naming a PICKER model is recorded beside Role (anything else is not), a packet cut under the
+#      other mode has its line converted, and the extra context names the role.
 #   6. the steer guard records a worker-retry dispatch like a worker's.
 #   7. worker-retry.md is worker.md under another name and a retry-only description.
 # The hook, the real dispatch scripts and the real common.sh run in stub roots; nothing touches the
@@ -43,13 +48,14 @@ PROFILE_DIR="$(mktemp -d)"; trap 'rm -rf "$PROFILE_DIR"' EXIT
 cat > "$PROFILE_DIR/testfam.conf" <<'CONF'
 FAMILY=testfam
 SESSION_MODEL="tf-top[1m]"
-PICKER="tf-top[1m]|tf-mid|tf-floor[1m]"
+PICKER="tf-top[1m]|tf-mid|tf-spare|tf-floor[1m]"
 ROLE_advisor="tf-top[1m]"
 ROLE_worker="tf-floor[1m]"
 ROLE_worker_retry="tf-top[1m]"
+ROLE_investigator_retry="tf-top[1m]"
 ROLE_investigator="tf-mid"
 ROLE_lookup="tf-floor[1m]"
-TIER_ORDER="advisor worker_retry investigator worker lookup"
+TIER_ORDER="advisor worker_retry investigator_retry investigator worker lookup"
 CONF
 mkdir -p "$PROFILE_DIR/ws"
 mk_ws_stub "$PROFILE_DIR/ws"
@@ -65,7 +71,7 @@ SHIPLOOP_MODEL_PROFILE=testfam
 assert_eq "$(govern::model_profile_name)" "testfam" "1. the profile's name"
 assert_eq "$(govern::model_profile_file)" "$PROFILE_DIR/testfam.conf" "1. the profile's file"
 assert_eq "$(govern::model_profile_get SESSION_MODEL)" "tf-top[1m]" "1. a quoted value comes back unquoted, [1m] intact"
-assert_eq "$(govern::model_profile_get TIER_ORDER)" "advisor worker_retry investigator worker lookup" "1. TIER_ORDER comes back whole"
+assert_eq "$(govern::model_profile_get TIER_ORDER)" "advisor worker_retry investigator_retry investigator worker lookup" "1. TIER_ORDER comes back whole"
 assert_eq "$(govern::model_profile_get ROLE_worker_retry)" "tf-top[1m]" "1. ROLE_worker_retry reads the retry role"
 assert_eq "$(govern::model_profile_role worker)" "tf-floor[1m]" "1. model_profile_role worker reads ROLE_worker"
 assert_eq "$(govern::model_profile_role worker-retry)" "tf-top[1m]" "1. model_profile_role worker-retry reads ROLE_worker_retry (dash taken as underscore)"
@@ -102,6 +108,14 @@ assert_eq "$([ "$r_top" -gt "$r_mid" ] && [ "$r_mid" -gt "$r_floor" ] && [ "$r_f
 assert_eq "$(govern::model_rank TF-TOP)" "$r_top" "2. the comparison ignores case and the [1m] suffix"
 assert_eq "$(govern::model_rank sonnet)" "20000" "2. a Claude alias still falls through to the Claude ladder"
 assert_eq "$(govern::model_rank tf-unknown)" "0" "2. a model the profile does not place does not rank"
+r_spare="$(govern::model_rank tf-spare)"
+assert_eq "$([ "$r_mid" -gt "$r_spare" ] && [ "$r_spare" -gt "$r_floor" ] && echo ordered)" "ordered" \
+  "2. a family model no role runs on still ranks, by its PICKER position"
+assert_eq "$(GOVERN_SESSION_MODEL=tf-spare govern::model_ceiling)" "tf-spare" "2. a session on a model no role runs is its own ceiling, not the ladder's top"
+assert_eq "$(GOVERN_SESSION_MODEL=tf-spare govern::model_clamp tf-top 2>/dev/null)" "tf-spare" "2. ...and a request above it is clamped to it"
+assert_eq "$(govern::model_profile_picker | tr '\n' ' ')" "tf-top[1m] tf-mid tf-spare tf-floor[1m] " "2. the PICKER models come back one per line, highest first"
+assert_eq "$(govern::model_profile_picker_entry TF-TOP)|$(govern::model_profile_picker_entry 'tf-floor')|$(govern::model_profile_picker_entry opus)|$(govern::model_profile_picker_entry '')" "tf-top[1m]|tf-floor[1m]||" \
+  "2. a PICKER entry is found by its bare id and an alias or an empty id is none"
 assert_eq "$(GOVERN_SESSION_MODEL= govern::model_ceiling)" "tf-top[1m]" "2. an undetectable session gets the ladder's top as its ceiling"
 assert_eq "$(GOVERN_SESSION_MODEL=tf-mid govern::model_ceiling)" "tf-mid" "2. a session on the middle tier is its own ceiling"
 assert_eq "$(GOVERN_SESSION_MODEL=tf-floor govern::model_clamp tf-top 2>/dev/null)" "tf-floor" "2. a request for the top under a floor session is clamped to the floor (the session's model, verbatim)"
@@ -174,9 +188,16 @@ assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$(printf '%s\n' "$out" 
 out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam GOVERN_WORKER_ROLE=worker-retry bash "$DP" 7 --role worker)"
 assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$(printf '%s\n' "$out" | sed -n '1p')")" "Role=worker" "3. --role wins over GOVERN_WORKER_ROLE"
 err="$(run_err SHIPLOOP_MODEL_PROFILE=testfam bash "$DP" 7 --model opus 2>&1)"; rc=$?
-assert_eq "$rc" "1" "3. under a profile --model is refused"
-assert_contains "$err" "SHIPLOOP_MODEL_PROFILE=testfam is active" "3. the refusal names the active profile"
-assert_contains "$err" "--role" "3. the refusal names the flag to use instead"
+assert_eq "$rc" "1" "3. under a profile --model <alias> is refused"
+assert_contains "$err" "SHIPLOOP_MODEL_PROFILE=testfam" "3. the refusal names the active profile"
+assert_contains "$err" "tf-top[1m] tf-mid tf-spare tf-floor[1m]" "3. the refusal lists the family's models"
+out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam bash "$DP" 7 --model tf-mid)"; rc=$?
+assert_eq "$rc" "0" "3. under a profile --model <family model> is accepted"
+assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$(printf '%s\n' "$out" | sed -n '1p')" | tr '\n' ' ')" "Role=worker Model=tf-mid " "3. the packet carries Role: and the chosen Model: id"
+assert_eq "$(printf '%s\n' "$out" | sed -n '2p')" "Model: tf-mid" "3. the printed prompt starts with the Model: line"
+assert_contains "$(printf '%s\n' "$out" | sed -n '3p')" "Resolve #7. Read your packet at" "3. ...and the Resolve line follows it"
+out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam bash "$DP" 7 --model tf-top)"
+assert_eq "$(printf '%s\n' "$out" | sed -n '2p')" "Model: tf-top[1m]" "3. a bare id is written as the family spells it, [1m] suffix included"
 err="$(run_err SHIPLOOP_MODEL_PROFILE=testfam bash "$DP" 7 --role opus 2>&1)"; rc=$?
 assert_eq "$rc" "1" "3. a role that is not worker or worker-retry is refused"
 err="$(cd "$CASE_T" && env -u SHIPLOOP_MODEL_PROFILE bash "$DP" 7 --role worker 2>&1)"; rc=$?
@@ -199,8 +220,15 @@ assert_contains "$out" 'subagent_type: "worker-retry",' "4. --role worker-retry 
 assert_not_contains "$out" 'model: "' "4. ...still with no model"
 assert_contains "$(cat "$CASE_T/wt/t7/.dispatch-packet.md")" "Role: worker-retry" "4. ...and its packet says so"
 err="$(run_err SHIPLOOP_MODEL_PROFILE=testfam bash "$DS" 7 --model opus 2>&1)"; rc=$?
-assert_eq "$rc" "1" "4. under a profile dispatch.sh refuses --model"
-assert_contains "$err" "--role" "4. ...and names --role"
+assert_eq "$rc" "1" "4. under a profile dispatch.sh refuses --model <alias>"
+assert_contains "$err" "tf-top[1m] tf-mid tf-spare tf-floor[1m]" "4. ...and lists the family's models"
+out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam bash "$DS" 7 --model tf-mid)"; rc=$?
+assert_eq "$rc" "0" "4. under a profile dispatch.sh accepts --model <family model>"
+assert_contains "$out" 'subagent_type: "worker",' "4. ...the call still names the worker type"
+assert_not_contains "$out" '  model: "' "4. ...and carries no model param"
+assert_contains "$out" 'prompt: "Model: tf-mid
+Resolve #7. Read your packet at' "4. ...and the printed prompt starts with the Model: line"
+assert_contains "$(cat "$CASE_T/wt/t7/.dispatch-packet.md")" "Model: tf-mid" "4. ...and the packet records it"
 rm -rf "$CASE_T"
 setup_case
 out="$(cd "$CASE_T" && env -u SHIPLOOP_MODEL_PROFILE bash "$DS" 7 2>/dev/null)"
@@ -243,13 +271,14 @@ echo proceed
 EOF2
 cat > "$FAKE/scripts/govern/dispatch-packet.sh" <<EOF2
 #!/usr/bin/env bash
-# \$1 tickets, \$2 --role|--model, \$3 the value: the stub records which and writes that line.
+# \$1 tickets, \$2 --role|--model, \$3 the value, then an optional \$4 --model \$5: the stub records
+# which and writes that line (and a Model line for the family model).
 csv="\$1"; flag="\$2"; on="\$3"; primary="\${csv%%,*}"
 mkdir -p "$G/wt/t\$primary"
 p="$G/wt/t\$primary/.dispatch-packet.md"
 case "\$flag" in --role) line="Role: \$on" ;; *) line="Model: \$on" ;; esac
-{ printf '<!-- GOVERN:PACKET-CREATED %s -->\n# Dispatch packet for %s\n\nWorktree: x\n%s\n' "\$(date +%s)" "#\$primary" "\$line"; } > "\$p"
-echo "\$flag \$on" >> "$FAKE/cuts.log"
+{ printf '<!-- GOVERN:PACKET-CREATED %s -->\n# Dispatch packet for %s\n\nWorktree: x\n%s\n' "\$(date +%s)" "#\$primary" "\$line"; [ "\${4:-}" = "--model" ] && printf 'Model: %s\n' "\$5"; } > "\$p"
+echo "\$flag \$on\${4:+ \$4 \$5}" >> "$FAKE/cuts.log"
 echo "\$p"; echo "Resolve #\$primary. Read your packet at \$p first and follow it."
 EOF2
 chmod +x "$FAKE/scripts/govern/"*.sh
@@ -287,12 +316,31 @@ rm -f "$FAKE/cuts.log" "$PK7"
 out="$(spawn worker opus "" "Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=testfam)"
 assert_eq "$(decision "$out")" "allow" "5. a model the call passed under a profile is not a deny"
 assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Role=worker" "5. ...and is not recorded either: the role decides"
+# a prompt that starts with a Model line naming a family model is recorded beside Role
+rm -f "$FAKE/cuts.log" "$PK7"
+out="$(spawn worker "" "" "Model: tf-mid Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=testfam)"
+assert_eq "$(decision "$out")" "allow" "5. a prompt that starts with a Model line still resolves its ticket"
+assert_eq "$(cuts)" "--role worker --model tf-mid;" "5. the hook cuts the packet with the family model the prompt names"
+assert_contains "$(ctx "$out")" "(Role: worker, Model: tf-mid)" "5. ...and the context names both"
+rm -f "$FAKE/cuts.log" "$PK7"
+out="$(spawn worker "" "" "Model: opus Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=testfam)"
+assert_eq "$(cuts)" "--role worker;" "5. a Model line naming an alias is not passed on"
+assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Role=worker" "5. ...and is not recorded"
+rm -f "$FAKE/cuts.log" "$PK7"
+out="$(spawn worker "" "" "Model: tf-top[1m] Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=)"
+assert_eq "$(cuts)" "--model sonnet;" "5. with no profile a Model line is ignored: the call's own model decides"
 # a fresh packet is reused; its line follows the call's type and converts from the other mode
 mk_packet() { mkdir -p "$(dirname "$1")"; printf '<!-- GOVERN:PACKET-CREATED %s -->\n# Dispatch packet for #7\n\nWorktree: x\n%s\n' "$3" "$2" > "$1"; }
 mk_packet "$PK7" "Role: worker" "$NOW"; rm -f "$FAKE/cuts.log"
 out="$(spawn worker-retry "" "" "Resolve #7. Read your packet at $PK7 first and follow it." SHIPLOOP_MODEL_PROFILE=testfam)"
 assert_eq "$(cuts)" "" "5. a fresh packet is reused, not re-cut"
 assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Role=worker-retry" "5. a fresh packet's Role line follows the retry's type"
+mk_packet "$PK7" "Role: worker
+Model: tf-top[1m]" "$NOW"
+spawn worker "" "" "Resolve #7. Read your packet at $PK7 first and follow it." SHIPLOOP_MODEL_PROFILE=testfam >/dev/null
+assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7" | tr '\n' ' ')" "Role=worker " "5. a fresh packet's family Model line is dropped when the prompt names none"
+spawn worker "" "" "Model: tf-mid Resolve #7. Read your packet at $PK7 first and follow it." SHIPLOOP_MODEL_PROFILE=testfam >/dev/null
+assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7" | tr '\n' ' ')" "Role=worker Model=tf-mid " "5. ...and rewritten when the prompt names one"
 mk_packet "$PK7" "Model: sonnet" "$NOW"
 spawn worker "" "" "Resolve #7. Read your packet at $PK7 first and follow it." SHIPLOOP_MODEL_PROFILE=testfam >/dev/null
 assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Role=worker" "5. a packet cut before the profile was set has its Model line converted to Role"

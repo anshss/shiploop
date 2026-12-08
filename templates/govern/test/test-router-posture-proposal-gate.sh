@@ -138,6 +138,14 @@ out="$(env -u GOVERN_RUN GOVERN_PROPOSAL_GATE=1 bash "$GUARD" < "$PL" 2>&1)"
 assert_contains "$out" '"permissionDecision": "deny"' "3a. one ticket in the batch missing a proposal still DENIES the whole dispatch"
 assert_contains "$out" "#61" "3b. the deny names the ticket that's actually missing a proposal"
 
+# A prompt that opens with the advisor's `Model: <id>` line (the router reads it) still carries the
+# contract clause: every ticket in it is gated, not only the first number found anywhere.
+payload "$(printf 'Model: glm-5.4[1m]\nResolve #60, #61. Read your packet at %s/.dispatch-packet.md first and follow it.' "$T")" "pgate-3m"
+clear_fanout "pgate-3m"
+out="$(env -u GOVERN_RUN GOVERN_PROPOSAL_GATE=1 bash "$GUARD" < "$PL" 2>&1)"
+assert_contains "$out" '"permissionDecision": "deny"' "3c. a Model line before the contract clause does not hide a ticket without a proposal"
+assert_contains "$out" "#61" "3d. ...and the deny still names #61, the second ticket of the batch"
+
 # ── 4. multi-number contract clause, NEITHER has a proposal -> DENIED, naming both ──────────
 cat > "$T/queue/tickets.md" <<'TIX'
 # Tickets

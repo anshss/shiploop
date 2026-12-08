@@ -87,8 +87,9 @@ test to be brief is a failed ticket.
   sweep, a verbose build, a multi-file investigation, log trawling — and keep only the verdict. But
   a child costs rediscovery and verification risk, so it pays only when the handoff is
   high-information relative to the work handed off: never delegate what you already hold.
-- **Size the child:** `haiku` = mechanical extract / lookup / log-reading · `sonnet` = search /
-  investigation / multi-file reads · inherit only for judgment-heavy synthesis. Bound its reply in
+- **Size the child by TYPE:** `lookup` = mechanical extract / lookup / log-reading ·
+  `investigator` = search / investigation / multi-file reads · any other child only for
+  judgment-heavy synthesis. Never pass `model`: the session's family decides it. Bound its reply in
   its prompt ("terse, at most N lines: root cause, file:line, fix") — cut FILLER ONLY, never code,
   commands, paths or numbers.
 - **A child's claim is a LEAD** — subagents fabricate confidently, so spend the one `grep`/`Read`

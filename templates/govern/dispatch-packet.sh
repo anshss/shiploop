@@ -12,8 +12,8 @@
 # every touched sub-repo's own CLAUDE.md path, and each member's test command when its proposal
 # names one (a **Test:** field), and the `Wall-clock cap:` the worker's watchdog enforces. More than one member also gets the GOVERN_BATCH_MEMBER_TURNS value.
 #
-# Prints exactly two lines on stdout: the packet path, then the one-line dispatch prompt in the
-# contract form router-posture-guard.sh also parses:
+# Prints two lines on stdout (three when a family model was named, see below): the packet path, then
+# the one-line dispatch prompt in the contract form router-posture-guard.sh also parses:
 #   Resolve #12, #14. Read your packet at <worktree path>/.dispatch-packet.md first and follow it.
 #   Resolve #12. Read your packet at <worktree path>/.dispatch-packet.md first and follow it.
 # The `#N` stays in the prompt because the PROPOSAL GATE reads the ticket number out of it
@@ -28,10 +28,17 @@
 #   a profile active                            `Role: <role>` (default worker, or GOVERN_WORKER_ROLE,
 #                                              or --role worker|worker-retry). The type is the
 #                                              role and the model-router mod picks the family's
-#                                              model for it at spawn, so --model is refused: an
-#                                              alias would name a model of another family.
+#                                              model for it at spawn. --model takes one of the
+#                                              family's PICKER models, never an alias, and adds a
+#                                              `Model: <id>` line beside Role; the printed prompt
+#                                              then starts with that same line, which is how the
+#                                              router learns the advisor's choice.
+#
+# With a profile and --model the prompt takes a third output line: the packet path, then
+# `Model: <id>`, then the `Resolve ...` line, so the prompt is the last two lines.
 #
 # Usage: dispatch-packet.sh <N>[,<N>...] [--model <haiku|sonnet|opus> | --role <worker|worker-retry>]
+#        (under a profile: [--model <a PICKER model>] [--role <worker|worker-retry>])
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/lib/common.sh"
@@ -40,6 +47,7 @@ govern::require git
 TICKETS_ARG=""
 MODEL_ALIAS="sonnet"
 ROLE_ARG=""
+MODEL_ID=""
 # The profile that decides the worker's model, or "" when none is active. A name that is not a
 # plain name is no profile (the same reading govern::model_profile_name and the router make).
 MODEL_PROFILE="${SHIPLOOP_MODEL_PROFILE:-}"
@@ -49,11 +57,11 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --model)
       [[ $# -ge 2 ]] || govern::die "--model needs a value (haiku|sonnet|opus)"
-      [[ -z "$MODEL_PROFILE" ]] || govern::die "SHIPLOOP_MODEL_PROFILE=$MODEL_PROFILE is active: the worker's model comes from that profile's model for its role, so pass --role <worker|worker-retry>, not --model"
-      MODEL_ALIAS="$2"; shift 2 ;;
+      if [[ -n "$MODEL_PROFILE" ]]; then MODEL_ID="$2"; else MODEL_ALIAS="$2"; fi
+      shift 2 ;;
     --model=*)
-      [[ -z "$MODEL_PROFILE" ]] || govern::die "SHIPLOOP_MODEL_PROFILE=$MODEL_PROFILE is active: the worker's model comes from that profile's model for its role, so pass --role <worker|worker-retry>, not --model"
-      MODEL_ALIAS="${1#--model=}"; shift ;;
+      if [[ -n "$MODEL_PROFILE" ]]; then MODEL_ID="${1#--model=}"; else MODEL_ALIAS="${1#--model=}"; fi
+      shift ;;
     --role) [[ $# -ge 2 ]] || govern::die "--role needs a value (worker|worker-retry)"; ROLE_ARG="$2"; shift 2 ;;
     --role=*) ROLE_ARG="${1#--role=}"; shift ;;
     *) [[ -z "$TICKETS_ARG" ]] || govern::die "$USAGE"
@@ -67,6 +75,12 @@ case "$MODEL_ALIAS" in
 esac
 WORKER_ROLE="worker"
 if [[ -n "$MODEL_PROFILE" ]]; then
+  # The advisor's own choice, when it names one: a model of the family, as the family spells it.
+  if [[ -n "$MODEL_ID" ]]; then
+    _entry="$(govern::model_profile_picker_entry "$MODEL_ID")"
+    [[ -n "$_entry" ]] || govern::die "not a model of the SHIPLOOP_MODEL_PROFILE=$MODEL_PROFILE family: '$MODEL_ID'. Name one of: $(govern::model_profile_picker | tr '\n' ' ')"
+    MODEL_ID="$_entry"
+  fi
   WORKER_ROLE="${ROLE_ARG:-${GOVERN_WORKER_ROLE:-worker}}"
   case "$WORKER_ROLE" in
     worker|worker-retry) ;;
@@ -160,6 +174,7 @@ PACKET="$WORKTREE_PATH/.dispatch-packet.md"
     printf 'Model: %s\n' "$MODEL_ALIAS"
   else
     printf 'Role: %s\n' "$WORKER_ROLE"
+    [[ -z "$MODEL_ID" ]] || printf 'Model: %s\n' "$MODEL_ID"
   fi
   # The wall-clock cap the worker's watchdog enforces, read from THIS process's env at cut time
   # (the guard runs in the parent session, whose env a dispatch command never reaches). Unset or
@@ -207,4 +222,5 @@ _refs="#${TICKET_NUMS[0]}"
 for ((_ti = 1; _ti < ${#TICKET_NUMS[@]}; _ti++)); do _refs+=", #${TICKET_NUMS[_ti]}"; done
 
 printf '%s\n' "$PACKET"
+[[ -z "$MODEL_ID" ]] || printf 'Model: %s\n' "$MODEL_ID"
 printf 'Resolve %s. Read your packet at %s first and follow it.\n' "$_refs" "$PACKET"

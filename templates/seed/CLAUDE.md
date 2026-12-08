@@ -28,19 +28,19 @@
    | heavy but not ticket-shaped (investigation feeding an answer) | `Agent`, sized per the table below |
    | trivial | inline |
    | a worker failed or parked | read its report, then re-dispatch with a corrected proposal as `Agent(subagent_type: "worker-retry")` (the same worker on the family's top model), or report to the operator; nothing retries or escalates on its own |
+   | an investigator came back short | one `Agent(subagent_type: "investigator-retry")` with the question sharpened (the same investigation on the family's top model), never a second plain `investigator` |
 
-   **Model is chosen at dispatch, by you.** How you choose it depends on whether the session runs
-   on a model profile (`SHIPLOOP_MODEL_PROFILE` in your environment):
-   - **No profile (a Claude session).** The worker runs `sonnet` by default; when the work needs
-     more, raise it for that one dispatch with `npm run govern:dispatch -- <N> --model <haiku|sonnet|opus>`.
-   - **A profile is active (any other model family).** Never pass `model` on a spawn and never
-     `--model`: the agent TYPE is the role, and the profile picks that family's model for the role
-     at spawn. A ticket is `subagent_type: "worker"`, its retry `"worker-retry"`, a single-fact
-     lookup `lookup`, an investigation `investigator`; `npm run govern:dispatch -- <N> [--role worker-retry]`
-     prints the call. Anything else you spawn inherits your own model.
-   There is no automatic escalation and no field on a ticket for it: never size a ticket when
-   filing one. For other children: `haiku` = mechanical/lookup · `sonnet` = search/investigate/standard
-   edits · inherit only for judgment-heavy synthesis or final review.
+   **You choose a child by TYPE; its model comes from your session's family.** A ticket is
+   `subagent_type: "worker"`, its retry `"worker-retry"`, a single-fact lookup `lookup`, an
+   investigation `investigator` (retry `"investigator-retry"`); `npm run govern:dispatch -- <N>
+   [--role worker-retry]` prints the call. Never pass `model` on a spawn: under a model profile
+   (`SHIPLOOP_MODEL_PROFILE`, named in the session-start line) a role runs on the family's model for
+   it, capped at your own model, and every other child runs on yours. When the work needs a
+   different model, name one of the family's models (the session-start line lists them):
+   `npm run govern:dispatch -- <N> --model <id>` for a worker, a first prompt line `Model: <id>` for
+   any other child. A plain Claude launch has no profile and each definition's own default
+   applies (CONFIGURATION.md). There is no automatic escalation and no field on a ticket for it:
+   never size a ticket when filing one.
    **Before dispatch:** confirm the proposal's premise against the code (a proposal filed from an
    incident is a hypothesis); if the work plausibly runs past ~50 minutes, raise the cap for that one
    dispatch with `GOVERN_AGENT_WALLCLOCK=<seconds> npm run govern:dispatch -- <N>` or split the ticket;

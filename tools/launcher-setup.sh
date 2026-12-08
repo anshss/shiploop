@@ -10,7 +10,8 @@
 # things and nothing else:
 #
 #   ~/.claude/settings-<family>.json      regenerated on every run, byte for byte the same for
-#                                          the same profile: a modelPicker row per PICKER id, and
+#                                          the same profile: the family's start model
+#                                          (SESSION_MODEL), a modelPicker row per PICKER id, and
 #                                          an autoCompactWindow per bare id when WINDOW is set
 #   ~/.shiploop/launchers/<family>.conf   created only when absent, mode 600: the two values only
 #                                          this machine knows (BASE_URL, AUTH_TOKEN) as placeholders.
@@ -20,6 +21,12 @@
 #
 # The endpoint and the token live in the conf because they are secrets; the launcher reads that
 # file at launch and refuses to start while either value is still a placeholder.
+#
+# The block never translates a Claude alias into a family model. The session starts on the family's
+# own model because the settings file names it (--settings outranks the user settings a /model
+# switch in another family may have saved) and ANTHROPIC_DEFAULT_MODEL repeats it for the /model
+# picker's Default row. Only the haiku slot is pinned, to the family's cheapest PICKER model,
+# because Claude Code itself uses that slot for its background calls.
 #
 # Before anything is written the whole run is validated: an unknown family, the family `claude`
 # (a plain claude launch needs no launcher), a malformed profile, an rc whose marked block cannot
@@ -108,16 +115,10 @@ case "$window" in
   0*|*[!0-9]*) fail "WINDOW in $PROFILE must be a whole number of tokens greater than zero: '$window'" ;;
 esac
 
-# The three slot aliases the launcher pins. A profile without these roles cannot drive a session.
-slot_opus="$(profile_get ROLE_advisor)"
-slot_sonnet="$(profile_get ROLE_investigator)"
-slot_haiku="$(profile_get ROLE_worker)"
-[ -n "$slot_opus" ] || fail "ROLE_advisor is missing from $PROFILE"
-[ -n "$slot_sonnet" ] || fail "ROLE_investigator is missing from $PROFILE"
-[ -n "$slot_haiku" ] || fail "ROLE_worker is missing from $PROFILE"
-check_id "$slot_opus" "ROLE_advisor"
-check_id "$slot_sonnet" "ROLE_investigator"
-check_id "$slot_haiku" "ROLE_worker"
+# The model a session of the family starts on.
+session_model="$(profile_get SESSION_MODEL)"
+[ -n "$session_model" ] || fail "SESSION_MODEL is missing from $PROFILE"
+check_id "$session_model" "SESSION_MODEL"
 
 picker="$(profile_get PICKER)"
 [ -n "$picker" ] || fail "PICKER is missing from $PROFILE"
@@ -132,6 +133,8 @@ done
 set +f
 IFS="$oldifs"
 [ "$n_picker" -gt 0 ] || fail "PICKER in $PROFILE holds no ids"
+# The family's cheapest model: the last PICKER entry.
+slot_haiku="${picker##*|}"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/launcher-setup.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -144,7 +147,7 @@ trap 'rm -rf "$work"' EXIT
 # so. With WINDOW set the description ends in the window ("Advisor tier, 1M context") and every
 # bare id gets an autoCompactWindow: the CLI matches a [1m] spelling of an id to its bare entry.
 render_settings() { # <profile> -> JSON on stdout
-  awk '
+  awk -v session="$session_model" '
     function bareof(s) { sub(/\[[^]]*\]$/, "", s); return s }
     function titlecase(s) { return toupper(substr(s, 1, 1)) tolower(substr(s, 2)) }
     function label(id,    t, parts, n, i, tok, out, digits, sep) {
@@ -195,6 +198,7 @@ render_settings() { # <profile> -> JSON on stdout
       n = split(picker, ids, "|")
       ntiers = split(tierorder, tier, " ")
       print "{"
+      printf "  \"model\": \"%s\",\n", session
       print "  \"modelPicker\": {"
       print "    \"replaceBuiltInOptions\": true,"
       print "    \"options\": ["
@@ -265,9 +269,10 @@ BLOCK
 BLOCK
   fi
   cat <<BLOCK
-    # Slot aliases: opus is the advisor's model, sonnet the investigator's, haiku the worker's.
-    export ANTHROPIC_DEFAULT_OPUS_MODEL="$slot_opus"
-    export ANTHROPIC_DEFAULT_SONNET_MODEL="$slot_sonnet"
+    # The session starts on the family's own model and the /model Default row resolves to it. An
+    # operator's own --model still wins.
+    export ANTHROPIC_DEFAULT_MODEL="$session_model"
+    # Claude Code's own background calls use the haiku slot; it is the family's cheapest model.
     export ANTHROPIC_DEFAULT_HAIKU_MODEL="$slot_haiku"
     # Lets the plugin's model-router mod map shiploop spawns to this family's models.
     export SHIPLOOP_MODEL_PROFILE="$family"
