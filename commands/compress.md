@@ -96,13 +96,15 @@ sources if present and `/shiploop:update` never overwrites.
 Load-bearing. Without it, a session on a turn where no pack fires does not know the rules exist:
 
 > **N rule packs are delivered JUST-IN-TIME by `scripts/rules-on-touch.sh` (PreToolUse), not resident
-> here**: `shell` · `worklist` · ... They fire when you touch that surface, in workers too (a delegate
-> never loads this file). Assume they exist; read the script if you need one early.
+> here**: `shell` · `worklist` · ... They fire when you touch that surface, in workers too (a worker
+> loads this file, but not the appendix or a sub-repo's CLAUDE.md, and a pack carries text this file
+> does not). Assume they exist; read the script if you need one early.
 
 The pack test asserts this line names every pack, so a pack added without an index entry fails CI.
 
-"in workers too" is the part that matters: a subagent editing a sub-repo never loads the root
-`CLAUDE.md`, so just-in-time delivery is worth MORE in a delegate than in the driver.
+"in workers too" is the part that matters: a worker loads the root CLAUDE.md, which no longer
+holds a rule this command moved out, and not the appendix where its long form lives, so the pack is how
+that rule reaches the worker, at the moment of the touch.
 
 ## Step 7 - Coverage audit, and do not commit without it
 
