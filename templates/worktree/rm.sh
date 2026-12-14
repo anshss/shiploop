@@ -21,7 +21,7 @@
 #                     cover both.
 # --sweep        remove every PACKET-CREATED worktree (a `.dispatch-packet.md` at its root,
 #                which govern:dispatch-packet writes) that is orphaned: the packet's own creation
-#                timestamp is older than GOVERN_AGENT_WALLCLOCK (default 3600s), AND every sub-repo
+#                timestamp is older than GOVERN_SWEEP_MIN_AGE (default 86400s), AND every sub-repo
 #                plus the meta root is clean, AND none has a commit beyond its base. Anything else
 #                (too young, dirty, or holding commits, pushed or not) is REPORTED, never removed: a
 #                worker that is genuinely still running, or that finished with real work sitting on
@@ -32,7 +32,7 @@
 #                invisible to the named path above (it exits 1 on unknown names) and to
 #                govern:resolve, so they would otherwise rot forever. Gated harder, since nothing
 #                registered vouches for them: packetless, dir mtime older than the same
-#                GOVERN_AGENT_WALLCLOCK cap, no live session (lsof +D cwd), every repo and the meta
+#                GOVERN_SWEEP_MIN_AGE, no live session (lsof +D cwd), every repo and the meta
 #                root clean with no commits beyond base. A packet-bearing unregistered dir is KEPT:
 #                a dispatch-preserved worker tree is evidence, and only the packet's epoch is a
 #                trustworthy age signal for one.
@@ -360,6 +360,14 @@ beyond_base_count() { # <dir>
   return 0
 }
 
+# The age a worktree must reach before --sweep may remove it. Unset or non-digits is a day.
+sweep_min_age() {
+  local a="${GOVERN_SWEEP_MIN_AGE:-86400}"
+  case "$a" in (""|*[!0-9]*) a=86400 ;; esac
+  printf '%s' "$a"
+  return 0
+}
+
 # rc 0 = qualifies for removal; rc 1 = does not (sets $SWEEP_REASON). Never touches disk.
 sweep_candidate_ok() { # <path>
   local path="$1"
@@ -370,12 +378,11 @@ sweep_candidate_ok() { # <path>
     SWEEP_REASON="no parseable creation timestamp in .dispatch-packet.md"
     return 1
   fi
-  cap="$(awk '/^## /{exit} /^Wall-clock cap: [0-9]+[[:space:]]*$/{print $3; exit}' "$packet" 2>/dev/null || true)"
-  [ -n "$cap" ] || cap="${GOVERN_AGENT_WALLCLOCK:-3600}"
+  cap="$(sweep_min_age)"
   now="$(date +%s)"
   age=$((now - epoch))
   if [ "$age" -lt "$cap" ]; then
-    SWEEP_REASON="packet is only ${age}s old (< ${cap}s cap)"
+    SWEEP_REASON="packet is only ${age}s old (< ${cap}s minimum age)"
     return 1
   fi
   for label in meta "${REPOS[@]}"; do
@@ -411,7 +418,7 @@ unregistered_candidate_ok() { # <path>
   # It tracks the dir entry itself, so a fresh checkout reads young and a rotted dir reads
   # old; it can only UNDERestimate age (any direct-child write refreshes it), never hide
   # one. Unreadable mtime = unmeasurable = keep.
-  cap="${GOVERN_AGENT_WALLCLOCK:-3600}"
+  cap="$(sweep_min_age)"
   now="$(date +%s)"
   # GNU first: on GNU `stat -f` means filesystem status and prints a multi-line block to stdout
   # while exiting 0 or non-zero, which would poison the arithmetic below. Strip non-digits and
@@ -419,7 +426,7 @@ unregistered_candidate_ok() { # <path>
   mtime="$(stat -c %Y "$path" 2>/dev/null || stat -f %m "$path" 2>/dev/null || echo 0)"
   mtime="${mtime//[!0-9]/}"
   if [ -z "$mtime" ] || [ "$mtime" -eq 0 ] || [ "$((now - mtime))" -lt "$cap" ]; then
-    UNREG_REASON="unmeasurable or too young (${mtime:+$((now - mtime))s; }cap ${cap}s)"
+    UNREG_REASON="unmeasurable or too young (${mtime:+$((now - mtime))s; }minimum age ${cap}s)"
     return 1
   fi
   # Live session: any process whose cwd is inside (the same probe reap.sh runs).

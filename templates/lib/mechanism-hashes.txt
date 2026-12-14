@@ -13,12 +13,15 @@
 
 # -- .claude/agents/investigator-retry.md --
 a477fcdab793bcf49b743229946e5dc9297120cf57d391fc7bdd073a74a1b2db  .claude/agents/investigator-retry.md
+ccce8612459ab50cdbb802b389560a31e52dc57ab531a758893d21e21246541c  .claude/agents/investigator-retry.md
 
 # -- .claude/agents/investigator.md --
+8b1adfa17f13dba235a533e4a5b7d14095ee752e9c33f591af2f95a4510472f9  .claude/agents/investigator.md
 b59dcc3d342b389f7985c194e1a215cfede7f0050cf3b86120d17034496de384  .claude/agents/investigator.md
 f613f5b45ab53a2f1988be7d4a224afb0bc24feeb1f1a42a465b9e5c558da98e  .claude/agents/investigator.md
 
 # -- .claude/agents/lookup.md --
+1630d3fb2090ee7cbdee1062707ca036c074517691d9dafadbf7080b65b8d853  .claude/agents/lookup.md
 5fe43600ec3c4212bd0cc0cc59590666547847544e44673c0fe1439f25ef8a39  .claude/agents/lookup.md
 aaa1c22be46574b7d811602454f41fba8c8d494146dc2b6853c7ee8a479fc816  .claude/agents/lookup.md
 
@@ -186,6 +189,7 @@ e532e30c0f1621d93f1683596727b3ef4704ba5dac84f0ac3c5916a78a70de20  govern/determi
 
 # -- govern/dispatch-packet.sh --
 0111b6eab10d56c5b1102f5da2c364911be282b13430bf5f6c936f5d4667746b  govern/dispatch-packet.sh
+2ac2fa15f2abda2e7c7a1cf2ed5f342ca66afe5216b4e17b0878489f0718f298  govern/dispatch-packet.sh
 2c1a51149273df33a615568934bf63c46b85850f24e7778d75bdd99eb470753d  govern/dispatch-packet.sh
 88c687cbbdb6a748edfc43be3d3d52cd0bfb07392364c9371945e51f14b7dbb9  govern/dispatch-packet.sh
 8f21cc62eab8e0f30cf0cce7ada899451997c7d90875be7e159181e02f479b94  govern/dispatch-packet.sh
@@ -196,6 +200,7 @@ f89de5cb253c6da424ac7ab967efb2cb9775a33f0aba81705cfc32d44974a92b  govern/dispatc
 
 # -- govern/dispatch.sh --
 0a3e92a462da093be437f6d2c81fd4a5a6b6c674565b6af0b2ac9d7f7dd2070e  govern/dispatch.sh
+7d8db2b7725c74ffe2b32091d82383b37025a95762adf90d30df1110e8135353  govern/dispatch.sh
 80bf328698330ed6b2d03e620ea29d36a4f9c3049bbb11d97a127887ff7d21f5  govern/dispatch.sh
 8e2269731bde7f7cd14fbbe462acca300697610bc6af7b8b1bf50122516be0bb  govern/dispatch.sh
 d285db7fe024ed664ecc9afbd04e54596ed94f18440d78a190b179019bc77aa9  govern/dispatch.sh
@@ -335,6 +340,7 @@ ff792699b8abb32433cf0243006449140b2f15de17a7e45903655bf39e9421c4  govern/land-re
 21b91e29498967bc6388dbd3845d2dd26dc0caa6b3629e0495b99fdb86623f78  govern/lib/common.sh
 242164cfb1256f95a87da306ac05e0d27b797a9194020777866776da3b16ff7b  govern/lib/common.sh
 246f39385ea42b939c11666940f34d1cbbe61f071053c3eb2dff0491b27e3cf2  govern/lib/common.sh
+27b5b843f1384750d2447a8ce3266617203d7e1396c88b7f045c0dbbf44240dd  govern/lib/common.sh
 27ce58c45ba3be9071c883ef9478b6e1099c66c264e233f95802532fc8f66f9d  govern/lib/common.sh
 2b313e113bd8df2802da1e5db31e04beab0e65b84bb63639fe26b761cb1aac95  govern/lib/common.sh
 2cbadaba2fd4c2b98db8a68180e55d5b29e9788be75dc9ecb6366b4a9c84bef1  govern/lib/common.sh
@@ -682,6 +688,7 @@ dbbb57e0ec91e67131c6299543ccba460bcd7e83d0214fe8a58f2267ef925d53  govern/validat
 # -- hooks/advisor-steer-guard.sh --
 3f5f59d2984cb121f52f59903c0a326707137f31d9cc4e8e43ffa7d4c752a076  hooks/advisor-steer-guard.sh
 ae09fff35dce1bae53fc0847b59ddc7e69ac80b94081ea5380aacc2943696624  hooks/advisor-steer-guard.sh
+af3c211456d4fe66829951c7f7de0c83cf11ab17866c566c83b21b50e781e786  hooks/advisor-steer-guard.sh
 
 # -- hooks/agent-progress-guard.sh --
 03f93a264702b63f5750cff46fe149644a92fafa9d7b025bd23b3bdd0d5061a6  hooks/agent-progress-guard.sh
@@ -695,25 +702,8 @@ ae09fff35dce1bae53fc0847b59ddc7e69ac80b94081ea5380aacc2943696624  hooks/advisor-
 658b2f787aed695483a90b9c5fe6a46eaa7af26038ce130de945ec29c5da2c52  hooks/agent-progress-guard.sh
 77581326349665b6422caac8870e45a23418019c53e5e2231349ce9a21655d03  hooks/agent-progress-guard.sh
 7792da9507ee630680b03263f4cb640a17b6d52884486090c5e98402acac4b5d  hooks/agent-progress-guard.sh
+a7a653c4bc5f747c442a630269134dea35cbdd29e5579bd749608c4a1264d68e  hooks/agent-progress-guard.sh
 b2a235d52001e3e624b274e5196d3e1e889fba3cc16d977768151e5ef8ad4a88  hooks/agent-progress-guard.sh
-
-# -- hooks/agent-resume-credit.sh --
-e2683adade2afe017455288eb408118dc50506fe0e50daf63665421cb228db19  hooks/agent-resume-credit.sh
-
-# -- hooks/agent-watchdog-guard.sh --
-112348fc160be8cc588e1d7ebbbeee07d8a1d06b1b0f254fd117e37746ec004a  hooks/agent-watchdog-guard.sh
-3f45a520e2285f44068761c7e45b8aa37f5e9e65458e49221042a165de82bd0e  hooks/agent-watchdog-guard.sh
-465866bc9ff40f6e8f73212fb1f41ac620c108c86738c9a9314d6f7b0f3550f3  hooks/agent-watchdog-guard.sh
-46712e280047b401150007b7d0e4c5d55a82dfe2b985c060ce8a369982236212  hooks/agent-watchdog-guard.sh
-4821cd409607c92c83fbe47395b231f7cc3100012077574600746e12b327290d  hooks/agent-watchdog-guard.sh
-54e429a7039b8710e974203ee0536ec16bc07a39e62305ec3f5236834616cc8b  hooks/agent-watchdog-guard.sh
-6d851148fcf2ce223635c8d106fb76c5f34e3f72b19968dbd09ebf1109dfb32b  hooks/agent-watchdog-guard.sh
-a16618e3f0ef0f91a2ce3cc790ccb49e75ca04043850edf6d3b19cc5f32cb16b  hooks/agent-watchdog-guard.sh
-aedb1b87e48ea58cf8942ed85364d2228a5a58c7c8713ccaa29e194c18a12e3c  hooks/agent-watchdog-guard.sh
-b662aad7c57b80f2e0f5d5e347531120e49cd58c190f05fe8e83689d4dce6646  hooks/agent-watchdog-guard.sh
-cd7344569974d40b84c8b9e6804b1cbb64162cb0053422aa21dd7cd9e16fc2c5  hooks/agent-watchdog-guard.sh
-cff8a77ffb35565da0ecea4083aecbc06656d15ca8640cceb6ac107f1b2acce9  hooks/agent-watchdog-guard.sh
-ed5ca982f78312c1b674eace5b45c43838d8cc94117ceda9e94996542cdf35d7  hooks/agent-watchdog-guard.sh
 
 # -- hooks/bg-task-ledger.sh --
 1e657ae9e9865c69dc3d2c09803e32a9d03b790566827cc6e093fe64f20472d3  hooks/bg-task-ledger.sh
@@ -844,6 +834,7 @@ edc97a2c2c0f2779f87710ec846d008d6be455e461fd08a6a676324d648f75f4  hooks/validati
 # -- hooks/worker-event-emit.sh --
 616070046ca61df53547bdac0e22fa13fe3d1f8ae2128737e1030d5fee0bb1c4  hooks/worker-event-emit.sh
 c1a24a9207ae1856cb935a4659ef13130995d01e977bf567b9fbf067dd90ba52  hooks/worker-event-emit.sh
+dccf4e06752103dedbc553085443a345614873b07eebabb46cbbde1b774c9b12  hooks/worker-event-emit.sh
 
 # -- hooks/worker-report-capture.sh --
 0d2c460c94509649ab0304f541f5ad87a1822c96acf2e4bc518ebb8ec9be80c1  hooks/worker-report-capture.sh
@@ -959,6 +950,7 @@ ecab9d9b0e74eadec1ca56533ab57beb4a0ffce15f6efefc90b9b6800ff340d5  worktree/reap.
 290c5f50d012414759d84f30852cf33f5fc38365781650fec472429eb9d03bdd  worktree/rm.sh
 3755ab9fb01e36398ef5c9376fd5b390ce2f3d142d6b12b8d83b17fad5ed65b8  worktree/rm.sh
 39cf7f6d21ded0586e972b4978330dbe2e6a765bd20f4a3add6e11e9f3d7728c  worktree/rm.sh
+576b76b006c48a85998c6f36ef6ef073837e4a6303e324f17c078d7fd533d2dd  worktree/rm.sh
 6df57726f5856c34a8d5f01cf493c0e699e63c4ba8b02f96e590ff4fde3393ef  worktree/rm.sh
 a5dc4fd8c7dd4cb582701f778d60cce2039ab667cf63a33a93c86646b4660b30  worktree/rm.sh
 bb60f6fdc2846e4aff3a77c9f024d702222120e55eea9a282393db445b8d0780  worktree/rm.sh
@@ -2159,4 +2151,22 @@ b872a18f07d1e96122443f96dd8c70f84b247d827b801adeed39e87977c746d2  scripts/govern
 a12bdd0213ae374975dadce83ecbe0af6dde17789fd983459a69c7e857333640  governor/supervisor-prompt.md
 a159f068c066eaea5efbc4c62fb731bbbe998c68450a6656c4f849d741f6d98e  governor/supervisor-prompt.md
 c47b85a857b82d9f610a0a275dd90c1d96af618e7a2a789cfbe706e8b012e566  governor/supervisor-prompt.md
+
+# -- scripts/agent-watchdog-guard.sh --
+112348fc160be8cc588e1d7ebbbeee07d8a1d06b1b0f254fd117e37746ec004a  scripts/agent-watchdog-guard.sh
+3f45a520e2285f44068761c7e45b8aa37f5e9e65458e49221042a165de82bd0e  scripts/agent-watchdog-guard.sh
+465866bc9ff40f6e8f73212fb1f41ac620c108c86738c9a9314d6f7b0f3550f3  scripts/agent-watchdog-guard.sh
+46712e280047b401150007b7d0e4c5d55a82dfe2b985c060ce8a369982236212  scripts/agent-watchdog-guard.sh
+4821cd409607c92c83fbe47395b231f7cc3100012077574600746e12b327290d  scripts/agent-watchdog-guard.sh
+54e429a7039b8710e974203ee0536ec16bc07a39e62305ec3f5236834616cc8b  scripts/agent-watchdog-guard.sh
+6d851148fcf2ce223635c8d106fb76c5f34e3f72b19968dbd09ebf1109dfb32b  scripts/agent-watchdog-guard.sh
+a16618e3f0ef0f91a2ce3cc790ccb49e75ca04043850edf6d3b19cc5f32cb16b  scripts/agent-watchdog-guard.sh
+aedb1b87e48ea58cf8942ed85364d2228a5a58c7c8713ccaa29e194c18a12e3c  scripts/agent-watchdog-guard.sh
+b662aad7c57b80f2e0f5d5e347531120e49cd58c190f05fe8e83689d4dce6646  scripts/agent-watchdog-guard.sh
+cd7344569974d40b84c8b9e6804b1cbb64162cb0053422aa21dd7cd9e16fc2c5  scripts/agent-watchdog-guard.sh
+cff8a77ffb35565da0ecea4083aecbc06656d15ca8640cceb6ac107f1b2acce9  scripts/agent-watchdog-guard.sh
+ed5ca982f78312c1b674eace5b45c43838d8cc94117ceda9e94996542cdf35d7  scripts/agent-watchdog-guard.sh
+
+# -- scripts/agent-resume-credit.sh --
+e2683adade2afe017455288eb408118dc50506fe0e50daf63665421cb228db19  scripts/agent-resume-credit.sh
 

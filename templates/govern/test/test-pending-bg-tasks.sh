@@ -24,7 +24,6 @@ monitor() { printf '{"type":"user","message":{"role":"user","content":[{"type":"
 notice()  { printf '{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\\n<task-id>%s</task-id>\\n<status>completed</status>\\n</task-notification>","commandMode":"task-notification"}}\n' "$1"; }
 stopped() { printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t9","name":"TaskStop","input":{"task_id":"%s"}}]}}\n' "$1"; }
 said()    { printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$1"; }
-denied()  { printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t6","content":"[AGENT WATCHDOG] wall-clock: stop now"}]}}\n'; }
 
 # detector: govern::pending_bg_tasks
 { moved bx1; said "Pausing here until that arrives."; } > "$T/a.jsonl"

@@ -128,6 +128,8 @@ export GOVERN_STEER_CAP=12           # advisor-steer-guard.sh's per-session cap 
                                       # not forced off: this gate only ever DENIES a message, it
                                       # never spawns, so no dispatch fixture is perturbed by it.
                                       # Explicit so a live session's own override cannot leak in.
+export GOVERN_WORKER_ALERTS=0         # the fleet monitor's stuck-worker alerts ship ON; forced off so
+                                      # no other fixture's monitor reads a transcript. Its own test opts back in.
 export GOVERN_BG_WAIT_GUARD=0 GOVERN_BG_LEDGER=0 GOVERN_REPORT_CAPTURE=0
                                       # the background-task wait guard (ships ON, and can hold a
                                       # stop), its PostToolUse ledger and the SubagentStop report

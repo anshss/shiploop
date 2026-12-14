@@ -156,7 +156,7 @@ for batch in "${PROCEED[@]}"; do
   printf '\n== batch %s ==\n' "$batch"
   IFS=',' read -r -a members <<< "$batch"
   print_blocks "${members[@]}"
-  printf '\nPacket: %s\nWall-clock cap: %ss\nSpawn it with exactly this call:\n\nAgent(\n  subagent_type: "%s",\n  name: "worker-%s",\n' "$packet" "$(sed -n 's/^Wall-clock cap: \([0-9]*\)$/\1/p' "$packet" | sed -n '1p')" "$SPAWN_TYPE" "$primary"
+  printf '\nPacket: %s\nSpawn it with exactly this call:\n\nAgent(\n  subagent_type: "%s",\n  name: "worker-%s",\n' "$packet" "$SPAWN_TYPE" "$primary"
   # Under a profile the call carries no model: the model-router mod sets it from the role at spawn.
   if [[ -z "$MODEL_PROFILE" && "$MODEL_ALIAS" != "sonnet" ]]; then printf '  model: "%s",\n' "$MODEL_ALIAS"; fi
   printf '  description: "Resolve ticket %s",\n  prompt: "%s"\n)\n' "$primary" "$prompt"

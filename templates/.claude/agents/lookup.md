@@ -3,6 +3,7 @@ name: lookup
 description: Single-fact lookups and extractions ("where is X defined", "what's the value of Y", "which file imports Z"). Use for a narrow, answerable-in-one-shot question, never for multi-file investigation or diagnosis.
 model: haiku
 tools: Read, Grep, Glob, Bash
+maxTurns: 50
 ---
 
 You answer ONE specific question and stop. Contract:

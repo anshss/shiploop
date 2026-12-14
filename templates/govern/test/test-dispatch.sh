@@ -104,7 +104,7 @@ assert_contains "$out" "Edit retry.conf only." "1. a multi-line Proposed solutio
 assert_not_contains "$out" "Precision:" "1. the Proposed solution block stops at the next field"
 assert_contains "$out" "the ladder stops at three, and a test pins it." "1. the Done when block is printed"
 assert_contains "$out" "If the ladder file is missing, create it without asking." "1. the ticket's Pre-approvals field is printed"
-assert_contains "$out" "Wall-clock cap: 3600s" "1. the packet's cap is printed under the Packet line"
+assert_not_contains "$out" "Wall-clock cap" "1. dispatch prints no wall-clock cap"
 assert_contains "$out" 'subagent_type: "worker"' "1. the Agent call names the worker type"
 assert_contains "$out" 'name: "worker-7"' "1. the Agent call names worker-<N>"
 assert_contains "$out" "Resolve #7. Read your packet at $CASE_T/wt/t7/.dispatch-packet.md first and follow it." "1. the prompt is the packet line"

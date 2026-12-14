@@ -41,12 +41,6 @@
 #            CLAUDE_CODE_STOP_HOOK_BLOCK_CAP) ends the loop — never silently, and never via a
 #            notification the parent has no way to check.
 #
-#   ONE EXCEPTION TO THE BLOCK, and it is a deadlock fix, not a softening: if the wall-clock
-#   watchdog has already denied this child's tool calls, the child has been told to stop and report
-#   and every tool it could use to answer a block is denied. Blocking its stop as well leaves it no
-#   legal move, so the block is skipped in that case (the fleet-event alarm is still emitted). See
-#   govern::watchdog_denied and the call site below.
-#
 # THE IDLE CASE, on TeammateIdle:
 #   SubagentStop only fires when a child tries to STOP. A child that goes quiet WITHOUT stopping —
 #   still running, mid-tool-call, or correctly blocked on a background task it must not poll —
@@ -116,8 +110,7 @@ agent_type="$(get agent_type)"
 cwd="$(get cwd)"
 
 # Per-agent state file for the working-tree fingerprint, in the SAME ${TMPDIR:-/tmp} per-key idiom
-# router-posture-guard.sh uses for its session counters and agent-watchdog-guard.sh uses for its
-# wall-clock start time. Not a new state mechanism, the existing one keyed on a new thing. The id is
+# router-posture-guard.sh uses for its session counters. Not a new state mechanism, the existing one keyed on a new thing. The id is
 # sanitized before it reaches a path for the same reason it is there: it is platform-issued in
 # practice, never trusted into a path unescaped. Like its two siblings the file is never swept; it
 # is a few bytes per child that the OS's own tmp cleanup reclaims.
@@ -159,15 +152,12 @@ SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # keeps the block and drops the hold.
 # This runs even under stop_hook_active (see design constraint 1). On TeammateIdle the same reason
 # goes to stderr with exit 2, which keeps the teammate working.
-# A child the wall-clock watchdog has denied stands down BEFORE any wait: it has been told to stop
-# and report, and every tool it could answer a block with is denied (govern::watchdog_denied).
 if [ "${GOVERN_BG_WAIT_GUARD:-1}" = "1" ] && [ -n "$agent_id" ]; then
   bg_reason="$(
     source "$SELF_ROOT/scripts/govern/lib/common.sh" 2>/dev/null \
       || source "$SELF_ROOT/govern/lib/common.sh" 2>/dev/null || exit 0
     set +e
     command -v govern::pending_bg_tasks_for >/dev/null 2>&1 || exit 0
-    govern::watchdog_denied "$transcript_path" && exit 0
     # On TeammateIdle the payload names only the SESSION transcript, whose lines are the driver's;
     # the teammate's own TaskStop tool_uses and its tasks' terminal notifications (a Monitor's
     # expiry notice included) are written to its OWN subagent transcript beside that session, the
@@ -221,7 +211,7 @@ result="$(
       # supposed to produce a diff, so "no diff" is what SUCCESS looks like for it. Firing here cost
       # two findings reports in one day: both children spent their final message arguing they were
       # not stuck instead of delivering what they had found, and the findings were lost. agent_type
-      # is on the payload already, the same field agent-watchdog-guard.sh keys its own scoping on.
+      # is on the payload already.
       case ",${GOVERN_READONLY_AGENT_TYPES:-lookup,investigator,investigator-retry}," in
         *",${agent_type},"*) exit 0 ;;
       esac
@@ -276,15 +266,6 @@ result="$(
   else
     { command -v govern::event >/dev/null 2>&1 && govern::event agent_progress_alarm \
       "agent_id=${agent_id:-unknown}" "agent_type=${agent_type:-unknown}" "reason=${reason}"; } || true
-  fi
-  # A wall-clock watchdog denial is TERMINAL: the child has already been told to stop and report,
-  # and every further tool call it makes is denied. Blocking its stop on top of that leaves it with
-  # no legal move at all — it cannot produce the diff the block asks for, and it cannot exit either.
-  # So the alarm above still fires (an operator should see that this child both stalled and was
-  # capped), but the reason is NOT returned, and with nothing returned the block below never runs.
-  # Read off the same transcript this check already reads, no second channel.
-  if command -v govern::watchdog_denied >/dev/null 2>&1 && govern::watchdog_denied "$transcript_path"; then
-    exit 0
   fi
   printf '%s' "$reason"
 )" || true

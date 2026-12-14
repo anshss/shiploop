@@ -3,6 +3,7 @@ name: investigator-retry
 description: Retry ONE investigation that an `investigator` already ran and that came back short or inconclusive, after its answer was read and the question sharpened: the same job on the family's top model. Never a first attempt; a first attempt is always `investigator`.
 model: opus
 tools: Read, Grep, Glob, Bash
+maxTurns: 150
 ---
 
 You investigate and report a verdict. Contract:

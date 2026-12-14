@@ -19,9 +19,6 @@
 #   15. TREE CHANGED — 40 turns whose only file changes came from a heredoc piped into an
 #       interpreter, so zero Edit tool_use: blocked while the tree is clean, ALLOWED once the tree
 #       actually changes. The filesystem is the signal, not the shape of the command.
-#   16. WATCHDOG-CAPPED — a stalled transcript whose last turns carry the wall-clock watchdog's own
-#       deny text → NOT blocked. The watchdog has already denied every tool call and told the child
-#       to stop and report; refusing the stop on top of that leaves it no legal move at all.
 #   17. DIRTY TREE, NO BASELINE — uncommitted work on disk on the first look → allowed.
 #   18. READ-ONLY AGENT TYPES — a lookup and an investigator are never stalled, however read-only
 #       their turns look: producing no diff is what success looks like for them.
@@ -116,13 +113,6 @@ mk_git_repo "$TMP/tree-work"     # case 15 changes this one between two guard in
 mk_git_repo "$TMP/tree-dirty"
 printf 'uncommitted\n' > "$TMP/tree-dirty/scratch.txt"   # case 17: work on disk, never committed
 mkdir -p "$TMP/not-a-repo"       # case 19: cwd the guard cannot resolve a tree from
-
-# WATCHDOG-CAPPED transcript: a genuinely stalled run (so the progress check DOES fire) whose last
-# tool_result is the wall-clock watchdog's own denial, verbatim from agent-watchdog-guard.sh.
-{ gen_stall
-  printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}],"usage":{"input_tokens":1,"output_tokens":1}}}\n'
-  printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","is_error":true,"content":"[AGENT WATCHDOG] wall-clock: this child (agent_id=a16, agent_type=worker) has been running ~3612s, past the 3600s cap (GOVERN_AGENT_WALLCLOCK). Do not start another tool call. Stop now and return your final response as your structured report."}]}}\n'
-} > "$TMP/watchdog-capped.jsonl"
 
 # run_guard <transcript> <agent_id> <stop_hook_active> [extra env assignments...]
 #
@@ -294,22 +284,6 @@ GUARD_CWD="$TMP/tree-work"
 out15c="$(run_guard "$TMP/heredoc.jsonl" a15 false GOVERN_AGENT_SUPERVISION=1)"
 assert_contains "$out15c" '"decision":"block"' "an unchanged tree on the next look is a stall again"
 GUARD_CWD="$TMP/tree-clean"
-
-# ── 16. WATCHDOG-CAPPED — a stalled child that has already been denied its tools ────────────────
-# The stop must go through. This child cannot land a diff (every tool call is denied) and the
-# watchdog has explicitly told it to stop and report; blocking the stop leaves it no legal move and
-# it burns its remaining turns arguing with two rails that contradict each other.
-events16="$TMP/events-16.jsonl"
-out16="$(run_guard "$TMP/watchdog-capped.jsonl" a16 false GOVERN_AGENT_SUPERVISION=1 GOVERN_EVENTS=1 GOVERN_EVENTS_FILE="$events16")"
-assert_not_contains "$out16" "decision" "a watchdog-denied child is allowed to stop and report"
-assert_eq "$out16" "" "no block decision at all on the terminal path"
-assert_contains "$(cat "$events16" 2>/dev/null || true)" '"type":"agent_progress_alarm"' \
-  "the alarm still fires — an operator should see the child both stalled AND was capped"
-
-# The SAME transcript without the watchdog's marker still blocks, so case 16 proves the marker is
-# what changed the outcome and not the transcript shape.
-out16b="$(run_guard "$TMP/stall.jsonl" a16b false GOVERN_AGENT_SUPERVISION=1)"
-assert_contains "$out16b" '"decision":"block"' "without the watchdog marker the same stalled shape is still blocked"
 
 # ── 17. DIRTY TREE, NO BASELINE — the first look at a child that already has work on disk ───────
 # There is no previous fingerprint to compare against on a child's first check, and uncommitted work

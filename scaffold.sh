@@ -135,7 +135,7 @@ mechanism_map() {
       for s in doctor dev sync tail; do
         printf '%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
-      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile model-family-line agent-progress-guard agent-watchdog-guard agent-resume-credit advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
+      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile model-family-line agent-progress-guard advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
         printf 'hooks/%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
       for s in session-state preflight githooks install-semaphore run-probe; do
@@ -1115,15 +1115,12 @@ component_settings() {
     ]}],
     "PostToolUse": [{ "matcher": "Bash|Monitor", "hooks": [
       { "type": "command", "command": "bash $root/scripts/bg-task-ledger.sh 2>/dev/null || true", "timeout": 10 }
-    ]}, { "matcher": "SendMessage", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/agent-resume-credit.sh 2>/dev/null || true", "timeout": 10 }
     ]}],
     "PreToolUse": [{ "matcher": "Read|Bash|Agent", "hooks": [
       { "type": "command", "command": "bash $root/scripts/router-posture-guard.sh 2>/dev/null || true", "timeout": 10 }
     ]}, { "matcher": "Write|Edit|Bash", "hooks": [
       { "type": "command", "command": "bash $root/scripts/rules-on-touch.sh 2>/dev/null || true", "timeout": 10 }
     ]}, { "matcher": "*", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/agent-watchdog-guard.sh 2>/dev/null || true", "timeout": 10 },
       { "type": "command", "command": "bash $root/scripts/advisor-steer-guard.sh 2>/dev/null || true", "timeout": 10 },
       { "type": "command", "command": "bash $root/scripts/worker-event-emit.sh 2>/dev/null || true", "timeout": 10 }
     ]}],
@@ -1182,7 +1179,7 @@ component_settings_merge() {
   # introduced hook (e.g. validations-pending-hook.sh added after an install already had
   # session-snapshot.sh) never got appended to an existing settings.json. Per-hook checking fixes that:
   # a hook lands iff its own marker is absent, and re-running is idempotent (all markers then present).
-  local ss_snap ss_learn ss_main ss_val ss_reconcile ss_family up_reminder pt_guard pt_rules pt_watchdog stop_hook agent_guard se_cleanup we_emit
+  local ss_snap ss_learn ss_main ss_val ss_reconcile ss_family up_reminder pt_guard pt_rules stop_hook agent_guard se_cleanup we_emit
   local post_ledger agent_guard_idle report_capture
   ss_snap=$(cat <<EOF
 { "type": "command", "command": "bash $root/scripts/session-snapshot.sh 2>/dev/null || true", "timeout": 15 }
@@ -1220,10 +1217,6 @@ EOF
 { "type": "command", "command": "bash $root/scripts/rules-on-touch.sh 2>/dev/null || true", "timeout": 10 }
 EOF
 )
-  pt_watchdog=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/agent-watchdog-guard.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
   pt_steer=$(cat <<EOF
 { "type": "command", "command": "bash $root/scripts/advisor-steer-guard.sh 2>/dev/null || true", "timeout": 10 }
 EOF
@@ -1255,10 +1248,6 @@ EOF
 { "type": "command", "command": "bash $root/scripts/bg-task-ledger.sh 2>/dev/null || true", "timeout": 10 }
 EOF
 )
-  post_credit=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/agent-resume-credit.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
   report_capture=$(cat <<EOF
 { "type": "command", "command": "bash $root/scripts/worker-report-capture.sh 2>/dev/null || true", "timeout": 30 }
 EOF
@@ -1276,10 +1265,9 @@ EOF
     --argjson ss_snap "$ss_snap" --argjson ss_learn "$ss_learn" \
     --argjson ss_main "$ss_main" --argjson ss_val "$ss_val" --argjson ss_rec "$ss_reconcile" --argjson ss_fam "$ss_family" \
     --argjson up "$up_reminder" --argjson pt "$pt_guard" --argjson ptr "$pt_rules" \
-    --argjson ptw "$pt_watchdog" --argjson pts "$pt_steer" --argjson we "$we_emit" \
+    --argjson pts "$pt_steer" --argjson we "$we_emit" \
     --argjson sp "$stop_hook" --argjson ag "$agent_guard" --argjson se "$se_cleanup" \
     --argjson agi "$agent_guard_idle" --argjson pl "$post_ledger" --argjson rc "$report_capture" \
-    --argjson prc "$post_credit" \
     '[
       {event:"SessionStart", matcher:"*", items:[
         {marker:"session-snapshot\\.sh",         hook:$ss_snap},
@@ -1292,8 +1280,7 @@ EOF
       {event:"UserPromptSubmit", matcher:"*",         items:[{marker:"router-posture-reminder\\.sh", hook:$up}]},
       {event:"PreToolUse",       matcher:"Read|Bash|Agent", items:[{marker:"router-posture-guard\\.sh",    hook:$pt}]},
       {event:"PreToolUse",       matcher:"Write|Edit|Bash", items:[{marker:"rules-on-touch\\.sh",         hook:$ptr}]},
-      {event:"PreToolUse",       matcher:"*",         items:[{marker:"agent-watchdog-guard\\.sh",    hook:$ptw},
-                                                        {marker:"advisor-steer-guard\\.sh",     hook:$pts},
+      {event:"PreToolUse",       matcher:"*",         items:[{marker:"advisor-steer-guard\\.sh",     hook:$pts},
                                                         {marker:"worker-event-emit\\.sh",       hook:$we}]},
       {event:"Stop",             matcher:"*",         items:[{marker:"ticket-sweep-reminder\\.sh",   hook:$sp}]},
       {event:"SubagentStart",    matcher:"*",         items:[{marker:"worker-event-emit\\.sh",       hook:$we}]},
@@ -1302,18 +1289,37 @@ EOF
                                                         {marker:"worker-report-capture\\.sh",   hook:$rc}]},
       {event:"TeammateIdle",     matcher:"*",         items:[{marker:"agent-progress-guard\\.sh",    hook:$agi}]},
       {event:"PostToolUse",      matcher:"Bash|Monitor", items:[{marker:"bg-task-ledger\\.sh",      hook:$pl}]},
-      {event:"PostToolUse",      matcher:"SendMessage", items:[{marker:"agent-resume-credit\\.sh",  hook:$prc}]},
       {event:"SessionEnd",       matcher:"*",         items:[{marker:"session-end-cleanup\\.sh",     hook:$se}]}
     ]') || die "settings-merge: failed to build hook spec (jq error)"
+  # Hook scripts the hub no longer ships; any settings entry naming one is removed on every merge.
+  local retired_hook_re='(agent-watchdog-guard|agent-resume-credit)\.sh'
   local jq_prog
   jq_prog=$(cat <<'JQ'
 def event_cmds($ev): [ (.hooks[$ev] // [])[]?.hooks[]?.command ] | join("\n");
+# RETIRED hooks: drop every hook entry whose command names a retired script, wherever it sits and
+# whether or not the script file on disk is an edited copy (the purge keeps edited files, so the
+# settings entry is the only thing that stops one from running). A stanza left with no hooks goes
+# too, and an event left with no stanzas.
+def drop_retired:
+  if (.hooks | type) == "object" then
+    .hooks |= (
+      with_entries(
+        .value |= (
+          if type == "array" then
+            map(if (.hooks | type) == "array"
+                then .hooks |= map(select(((.command? // "") | test($retired)) | not))
+                else . end)
+            | map(select(((.hooks | type) != "array") or ((.hooks | length) > 0)))
+          else . end))
+      | with_entries(select(((.value | type) != "array") or ((.value | length) > 0))))
+  else . end;
 # MIGRATION (in place, not append): the SessionStart learnings slot used to be an inline
 # `head -30 learnings.md`, which injected the file's format preamble instead of its entries and
 # emitted 18 lines of "this file is empty" on a fresh fleet. Rewrite it to the digest script rather
 # than appending alongside it — appending would double the output, and the marker check below would
 # never fire on an existing fleet because the legacy command carries no `learnings-digest.sh`.
-( if .hooks.SessionStart then
+drop_retired
+| ( if .hooks.SessionStart then
     .hooks.SessionStart |= map(
       if .hooks then
         .hooks |= map(
@@ -1372,6 +1378,7 @@ JQ
   local tmp; tmp="$(mktemp)"
   local newlearn; newlearn="$(printf '%s' "$ss_learn" | jq -r '.command')"
   if jq --argjson spec "$spec" --arg newlearn "$newlearn" --arg root "$root/scripts/" \
+        --arg retired "$retired_hook_re" \
         "$jq_prog" "$target" > "$tmp"; then
     if ! diff -q "$target" "$tmp" >/dev/null 2>&1; then
       mv "$tmp" "$target"
@@ -1455,7 +1462,7 @@ probe_files() {
       for s in doctor dev sync tail; do
         printf 'scripts/%s.sh\t%s/%s.sh\n' "$s" "$T" "$s"
       done
-      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile model-family-line agent-progress-guard agent-watchdog-guard agent-resume-credit advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
+      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile model-family-line agent-progress-guard advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
         printf 'scripts/%s.sh\t%s/hooks/%s.sh\n' "$s" "$T" "$s"
       done
       for s in session-state preflight githooks install-semaphore run-probe; do

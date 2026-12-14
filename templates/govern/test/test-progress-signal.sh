@@ -18,7 +18,6 @@
 #      worktrees, which is where a worker actually works
 #   3. govern::tree_probe — the fingerprint moves on a new file and on a commit, holds still when
 #      nothing happens, reports dirtiness, and answers NOTHING when it cannot resolve a tree
-#   4. govern::watchdog_denied — present, absent, stale, missing file, kill switch
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -145,32 +144,5 @@ assert_eq "$(govern::tree_probe "$TMP/does-not-exist" || true)" "" "a missing di
 assert_eq "$(govern::tree_probe "" || true)" "" "an empty start directory answers nothing"
 assert_eq "$(GOVERN_PROGRESS_TREE_MAX=0 govern::tree_probe "$CLEAN" || true)" "" \
   "past GOVERN_PROGRESS_TREE_MAX the probe answers nothing rather than paying an unbounded fan-out"
-
-# ── 4. the wall-clock watchdog's deny marker ────────────────────────────────────────────────────
-mk_denied() { # <file> — a stalled transcript whose LAST turns carry the watchdog's deny text
-  { for i in $(seq 1 40); do read_turn; done
-    printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}],"usage":{"input_tokens":1,"output_tokens":1}}}\n'
-    printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","is_error":true,"content":"[AGENT WATCHDOG] wall-clock: this child has been running ~3612s, past the 3600s cap (GOVERN_AGENT_WALLCLOCK). Do not start another tool call. Stop now and return your final response as your structured report."}]}}\n'
-  } > "$1"
-}
-mk_denied "$TMP/denied.jsonl"
-govern::watchdog_denied "$TMP/denied.jsonl" && d=yes || d=no
-assert_eq "$d" "yes" "a watchdog denial in the child's recent turns is detected off the transcript"
-
-govern::watchdog_denied "$TMP/readonly.jsonl" && d2=yes || d2=no
-assert_eq "$d2" "no" "a transcript with no denial is not reported as denied"
-
-govern::watchdog_denied "$TMP/does-not-exist.jsonl" && d3=yes || d3=no
-assert_eq "$d3" "no" "a missing transcript reads as no evidence of a denial, never as denied"
-
-# STALE: the same marker, far outside the tail window. A denial is terminal only while it is
-# CURRENT (once tripped it denies every later call, so a real one is always at the end); an old
-# mention, from a child that read the watchdog's own source say, must not disable its progress check.
-{ cat "$TMP/denied.jsonl"; for i in $(seq 1 60); do read_turn; done; } > "$TMP/stale.jsonl"
-govern::watchdog_denied "$TMP/stale.jsonl" && d4=yes || d4=no
-assert_eq "$d4" "no" "a marker far outside the tail window is not a current denial"
-
-GOVERN_WATCHDOG_MARKER_TAIL=0 govern::watchdog_denied "$TMP/denied.jsonl" && d5=yes || d5=no
-assert_eq "$d5" "no" "GOVERN_WATCHDOG_MARKER_TAIL=0 disables the check"
 
 assert_done

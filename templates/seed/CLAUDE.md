@@ -42,8 +42,7 @@
    applies (CONFIGURATION.md). There is no automatic escalation and no field on a ticket for it:
    never size a ticket when filing one.
    **Before dispatch:** confirm the proposal's premise against the code (a proposal filed from an
-   incident is a hypothesis); if the work plausibly runs past ~50 minutes, raise the cap for that one
-   dispatch with `GOVERN_AGENT_WALLCLOCK=<seconds> npm run govern:dispatch -- <N>` or split the ticket;
+   incident is a hypothesis); if the work plausibly outgrows one worker's turn limit, split the ticket;
    write any decision the worker would otherwise stop to ask about into the ticket's `**Pre-approvals:**`.
 
    **Naming several tickets dispatches their workers adjacently:** start the next worker while the

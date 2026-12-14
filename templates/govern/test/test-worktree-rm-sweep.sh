@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # worktree/rm.sh --sweep removes an ORPHANED packet-created worktree (govern:dispatch-packet
 # died before a worker ever picked it up): the packet's own creation timestamp is older than
-# GOVERN_AGENT_WALLCLOCK, AND every sub-repo plus the meta root is clean, AND none has a commit
+# GOVERN_SWEEP_MIN_AGE (default 86400s), AND every sub-repo plus the meta root is clean, AND none has a commit
 # beyond its base. Anything else is REPORTED, never removed.
 #
 #   1. an old, clean, no-commits packet-created worktree is swept.
 #   2. an old but DIRTY packet-created worktree is kept, not removed.
-#   3. a YOUNG packet-created worktree (packet newer than the wall-clock cap) is kept.
+#   3. a YOUNG packet-created worktree (packet newer than GOVERN_SWEEP_MIN_AGE) is kept.
 #   4. an old, clean worktree holding a real commit beyond its base is kept (real work, not orphan).
 #   5. a worktree with NO packet at all is outside --sweep's scope: untouched either way.
 #   6. an old, clean worktree whose commit is already on its upstream (a pushed PR branch) is kept.
@@ -82,14 +82,14 @@ stamp_packet t6 7200
 ( cd "$T/wt/t6/alpha" && echo pushed-work >> file.txt && git commit -qam "pushed work" \
     && git branch -q t6-upstream && git branch -q --set-upstream-to=t6-upstream )
 
-# t7: clean, 4000s old, but its packet header names a 7200s cap -> KEEP (not past its own cap)
+# t7: clean, 4000s old, past the 3600s minimum age; a leftover cap line in its header is ignored -> SWEPT
 stamp_packet t7 4000
 printf 'Wall-clock cap: 7200\n' >> "$T/wt/t7/.dispatch-packet.md"
 
 # t5: no packet at all -> outside --sweep's scope
 rm -f "$T/wt/t5/.dispatch-packet.md" 2>/dev/null
 
-out="$( cd "$T" && GOVERN_AGENT_WALLCLOCK=3600 bash "$RM" --sweep 2>&1 )"
+out="$( cd "$T" && GOVERN_SWEEP_MIN_AGE=3600 bash "$RM" --sweep 2>&1 )"
 
 assert_eq "$([ -e "$T/wt/t1" ] && echo present || echo gone)" "gone" "1. an old, clean, orphaned worktree is swept"
 assert_contains "$out" "sweeping orphaned worktree 't1'" "1. the sweep announces t1 by name"
@@ -100,7 +100,7 @@ assert_contains "$out" "uncommitted changes" "2. ...and names why (uncommitted c
 
 assert_eq "$([ -e "$T/wt/t3" ] && echo present || echo gone)" "present" "3. a YOUNG packet-created worktree is kept"
 assert_contains "$out" "kept 't3'" "3. the sweep reports t3 as kept"
-assert_contains "$out" "old (<" "3. ...and names why (too young for the wall-clock cap)"
+assert_contains "$out" "old (<" "3. ...and names why (too young for the minimum age)"
 
 assert_eq "$([ -e "$T/wt/t4" ] && echo present || echo gone)" "present" "4. a clean worktree holding a real commit beyond base is kept"
 assert_contains "$out" "kept 't4'" "4. the sweep reports t4 as kept"
@@ -109,9 +109,8 @@ assert_contains "$out" "commit(s) beyond its base" "4. ...and names why (real wo
 assert_eq "$([ -e "$T/wt/t5" ] && echo present || echo gone)" "present" "5. a worktree with no packet at all is untouched"
 assert_not_contains "$out" "'t5'" "5. ...and never even mentioned (outside --sweep's scope)"
 
-assert_eq "$([ -e "$T/wt/t7" ] && echo present || echo gone)" "present" "7. a worktree younger than the cap its packet header names is kept"
-assert_contains "$out" "kept 't7'" "7. the sweep reports t7 as kept"
-assert_contains "$out" "7200s cap" "7. ...against the packet's own cap, not the env default"
+assert_eq "$([ -e "$T/wt/t7" ] && echo present || echo gone)" "gone" "7. a packet header's own cap line does not keep a worktree past GOVERN_SWEEP_MIN_AGE"
+assert_contains "$out" "minimum age" "3. ...and a kept young worktree is told the minimum age"
 
 assert_eq "$([ -e "$T/wt/t6" ] && echo present || echo gone)" "present" "6. a clean worktree whose commit is already pushed is kept"
 assert_contains "$out" "kept 't6'" "6. the sweep reports t6 as kept"

@@ -156,19 +156,17 @@ negative fails SILENTLY — an abandoned billable resource reads as a normal par
   returns nothing. Slow ≠ un-automatable; never park "inconclusive / human-driven".
 - **Slow provisioning → BLOCK-AND-POLL in THIS turn; NEVER `ScheduleWakeup` or end your turn on a
   background wait**: a worker gets NO re-invocation once its turn ends, so a verdict-less turn
-  reads as FAILED and burns the resource. Bounded `until` loop that ends well inside `GOVERN_AGENT_WALLCLOCK` (default 3600s, past which your tool calls are denied), else
+  reads as FAILED and burns the resource. One bounded `until` loop inside a single call, with its own timeout, never separate repeated polls; else
   PARK.
 - **Never end your turn parked on a background task's completion notification.** A completed
   background task reaches a worker only while that worker is mid-turn: an idle worker is never
   re-invoked by its own completed task, and a `run_in_background` Bash call and a Monitor stall
   identically, so switching between them is not a fix. If something must be waited on, poll it in
-  the foreground with repeated short bounded calls under a total-wait cap you set before starting;
+  the foreground inside ONE bounded call (an `until` loop with its own timeout), never separate
+  repeated polls, with a total-wait cap you set before starting;
   if the wait does not fit that shape (or any longer wait outgrows it), report what shipped plus
   what is pending and stop. A leader SendMessage is the one exception: a message DOES re-invoke an
-  idle receiver, so waiting on a sent message is not this failure. A SendMessage resume re-invokes
-  an idle worker and gives back only the time it spent stopped below the wall-clock cap: past the
-  cap every post-resume call is denied and the advisor re-dispatches instead (the deny text says
-  so). The cap is the `Wall-clock cap:` your packet names, 3600s when it names none.
+  idle receiver, so waiting on a sent message is not this failure.
 - **About to wait on something long → say so in ONE line before you go quiet, naming what you wait
   on.** A background task you correctly must not poll (a test suite, a consult reply, a
   provisioning job) and a genuine stall look identical from outside: nobody watching your session
