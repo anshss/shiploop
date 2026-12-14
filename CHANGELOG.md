@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.20.39 - 2026-12-15
+
+### Changed
+
+**The advisor is told about a stuck subagent, and elapsed time no longer denies a subagent's tool calls.**
+
+- The fleet monitor now prints one line per episode when a running subagent of the session, of any type and depth, is silent (inside one tool call past that call's timeout plus `GOVERN_WORKER_SILENCE_GRACE_S`, or nothing written for `GOVERN_WORKER_SILENCE_S`) or repeats the same failing Bash command `GOVERN_WORKER_REPEAT_N` times. The checks live in `tools/worker-alerts.sh`. The alerts are on by default, work only inside a shiploop workspace, do not depend on `GOVERN_EVENTS`, and `GOVERN_WORKER_ALERTS=0` turns off only them.
+- Behavior change: the wall-clock cap is gone. `agent-watchdog-guard.sh` and `agent-resume-credit.sh` are deleted, a scaffold or update run removes their `settings.json` entries (an edited copy included), and `GOVERN_AGENT_WALLCLOCK` and `GOVERN_AGENT_RESUME_CREDIT` no longer do anything. The dispatch packet carries no `Wall-clock cap:` line.
+- `lookup` ships `maxTurns: 50`, and `investigator` and `investigator-retry` ship `maxTurns: 150`.
+- `worktree/rm.sh --sweep` ages against the new `GOVERN_SWEEP_MIN_AGE` (default 86400).
+- Workers wait inside one bounded call, never with separate repeated polls.
+- Workers and tests never kill a process by name or pattern (`pkill`, `killall`, `pgrep ... | xargs kill`): every Claude session on a machine runs the same monitor and hook scripts, so they kill only PIDs they started.
+
 ## 1.20.38 - 2026-12-15
 
 ### Fixed
