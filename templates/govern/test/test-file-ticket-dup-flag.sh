@@ -75,4 +75,25 @@ else
   echo "ok   - ticket #905 with no shared path NOT flagged"
 fi
 
+# 5. open ticket's Where is a bullet list naming the file on its second bullet; the new ticket names
+# it on a single Where line: flagged, path named.
+cat >> "$T/tickets.md" <<'EOF'
+
+## #906 — pager stalls on empty queue
+
+**Severity:** Low
+
+**Where:**
+- `lib/alpha.sh`: the loop
+- `lib/pager-core.sh`: the retry
+
+**Observed:** something
+
+---
+EOF
+got6="$(printf 'Where: lib/pager-core.sh\nDone when: z\n' \
+  | GOVERN_WS_ROOT="$T" GOVERN_TICKETS_FILE="$T/tickets.md" bash "$FILE_TICKET" "notifications vanish quietly" Low)"
+blk="$(awk '/^## #907 —/,/^---$/' "$T/tickets.md")"
+assert_contains "$blk" "possible duplicate of #906 (both name lib/pager-core.sh)" "bullet-list Where block is scanned"
+
 assert_done

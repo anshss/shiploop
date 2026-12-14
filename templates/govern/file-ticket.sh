@@ -328,21 +328,27 @@ govern::_dup_headings() { # $1 = queue file -> "<num>\t<title>" stream
 # Path overlap: the same file named in the new ticket's Where line and an open ticket's Where line
 # is a duplicate signal even when the titles share no words. A path is a token with a slash and a
 # file extension; echoes "#M (both name <path>)" on the first open ticket sharing one.
-govern::_dup_where_paths() { # stdin: text -> sorted unique paths found on its Where lines
-  awk '/^[[:space:]]*(\*\*)?Where:/ {print}' \
-    | grep -oE '[A-Za-z0-9_.~@-]+(/[A-Za-z0-9_.@~-]+)+\.[A-Za-z0-9]+' | sort -u || true
+govern::_dup_where_blocks() { # stdin: text -> "<num>\t<Where field joined on spaces>" per ticket (num 0 before any heading)
+  awk 'BEGIN { num=0; inw=0 }
+    function flush() { if (inw) { print num "\t" blk; inw=0 } }
+    /^##[[:space:]]+#[0-9]+/ { flush(); match($0, /#[0-9]+/); num=substr($0, RSTART+1, RLENGTH-1); next }
+    /^##[[:space:]]/ || /^---[[:space:]]*$/ { flush(); next }
+    /^[[:space:]]*(\*\*)?Where:/ { flush(); inw=1; blk=$0; next }
+    inw && (/^[[:space:]]*\*\*[^*]+:\*\*/ || /^[A-Z][A-Za-z -]{0,30}:/) { flush(); next }
+    inw { blk = blk " " $0 }
+    END { flush() }'
+}
+govern::_dup_paths_in() { # stdin: text -> sorted unique paths
+  grep -oE '[A-Za-z0-9_.~@-]+(/[A-Za-z0-9_.@~-]+)+\.[A-Za-z0-9]+' | sort -u || true
 }
 govern::_dup_path_scan() { # $1 = queue file, $2 = the new ticket's paths
   local hnum wline shared
   [[ -n "$2" ]] || return 0
   while IFS=$'\t' read -r hnum wline; do
     [[ -n "$hnum" ]] || continue
-    shared="$(comm -12 <(printf '%s\n' "$2") <(printf '%s\n' "$wline" | govern::_dup_where_paths) | sed -n 1p)"
+    shared="$(comm -12 <(printf '%s\n' "$2") <(printf '%s\n' "$wline" | govern::_dup_paths_in) | sed -n 1p)"
     if [[ -n "$shared" ]]; then printf '#%s (both name %s)' "$hnum" "$shared"; return 0; fi
-  done <<< "$(awk '
-    /^##[[:space:]]+#[0-9]+/ { match($0, /#[0-9]+/); num=substr($0, RSTART+1, RLENGTH-1); next }
-    /^[[:space:]]*(\*\*)?Where:/ && num != "" { gsub(/\t/, " "); print num "\t" $0; num="" }
-  ' "$1" 2>/dev/null)"
+  done <<< "$(govern::_dup_where_blocks < "$1")"
   return 0
 }
 dup_of=""
@@ -363,7 +369,7 @@ if [[ "$new_count" -gt 0 ]]; then
   fi
 fi
 if [[ -z "$dup_of" && -f "$TICKETS_FILE" ]]; then
-  dup_of="$(govern::_dup_path_scan "$TICKETS_FILE" "$(printf '%s\n' "$body" | govern::_dup_where_paths)")"
+  dup_of="$(govern::_dup_path_scan "$TICKETS_FILE" "$(printf '%s\n' "$body" | govern::_dup_where_blocks | cut -f2- | govern::_dup_paths_in)")"
 fi
 if [[ -n "$dup_of" ]]; then
   govern::log "file-ticket: new ticket #$n overlaps existing $dup_of — flagging as a possible duplicate (still filing)"
