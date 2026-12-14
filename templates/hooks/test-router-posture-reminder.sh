@@ -70,7 +70,7 @@ print(json.dumps({"session_id": sys.argv[1], "prompt": sys.argv[2]}))
 ' "$sid" "$prompt" | bash "$root/scripts/router-posture-reminder.sh" 2>/dev/null
 }
 
-DEFAULT_MARK='Ticket-shaped (a `## #N` block'
+DEFAULT_MARK='Ticket work the operator asked for (they name tickets or say go; a `## #N` block'
 
 if [ -n "$PROP_SRC" ]; then
   echo "with a reachable scaffolded workspace + ticket-proposal.sh"
