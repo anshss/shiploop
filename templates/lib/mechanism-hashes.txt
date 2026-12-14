@@ -701,6 +701,7 @@ b2a235d52001e3e624b274e5196d3e1e889fba3cc16d977768151e5ef8ad4a88  hooks/agent-pr
 e2683adade2afe017455288eb408118dc50506fe0e50daf63665421cb228db19  hooks/agent-resume-credit.sh
 
 # -- hooks/agent-watchdog-guard.sh --
+0e0b97f830b0439b99b3d91c4b9b88b5808cc2a5045748b6081f0e8e7656b4b8  hooks/agent-watchdog-guard.sh
 112348fc160be8cc588e1d7ebbbeee07d8a1d06b1b0f254fd117e37746ec004a  hooks/agent-watchdog-guard.sh
 3f45a520e2285f44068761c7e45b8aa37f5e9e65458e49221042a165de82bd0e  hooks/agent-watchdog-guard.sh
 465866bc9ff40f6e8f73212fb1f41ac620c108c86738c9a9314d6f7b0f3550f3  hooks/agent-watchdog-guard.sh
@@ -761,6 +762,7 @@ a5f528c410208ea7b5b41144a955257e6a8f6f728e81e96d6964952269fc0456  hooks/model-fa
 737b06dfcc2a57492bdd6ca53404e16b5949348da87905ea829ef89f2c4f30b0  hooks/router-posture-guard.sh
 73b627b881c14c8e2216e84be9a57c1a88b4375af18ecbbea0cd7ca0017829e1  hooks/router-posture-guard.sh
 7db97982f2125fae6aa609fad86d7f07c1d948bacff8682d37ddc2727729d5d2  hooks/router-posture-guard.sh
+96bdc5814d471037037c95e2531efa28e0a813549cf3d32d1ab4df758daf0fbd  hooks/router-posture-guard.sh
 99f17d9c69bdc78079b1c22da79c66148af6b4d22f63944f4115ef2095126c89  hooks/router-posture-guard.sh
 bde2ef4564aa6f71407475e836898c67de65ebf09688d3334b326bae428d624e  hooks/router-posture-guard.sh
 ce4964144ee2d2a3a4d826de5244ba3c3349620ddb1972f96f653aa6cd941f1f  hooks/router-posture-guard.sh

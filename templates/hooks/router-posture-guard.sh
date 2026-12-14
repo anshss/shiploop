@@ -244,6 +244,19 @@ fi
 # worker" question below asks this and never the one literal.
 is_worker_type() { case "$1" in worker|worker-retry) return 0 ;; *) return 1 ;; esac; }
 
+# A workspace-defined agent type: it has its own `.claude/agents/<type>.md` and is not one of the
+# agent files shiploop ships. A harness built on a workspace (its own rotation or reviewer agents)
+# defines these, and they are none of the router's business. Built-in types (general-purpose,
+# Explore, Plan) have no file there, so they never match. Resolved from the workspace alone: this
+# hook sits one level below the workspace root, and the shipped names are listed here.
+is_workspace_agent_type() {
+  local t="$1" root
+  [[ "$t" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || return 1
+  case "$t" in worker|worker-retry|lookup|investigator|investigator-retry) return 1 ;; esac
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)" || return 1
+  [ -f "$root/.claude/agents/$t.md" ]
+}
+
 # --- worker-spawns-worker: fires even for a worker caller (see header SIXTH behavior) -------
 if [ "$tool_name" = "Agent" ] && is_worker_type "$subagent_type" && is_worker_type "$agent_type" \
    && [ "${GOVERN_TICKET_ROUTE_GUARD:-1}" != "0" ]; then
@@ -283,6 +296,8 @@ if [ "$tool_name" = "Agent" ]; then
   case "$subagent_type" in
     lookup|investigator|investigator-retry) exit 0 ;;
   esac
+  # A workspace-defined type is the workspace's own agent, never un-routed work.
+  is_workspace_agent_type "$subagent_type" && exit 0
 
   # ── shared probe + ticket-number resolution ────────────────────────────────
   # Hoisted above the worker branch because BOTH the proposal gate (worker dispatch, below) and

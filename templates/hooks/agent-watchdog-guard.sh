@@ -65,6 +65,18 @@ agent_id="$(get agent_id)"
 
 agent_type="$(get agent_type)"
 
+# A workspace-defined agent type (its own .claude/agents/<type>.md, not one shiploop ships) is the
+# workspace's own agent, not a ticket worker, so the worker wall-clock cap does not apply to it.
+# This hook sits one level below the workspace root; the shipped names are listed here.
+if [[ "$agent_type" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; then
+  case "$agent_type" in
+    worker|worker-retry|lookup|investigator|investigator-retry) ;;
+    *)
+      ws_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)" || ws_root=""
+      [ -n "$ws_root" ] && [ -f "$ws_root/.claude/agents/$agent_type.md" ] && exit 0 ;;
+  esac
+fi
+
 # Sanitize for filename/path use — an agent_id is a platform-issued token in practice, but never
 # trust it into a path unescaped (same discipline router-posture-guard.sh applies to session_id).
 safe_id="$(printf '%s' "$agent_id" | tr -c 'A-Za-z0-9._-' '_')"
