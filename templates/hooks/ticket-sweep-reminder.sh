@@ -36,7 +36,13 @@ SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SELF_ROOT/scripts/lib/workspace.sh" 2>/dev/null || source "$SELF_ROOT/lib/workspace.sh" 2>/dev/null || true
 # shellcheck source=../lib/session-state.sh
 source "$SELF_ROOT/scripts/lib/session-state.sh" 2>/dev/null || source "$SELF_ROOT/lib/session-state.sh" 2>/dev/null || true
+# shellcheck source=../lib/run-probe.sh
+source "$SELF_ROOT/scripts/lib/run-probe.sh" 2>/dev/null || source "$SELF_ROOT/lib/run-probe.sh" 2>/dev/null || true
 MAIN="$META_ROOT"
+
+# Catch a checkout up from a held post-merge sync at the end of every turn, so a run that ends inside
+# a session needs no new session or manual sync. Stderr only: stdout is this hook's JSON decision.
+if declare -F wsp_pending_sync_drain >/dev/null 2>&1; then wsp_pending_sync_drain >&2 || true; fi
 
 # --- read the Stop hook stdin payload (session_id, stop_hook_active, cwd) ---
 payload="$(cat 2>/dev/null || true)"

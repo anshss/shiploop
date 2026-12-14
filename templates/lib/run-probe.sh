@@ -69,4 +69,64 @@ wsp_pending_sync_clear() { # <repo>
   return 0
 }
 
+# wsp_pending_sync_drain: catch up every checkout a pending-sync marker names, once nothing holds it
+# back. Per marker it keeps the marker and moves nothing when any of these holds: the sha is "-" or
+# not a local commit, the probe reports a live run, the checkout is not on its default branch, or its
+# tree is dirty. Otherwise it fast-forwards to the marker's sha with `merge --ff-only`, local git
+# only: the sha was fetched when the marker was written, so this never touches the network. A
+# success deletes the marker and prints `<repo>: caught up to <sha7> after a held sync`; a failed
+# merge keeps it. A marker whose sha the checkout already contains is deleted silently. With no
+# marker files it returns before it reads the probe. GOVERN_PENDING_SYNC_DRAIN=0 turns it off.
+# Markers are read from the main checkout (the shared git-common-dir's parent), so a hook that runs
+# from a worktree still drains the checkout the markers belong to.
+wsp_pending_sync_drain() {
+  [ "${GOVERN_PENDING_SYNC_DRAIN:-1}" != "0" ] || return 0
+  local root common pdir m repo dir sha br def
+  root="$META_ROOT"
+  common="$(git -C "$root" rev-parse --git-common-dir 2>/dev/null || true)"
+  if [ -n "$common" ]; then
+    case "$common" in /*) ;; *) common="$root/$common" ;; esac
+    root="$(cd "$(dirname "$common")" 2>/dev/null && pwd || echo "$root")"
+  fi
+  pdir="$root/governor/.pending-sync"
+  [ -d "$pdir" ] || return 0
+  for m in "$pdir"/*; do
+    [ -f "$m" ] || continue
+    repo="$(basename "$m")"
+    if [ "$root" = "$META_ROOT" ] && declare -F wsp_repo_localdir >/dev/null 2>&1; then
+      dir="$(wsp_repo_localdir "$repo")"
+    else
+      dir="$root/$repo"
+    fi
+    [ -d "$dir/.git" ] || [ -f "$dir/.git" ] || continue
+    sha=""
+    read -r sha _ < "$m" || true
+    [ -n "$sha" ] && [ "$sha" != "-" ] || continue
+    git -C "$dir" cat-file -e "$sha^{commit}" 2>/dev/null || continue
+    if git -C "$dir" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
+      rm -f "$m"
+      continue
+    fi
+    if wsp_run_live "$repo" "$dir"; then continue; fi
+    br="$(git -C "$dir" branch --show-current 2>/dev/null || true)"
+    def="$(git -C "$dir" symbolic-ref --short -q refs/remotes/origin/HEAD 2>/dev/null || true)"
+    def="${def#origin/}"
+    if [ -z "$def" ]; then
+      if git -C "$dir" show-ref --verify --quiet refs/remotes/origin/master 2>/dev/null \
+         && ! git -C "$dir" show-ref --verify --quiet refs/remotes/origin/main 2>/dev/null; then
+        def="master"
+      else
+        def="main"
+      fi
+    fi
+    [ -n "$br" ] && [ "$br" = "$def" ] || continue
+    [ -z "$(git -C "$dir" status --porcelain 2>/dev/null)" ] || continue
+    if git -C "$dir" merge --ff-only -q "$sha" >/dev/null 2>&1; then
+      rm -f "$m"
+      printf '%s: caught up to %s after a held sync\n' "$repo" "$(printf '%s' "$sha" | cut -c1-7)"
+    fi
+  done
+  return 0
+}
+
 return 0 2>/dev/null || true
