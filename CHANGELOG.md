@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.20.38 - 2026-12-15
+
+### Fixed
+
+**A checkout held during a live run catches itself up once the run ends, with no manual sync.**
+
+- New `wsp_pending_sync_drain` in `lib/run-probe.sh`. For each pending-sync marker it fast-forwards the main checkout to the marker's sha with `merge --ff-only`, local git only, once the run probe reports no live run, the checkout is on its default branch and its tree is clean. Otherwise it keeps the marker and moves nothing. A caught-up checkout prints `<repo>: caught up to <sha7> after a held sync`.
+- The SessionStart hook drains before it prints, so only markers it could not drain still print. The Stop hook drains at the end of every turn, so a run that ends inside a session catches up without a new session. With no markers it returns before it reads the probe.
+- `GOVERN_PENDING_SYNC_DRAIN=0` turns the drain off.
+
 ## 1.20.37 - 2026-12-15
 
 ### Fixed

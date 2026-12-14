@@ -1024,6 +1024,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 
 # -- scripts/govern/test/ --
 00dd1dc80c878c364c327f42787fc8a82aa6db04ce69bff5ba93a81f8e107969  scripts/govern/test/test-validation-promote.sh
+0152a7717de041b2ab3da22e23fcdf54695f3d0ad68fdababa0143e43f772f00  scripts/govern/test/assert.sh
 015981641887a815179527b679c274fd05d4e4e48bd976e3b255b54ffb13a149  scripts/govern/test/test-claim-lock-dry.sh
 017a992b66bfd69097583580a53aa51139c89638dce0795f646f9b8a5fddb4cb  scripts/govern/test/assert.sh
 019448fad77e1ebe4003cd769d8798684caa4f7cb3e77fdbe098dc057b9f3a0a  scripts/govern/test/test-wrap-in-place.sh
@@ -1490,6 +1491,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 8a43dd184895061ebd83fd8b8937b37fc42fa446543577d1060d35ce2a66272c  scripts/govern/test/test-improve-supervise-fidelity.sh
 8a6af63f8621b0f86a394bf0caee10519f0bb4e9a3cf288364ce3b4257545883  scripts/govern/test/test-launcher-setup.sh
 8a6cb22f18efc5928ed550114b0a288bc58d83b8101d085f3af2eb049af13f0d  scripts/govern/test/test-dual-lane-race.sh
+8b2f29c84ee6f9fd271af703624670d0e62d7ca0553e3f1f5ea75e0f3f3c4089  scripts/govern/test/test-pending-sync-drain.sh
 8b6d18a61f650424f46af2a4cb9edcf4785896ca5ef180332629638ac94505a2  scripts/govern/test/test-spawn-worker.sh
 8c654023f886a51f21f1ccb9924e21b4ff06570b3fd1a7f0c703cd93a2daaf74  scripts/govern/test/test-worker-report-capture.sh
 8c6c701aeffcc0de56bbc7dceb1b262dc0bfc6924200201f7ffd537ddfc37127  scripts/govern/test/test-select-ticket.sh
