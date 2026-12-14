@@ -436,46 +436,31 @@ mechanism_keep() {
   KEPT_LIST="${KEPT_LIST}${dest}"$'\n'
 }
 
-# mechanism_install_component <component>: the keep decision is PER COMPONENT, not per file.
-#   Classify every file first. If ANY file carries local edits (not identical, not a shipped
-#   version), KEEP every file of the component that differs from the hub, each with its
-#   <dest>.shiploop-new: upgrading only the pristine ones would leave a half-hub, half-local
-#   component that mixes versions which never ran together. A component with no local edits
-#   upgrades exactly as before (absent -> copy, identical -> skip, shipped version -> overwrite).
-#   --overwrite-local-edits overwrites everything.
+# mechanism_install_component <component>: the keep decision is PER FILE.
+#   A file with local edits (not identical, not a shipped version) is KEPT and gets its
+#   <dest>.shiploop-new; every other file of the component upgrades normally (absent -> copy,
+#   identical -> skip, shipped version -> overwrite). --overwrite-local-edits overwrites everything.
 mechanism_install_component() {
-  local comp="$1" rel dest st
-  local rels=() dests=() states=() i n=0 has_local=0
+  local comp="$1" rel dest st local_names="" kept=0
   while IFS=$'\t' read -r rel dest; do
     [ -n "$rel" ] || continue
     [ -f "$T/$rel" ] || continue
     st="$(mechanism_state "$T/$rel" "$dest" "$rel")"
-    rels[$n]="$rel"; dests[$n]="$dest"; states[$n]="$st"; n=$((n+1))
-    [ "$st" = local ] && has_local=1
-  done < <(mechanism_map "$comp")
-  [ "$OVERWRITE_LOCAL" -eq 1 ] && has_local=0
-
-  local local_names="" with_names="" kept=0
-  i=0
-  while [ "$i" -lt "$n" ]; do
-    rel="${rels[$i]}"; dest="${dests[$i]}"; st="${states[$i]}"
     mkdir -p "$(dirname "$dest")"
     case "$st" in
       absent)    cp "$T/$rel" "$dest" ;;
       identical) rm -f "$dest.shiploop-new" ;;
       *)
-        if [ "$has_local" -eq 1 ]; then
+        if [ "$st" = local ] && [ "$OVERWRITE_LOCAL" -ne 1 ]; then
           mechanism_keep "$T/$rel" "$dest"; kept=$((kept+1))
-          if [ "$st" = local ]; then local_names="${local_names}${local_names:+, }$(basename "$dest")"
-          else with_names="${with_names}${with_names:+, }$(basename "$dest")"; fi
+          local_names="${local_names}${local_names:+, }$(basename "$dest")"
         else
           cp "$T/$rel" "$dest"; rm -f "$dest.shiploop-new"
         fi ;;
     esac
-    i=$((i+1))
-  done
+  done < <(mechanism_map "$comp")
   if [ "$kept" -gt 0 ]; then
-    KEPT_SUMMARY="${KEPT_SUMMARY}${comp}: kept ${kept} file(s) (local edits in ${local_names}${with_names:+; ${with_names} kept with them})"$'\n'
+    KEPT_SUMMARY="${KEPT_SUMMARY}${comp}: kept ${kept} file(s) with local edits (${local_names})"$'\n'
   fi
   return 0
 }
@@ -495,8 +480,8 @@ mechanism_kept_summary() {
       printf '!! A retired file is no longer shipped: port it with /shiploop:push or delete it by\n'
       printf '!! hand (check package.json and hooks for callers first).\n' ;;
     esac
-    printf '!! The keep is per component: when any file has local edits, every differing file of\n'
-    printf '!! that component is kept, so the component never mixes hub and local versions.\n'
+    printf '!! The keep is per file: only a file with local edits is kept, every other file of its\n'
+    printf '!! component upgrades normally.\n'
     printf '!! Merge each (diff <file> <file>.shiploop-new), or port your edit upstream with\n'
     printf '!! /shiploop:push, then delete the .shiploop-new. The workspace is NOT stamped as\n'
     printf '!! converged while any file is kept. Re-run with --overwrite-local-edits to discard\n'

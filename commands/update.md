@@ -126,9 +126,8 @@ bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component config-merge --yes
 file through `mechanism_install_component`: an absent file is copied, a byte-identical one
 is skipped, and a file whose sha256 is a version shiploop shipped (`templates/lib/mechanism-hashes.txt`,
 every version of every such file) is provably unedited and upgraded. Anything else carries local edits,
-and the keep is **per component**: if ANY file of one of those components carries local
-edits, EVERY file of that component that differs from the hub is kept (a sibling that merely equals an
-older shipped version is kept with them, so the component never mixes hub and local versions). A
+and the keep is **per file**: a file that carries local edits is kept, and every other file of
+its component upgrades normally (a sibling that merely equals an older shipped version is overwritten). A
 component with no local edits upgrades as before. The kept workspace file is left exactly as it is, the hub's version is written beside it as
 `<file>.shiploop-new` (same mode, gitignored), and the run ends with one loud `KEPT N file(s) with
 LOCAL EDITS` block listing each. **While any file is kept the run does not stamp `.harness-version`**,
