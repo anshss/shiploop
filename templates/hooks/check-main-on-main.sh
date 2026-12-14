@@ -79,6 +79,15 @@ fi
 # a checkout that was deliberately not fast-forwarded (a live product run, or a failed fast-forward).
 # A marker whose recorded sha the checkout's HEAD already contains is stale and is deleted silently;
 # the rest each print one non-blocking line. Local git only, no network.
+# A marker the checkout can be caught up for (no run live, clean, on its default branch) is drained
+# first, so only what could not be drained prints below.
+if [ -f "$SELF_ROOT/scripts/lib/run-probe.sh" ]; then
+  # shellcheck source=../lib/run-probe.sh
+  source "$SELF_ROOT/scripts/lib/run-probe.sh" 2>/dev/null || true
+elif [ -f "$SELF_ROOT/lib/run-probe.sh" ]; then
+  source "$SELF_ROOT/lib/run-probe.sh" 2>/dev/null || true
+fi
+if declare -F wsp_pending_sync_drain >/dev/null 2>&1; then wsp_pending_sync_drain || true; fi
 PENDING_DIR="$MAIN_CHECKOUT/governor/.pending-sync"
 if [ -d "$PENDING_DIR" ]; then
   for m in "$PENDING_DIR"/*; do

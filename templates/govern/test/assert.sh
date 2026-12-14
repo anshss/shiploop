@@ -154,6 +154,11 @@ export GOVERN_INDEX=0
 # hand would trip it for reasons that are not their subject, so it is off here; its own test turns it on.
 export GOVERN_QUEUE_STALE_GUARD=0
 
+# The hooks drain held post-merge syncs (wsp_pending_sync_drain), which fast-forwards a checkout the
+# probe no longer holds. Off here so a test that writes a pending-sync marker never has a hook move a
+# fixture; the drain's own lab turns it on.
+export GOVERN_PENDING_SYNC_DRAIN=0
+
 # Seed a hermetic workspace stub so a test never depends on the LIVE scripts/lib/workspace.sh (its repo
 # list / auto-merge allowlist) — common.sh sources "$GOVERN_WS_ROOT/scripts/lib/workspace.sh", so without
 # this a test only "passes" when run from inside a real workspace whose config happens to match. Call it

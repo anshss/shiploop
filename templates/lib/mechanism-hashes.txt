@@ -723,6 +723,7 @@ ed5ca982f78312c1b674eace5b45c43838d8cc94117ceda9e94996542cdf35d7  hooks/agent-wa
 2d0c0770fa75361194713d065bfcf16a505f1fb8e55f688d4e3ae67b3ead5733  hooks/check-main-on-main.sh
 838c0f320726e913c36d40e0302c3c4d5f0a2cd1865706d890acceb38109462e  hooks/check-main-on-main.sh
 aac0bb77d33a0e2d172c9b21a923ff7f106299c90a95b54bf920074fde64abb6  hooks/check-main-on-main.sh
+e22e637a571435811ba21594a7fbeec5070e5523ace649d1716fbd0c88ffaa9e  hooks/check-main-on-main.sh
 
 # -- hooks/learnings-digest.sh --
 0898a49e9bd1c8bca15d783ae4184641bca175dc3f45b0e9736f8a6632e922fa  hooks/learnings-digest.sh
@@ -822,6 +823,7 @@ d1606478b0886a32b3ab4b8c8f3bc4a698e14d7c0f13ba49cebf0f7153e1d684  hooks/session-
 742dec285965412394958000c73b1eda3c89a766f4c4af19fbe83ea7b609253a  hooks/ticket-sweep-reminder.sh
 7e7d144ed973615db82f0c32789ceb8bec09f741e87580a654faaa5b14aa6602  hooks/ticket-sweep-reminder.sh
 805f0b6df33c241a0290f87944ea2a1dafaf6cf3c393d9290183b619c10d14dd  hooks/ticket-sweep-reminder.sh
+8095cae04018b2ce549ed400d6c59d3dc418c643ae17e8c89a2a3ef955a1f1f9  hooks/ticket-sweep-reminder.sh
 99f9ec98ed25cf541ea7e7def76b270f758a45f7fffdf6930254c69640a224b5  hooks/ticket-sweep-reminder.sh
 a558d260110b2f302b6e2a59d650999e3bbc691248bbd976ab174f47fed378e9  hooks/ticket-sweep-reminder.sh
 b346b50e224dfcb56c0b1250e61b936131192aec8f4814f6cf4b41d6cb779033  hooks/ticket-sweep-reminder.sh
@@ -875,6 +877,7 @@ b8d67a82999c4ad4ab5d0aa712aa7e1e89f55a12fdc56d862021c57a7ff21382  lib/model-prof
 b3bff1e12dba403eacf5ae0f64ea0f737799fbed1fcb86006b76d9d8f99c85fb  lib/preflight.sh
 
 # -- lib/run-probe.sh --
+49717a2a2a188ef34461e9e038f422eec88eb82f60ef104ed121abcaaf35d4d1  lib/run-probe.sh
 f86b53cc034e61075f3dcef538235adfb2894773b11fad6e3119bfb2b9f5af65  lib/run-probe.sh
 
 # -- lib/session-state.sh --
