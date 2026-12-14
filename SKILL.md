@@ -234,8 +234,9 @@ Wired into `.claude/settings.json` by setup:
 - **PreToolUse (Write|Edit|Bash):** `rules-on-touch.sh` (deliver the rule pack for the surface being
   touched, so a rule that only matters while editing a shell script is not resident in `CLAUDE.md`
   for every session that never opens one; advisory only, at most 2 packs per call, kill switch
-  `GOVERN_RULES_ON_TOUCH=0`). It deliberately fires in workers too: a delegate never loads the root
-  `CLAUDE.md`. A workspace adds its own packs in `scripts/rules-on-touch.local.sh` without editing the
+  `GOVERN_RULES_ON_TOUCH=0`). It deliberately fires in workers too: a worker loads the main checkout's root
+  `CLAUDE.md`, not its worktree's copy, the appendix or a sub-repo's `CLAUDE.md`, and a pack carries
+  text that lives outside the root file, at the moment of the touch. A workspace adds its own packs in `scripts/rules-on-touch.local.sh` without editing the
   template.
 - **Stop:** `ticket-sweep-reminder.sh` (reconcile tickets once per code-touching session).
 - **SessionEnd:** `worktree/session-end-cleanup.sh` (project cleanup, then kill this worktree's

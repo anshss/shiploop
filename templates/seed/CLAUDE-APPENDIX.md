@@ -237,8 +237,9 @@ the sort key, never frequency**: a rule that fires rarely but prevents a destroy
 precisely because nobody recalls it, which is exactly the case for just-in-time delivery rather than
 against it.
 
-**It is worth more in a delegate than in the driver.** A subagent editing a sub-repo never loads the
-root `CLAUDE.md` at all, so the hook is the only channel that reaches it. Unlike
+**It reaches workers too.** A worker loads the main checkout's root `CLAUDE.md` (not its worktree's
+copy), but not this appendix and not the `CLAUDE.md` of the sub-repo it edits, so a pack is how text
+that lives outside the root file reaches it, at the moment of the touch. Unlike
 `router-posture-guard.sh`, this hook deliberately does not skip sub-agent or governor-worker calls.
 
 Advisory only, never blocking. At most 2 packs per call (five firing at once buried the one that

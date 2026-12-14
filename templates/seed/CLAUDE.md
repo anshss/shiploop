@@ -137,7 +137,8 @@ removing a sub-repo is a one-file edit there.
 
 **Six rule packs are delivered JUST-IN-TIME by `scripts/rules-on-touch.sh` (PreToolUse), not resident
 here**: `shell` · `worklist` · `git` · `pr` · `release` · `govern`. They fire when you touch that surface,
-in workers too (a delegate never loads this file). Assume they exist; read the script if you need one
+in workers too (a worker loads this file, but not the appendix or a sub-repo's CLAUDE.md, and a pack
+carries text this file does not). Assume they exist; read the script if you need one
 early. Long forms: `CLAUDE-APPENDIX.md`. Compress more of this file with `/shiploop:compress`.
 
 > Replace the `<…>` placeholders and the Sub-repos table with your specifics, then append your own hard
