@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.41 - 2026-12-15
+
+### Fixed
+
+**Filing a ticket flags a possible duplicate that names the same file as an open ticket, even when the titles share no words.**
+
+- `file-ticket.sh` keeps its title check and also compares file paths (a token with a slash and an extension) in the new ticket's `**Where:**` field against each open ticket's Where field, bullet lists included. A shared path prepends the same advisory `⚠ possible duplicate of #M` marker, naming the shared path. It never blocks a filing.
+
 ## 1.20.40 - 2026-12-15
 
 ### Changed

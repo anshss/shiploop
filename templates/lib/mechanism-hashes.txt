@@ -1021,6 +1021,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 015981641887a815179527b679c274fd05d4e4e48bd976e3b255b54ffb13a149  scripts/govern/test/test-claim-lock-dry.sh
 017a992b66bfd69097583580a53aa51139c89638dce0795f646f9b8a5fddb4cb  scripts/govern/test/assert.sh
 019448fad77e1ebe4003cd769d8798684caa4f7cb3e77fdbe098dc057b9f3a0a  scripts/govern/test/test-wrap-in-place.sh
+01bdd78b7d6fa39b5921d51b6e6d7cde792242d68e307afd091f8575d7af26c0  scripts/govern/test/test-file-ticket-dup-flag.sh
 01cf33d8ce6dc348c3b393fdfb9c2761fabee047275ac7e6ecb6bbfcab7fef49  scripts/govern/test/test-flows-passive-advisories.sh
 01f7f786ea39252dd0f37a25d4b44041712d07e919e94ebb5c09ac3b54c6b3a0  scripts/govern/test/test-detect-inputs.sh
 021b2ede7a233433ffe034f019eefd8d212f5eae2624b41a2a2e96c50094c235  scripts/govern/test/assert.sh
