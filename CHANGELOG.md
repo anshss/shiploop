@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.20.40 - 2026-12-15
+
+### Changed
+
+**An update keeps only the files you edited locally; every other file of their group upgrades.**
+
+- Behavior change: `mechanism_install_component` decides the keep per file, not per component. A file with local edits is kept with its `<file>.shiploop-new`, exactly as before; every other file of the same component upgrades normally (an absent file is copied, an identical one skipped, a shipped version overwritten). The workspace still does not stamp `.harness-version` while any file is kept, and the KEPT summary names only the edited files. `--overwrite-local-edits` is unchanged.
+
+### Fixed
+
+- The plugin and marketplace descriptions say a worker's model comes from the session's model family (`sonnet` on a plain Claude session) and that the advisor names another for one dispatch when the work needs it. They no longer describe automatic escalation, and `backlog` and `ticket-queue` are gone from the keywords and tags.
+- The rule-pack docs (seed `CLAUDE.md` and `CLAUDE-APPENDIX.md`, `SKILL.md`, `/shiploop:compress`) say a worker loads the main checkout's root `CLAUDE.md` but not the appendix or a sub-repo's `CLAUDE.md`, and that a pack carries text that lives outside the root file. They no longer say a delegate never loads the root file.
+- The `deep-research-tiered` skill description has no em dash.
+
 ## 1.20.39 - 2026-12-15
 
 ### Changed
