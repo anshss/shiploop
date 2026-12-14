@@ -158,6 +158,7 @@ negative fails SILENTLY — an abandoned billable resource reads as a normal par
   background wait**: a worker gets NO re-invocation once its turn ends, so a verdict-less turn
   reads as FAILED and burns the resource. One bounded `until` loop inside a single call, with its own timeout, never separate repeated polls; else
   PARK.
+- **Never kill a process by name or pattern** (`pkill`, `killall`, `pgrep ... | xargs kill`). Every Claude session on the machine runs the same plugin monitor and hook scripts, so a pattern kill hits other sessions' processes. Record the PID of anything you start (`cmd & pid=$!`) and kill exactly that PID and its own children.
 - **Never end your turn parked on a background task's completion notification.** A completed
   background task reaches a worker only while that worker is mid-turn: an idle worker is never
   re-invoked by its own completed task, and a `run_in_background` Bash call and a Monitor stall
