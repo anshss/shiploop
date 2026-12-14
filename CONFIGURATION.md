@@ -151,6 +151,14 @@ environment variables if you need to change one.
 | `GOVERN_SESSION_OPTOUT_HOURS` | `6` | How fresh a `GOVERN_SESSION_OPTOUT_DIR` marker must be to count. Same placement rule: settings `env` |
 | `GOVERN_SYNC_PUSH_AHEAD` | `0` (off) | `npm run sync` pushes a sub-repo's local `main` when it is ahead of `origin/main` and not behind. Ahead and behind: it prints both counts and the `git log` command to inspect them, and pushes nothing |
 
+### Harness workspaces
+
+A worker goes only when the operator asks: they name the ticket or say go, and a ticket existing is not an ask. A chat that is running a harness keeps to the run: it notes problems for the operator, and if a harness defect blocks the run it stops and tells them, because the fix lands between runs. The seed `CLAUDE.md` carries this wording.
+
+What may change during a run is the harness's own call, and its docs decide. A harness that runs from its repo checkout and must not change mid-run sets `GOVERN_RUN_PROBE` (a script that exits 0 while a run is open) together with `GOVERN_POST_MERGE_SYNC=1`. A harness that protects its runs itself sets neither.
+
+A saved subagent type the workspace defines itself (an agent file under `.claude/agents`) goes in `GOVERN_HARNESS_AGENT_TYPES`, a comma list in `workspace.sh`. The router posture guard lets those types through where it lets `lookup` and `investigator` through.
+
 ## Model choice
 
 The advisor chooses a child by agent type, and the model comes from the session's family. Nothing escalates the model automatically, and a ticket carries no `Model:` or `Effort:` field: `Model:` is a line in a dispatch packet and at the top of a spawn prompt, never a ticket field.

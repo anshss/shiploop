@@ -24,7 +24,7 @@
 
    | shape | route |
    |---|---|
-   | a `## #N` ticket exists, or the user names tickets | `Agent(subagent_type: "worker")`, one per ticket |
+   | the operator names tickets or says go | `Agent(subagent_type: "worker")`, one per ticket |
    | heavy but not ticket-shaped (investigation feeding an answer) | `Agent`, sized per the table below |
    | trivial | inline |
    | a worker failed or parked | read its report, then re-dispatch with a corrected proposal as `Agent(subagent_type: "worker-retry")` (the same worker on the family's top model), or report to the operator; nothing retries or escalates on its own |
@@ -70,8 +70,12 @@
 
 ## Ask before a sweep or a fan-out
 
-**Routine delegation needs no permission.** One worker on one ticket, a lookup, an investigation
-feeding an answer: dispatch it and get on with the work. Asking every time is noise.
+**Lookups and investigations need no permission:** a lookup or an investigation feeding an answer,
+dispatch it and get on with the work. **A worker goes only when the operator asks:** they name the
+ticket or say go ("go", "do it", "do whatever" count); once asked, do not ask again. Filing a ticket
+needs no permission, and a ticket existing is not an ask. **In a chat that is running a harness, the
+run is the job:** note problems for the operator, and if a harness defect blocks the run, stop and
+tell the operator; the fix lands between runs. Both hold unless the harness's own docs say otherwise.
 
 **Ask first when the blast radius is wide:** a SWEEP (many files, whole-tree, broad rewrite), a
 FAN-OUT (a child that will spawn its own children), or anything expensive or awkward to undo. Name

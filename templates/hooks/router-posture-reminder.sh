@@ -64,7 +64,7 @@ marker="${TMPDIR:-/tmp}/metarepo-router-posture-${session_id}"
 
 # --- default clause: the unconditional wording, used whenever the proposal lookup
 #     below can't run or finds nothing conclusive ---
-ticket_clause='Ticket-shaped (a `## #N` block exists, or the operator names tickets) → a WORKER, one per ticket:'
+ticket_clause='Ticket work the operator asked for (they name tickets or say go; a `## #N` block existing is not an ask) → a WORKER, one per ticket:'
 
 # --- best-effort proposal lookup: extract the prompt via python3 (handles embedded
 #     quotes and newlines the sed `get()` helper above can't -- same reason
@@ -103,7 +103,7 @@ print(d.get("prompt") or "")
       if [ -f "$prop_sh" ] && [ -n "$tickets_root" ] && [ -f "$tickets_file" ]; then
         prop_out="$(bash "$prop_sh" "$tnum" "$tickets_file" 2>/dev/null || true)"
         if [ -z "$prop_out" ]; then
-          ticket_clause="Ticket-shaped, #${tnum} has no \`**Proposed solution:**\` yet → write one first; with one → a WORKER, one per ticket:"
+          ticket_clause="Ticket work the operator asked for, #${tnum} has no \`**Proposed solution:**\` yet → write one first; with one → a WORKER, one per ticket:"
         fi
       fi
     fi
