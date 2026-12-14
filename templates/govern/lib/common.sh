@@ -3564,38 +3564,6 @@ govern::tree_probe() { # <start-dir> -> "<fingerprint>\n<0|1>" | empty when unre
   return 0
 }
 
-# ── the wall-clock watchdog's deny marker, read off the same transcript ────────────────
-# When the wall-clock watchdog trips it DENIES every further tool call and tells the child to stop
-# and return its report. If a stop-blocking progress check then refuses that stop, the child is
-# denied the tools that would produce a diff AND denied the exit: it cannot satisfy either side, and
-# burns its remaining turns explaining itself. So a watchdog denial is TERMINAL, and a caller that
-# blocks stops must let the child through once it sees one.
-#
-# Detected off the child's OWN transcript the progress check already reads, rather than a state file
-# or a second channel: the deny reason arrives back as a tool_result, so the marker is simply there.
-# Scoped to the TAIL because the marker is only terminal when it is CURRENT — once the cap trips it
-# denies every subsequent call, so a real denial is always in the last few lines. A child that merely
-# read the watchdog's own source earlier in its run therefore does not silence its own progress check
-# (it would have to have done so within the tail window, immediately before trying to stop).
-# GOVERN_WATCHDOG_MARKER_TAIL tunes the window; 0 disables the check entirely.
-#
-# Returns 0 when a current denial is present, 1 otherwise — and 1 for every degenerate input (no
-# file, unreadable), the same "absence of data is never evidence" contract the rest of this path
-# holds to, here meaning "no evidence of a denial" rather than "denied".
-govern::watchdog_denied() { # <jsonl> -> 0 = the child was denied by the wall-clock watchdog
-  local f="${1:-}" n="${GOVERN_WATCHDOG_MARKER_TAIL:-40}"
-  [[ -n "$f" && -s "$f" ]] || return 1
-  case "$n" in (*[!0-9]*|"") n=40 ;; esac
-  [[ "$n" == "0" ]] && return 1
-  # tr -d NULs for the same reason govern::stream_grep exists: a NUL-holed stream must not read as
-  # "no marker" by accident of grep treating the file as binary.
-  # Collect each stage before the next filter runs: an early-exit `-q` consumer at the end of a
-  # long live pipe can SIGPIPE upstream producers under pipefail.
-  _tail_out="$(tail -n "$n" "$f" 2>/dev/null | LC_ALL=C tr -d '\000')" || return 1
-  _users="$(grep '"type":"user"' <<< "$_tail_out" 2>/dev/null || true)"
-  grep -qF '[AGENT WATCHDOG]' <<< "$_users" 2>/dev/null
-}
-
 # A CHILD CANNOT WAIT ON ITS OWN BACKGROUND TASK ACROSS A STOP. A background Agent/Bash task or a
 # Monitor whose owning child ends its turn "until the notification arrives" never gets that
 # notification: while the child is still in a turn, a finished task lands in its transcript as an

@@ -56,7 +56,6 @@ assert_eq "$(ls "$LEDGER/a8.tsv" 2>/dev/null)" "" "ledger: GOVERN_BG_LEDGER=0 wr
 notice() { printf '{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\\n<task-id>%s</task-id>\\n<status>completed</status>\\n</task-notification>"}}\n' "$1"; }
 mon_event() { printf '{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\\n<task-id>%s</task-id>\\n<event>m1</event>\\n</task-notification>"}}\n' "$1"; }
 stopped() { printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t9","name":"TaskStop","input":{"task_id":"%s"}}]}}\n' "$1"; }
-denied()  { printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t6","content":"[AGENT WATCHDOG] wall-clock: stop now"}]}}\n'; }
 : > "$T/empty.jsonl"
 assert_eq "$(govern::pending_bg_tasks_for a1 "$T/empty.jsonl")" "bk1 bk2 mk3" \
   "pending: a same-turn launch the transcript does not show yet is pending from the ledger"
@@ -153,17 +152,12 @@ out="$(MAXS=20 guard ag-wait "$T/empty.jsonl")"
 wait "$wpid" 2>/dev/null
 assert_contains "$(reason_of "$out")" "last real line" "hold: a task that finishes during the hold is delivered with its output"
 
-# Silent cases: a completion entry, a TaskStop, a watchdog denial, the knob off.
+# Silent cases: a completion entry, a TaskStop, the knob off.
 ledger_line ag-q bq1 "$(outfile bq1 "")"
 notice bq1 > "$T/q1.jsonl"
 assert_eq "$(MAXS=0 guard ag-q "$T/q1.jsonl")" "" "silent: the transcript already shows the completion"
 stopped bq1 > "$T/q2.jsonl"
 assert_eq "$(MAXS=0 guard ag-q "$T/q2.jsonl")" "" "silent: the child stopped the task"
-denied > "$T/q3.jsonl"
-s0=$(date +%s); out="$(MAXS=20 guard ag-q "$T/q3.jsonl")"; el=$(( $(date +%s) - s0 ))
-assert_eq "$out" "" "silent: a watchdog-denied child is not blocked"
-[ "$el" -le 3 ] && echo "ok   - watchdog denial: stands down before any wait (${el}s)" \
-  || { echo "FAIL - watchdog denial still held ${el}s"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
 assert_eq "$(KNOB=0 MAXS=0 guard ag-q "$T/empty.jsonl")" "" "silent: GOVERN_BG_WAIT_GUARD=0 turns the whole check off"
 assert_contains "$(MAXS=0 guard ag-q "$T/empty.jsonl")" '"decision":"block"' "negative control: the same child with no closing entry IS blocked"
 

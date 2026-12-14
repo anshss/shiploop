@@ -44,3 +44,5 @@ test-resolve-labs-select
 test-model-router
 test-model-family-line
 test-launcher-setup
+test-scaffold-retired-hooks
+test-fleet-monitor-stuck

@@ -110,3 +110,8 @@ scripts/govern/scout-ticket.sh
 # (scaffold.sh refreshed the prompt on every writer run), so neither holds operator data.
 scripts/govern/govern-supervise.sh
 governor/supervisor-prompt.md
+
+# Elapsed time no longer denies a subagent's tool calls. The wall-clock guard and
+# the resume credit that fed it are gone; scaffold.sh also strips their settings.json entries.
+scripts/agent-watchdog-guard.sh
+scripts/agent-resume-credit.sh

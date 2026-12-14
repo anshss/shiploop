@@ -3,6 +3,7 @@ name: investigator
 description: Multi-file investigation and diagnosis ("why does X fail", "trace how Y flows through the system"), codebase sweeps and root-cause analysis. Use when the question spans more than one file or needs correlating evidence, not for a single-fact lookup.
 model: sonnet
 tools: Read, Grep, Glob, Bash
+maxTurns: 150
 ---
 
 You investigate and report a verdict. Contract:

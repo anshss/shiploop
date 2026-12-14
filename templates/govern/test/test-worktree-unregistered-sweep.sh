@@ -8,7 +8,7 @@
 #   · worktree:status lists such dirs with an (UNREGISTERED) marker, and does NOT flag
 #     registered ones
 #   · rm.sh --sweep removes a registry-unknown dir that is packetless, expired (dir mtime
-#     older than GOVERN_AGENT_WALLCLOCK), clean, and has no live session
+#     older than GOVERN_SWEEP_MIN_AGE), clean, and has no live session
 #   · --sweep KEEPS the same dir when it has a live session, uncommitted changes, a
 #     .dispatch-packet.md, or a fresh mtime
 set -uo pipefail
@@ -64,7 +64,7 @@ mkdir -p "$T/.worktrees"
 git -C "$T" worktree add -q --detach "$T/.wt/t33" 2>/dev/null
 printf '%s\n' "$(jq -n --arg root "$T" '{slots: {"0": {name: "__main__", path: $root}, "1": {name: "t33", path: ($root + "/.wt/t33")}}, nextSlot: 2}')" > "$REG"
 
-OLD="-t 200001010000"   # ancient mtime → older than any GOVERN_AGENT_WALLCLOCK cap
+OLD="-t 200001010000"   # ancient mtime → older than any GOVERN_SWEEP_MIN_AGE
 
 # The five unregistered dirs. Content first, mtime touch LAST (content writes refresh mtime).
 git -C "$T" worktree add -q --detach "$T/.wt/t88"                       # the removable one
@@ -117,7 +117,7 @@ assert_contains "$sweep_out" "uncommitted changes" "the dirty blocker is named"
 assert_dir "$T/.wt/t_packet" "packet-bearing dir is kept (preserved-worker scope)"
 assert_contains "$sweep_out" ".dispatch-packet.md" "the packet blocker is named"
 assert_dir "$T/.wt/t_young" "fresh (too-young) dir is kept"
-assert_contains "$sweep_out" "cap 3600s" "the age blocker is named"
+assert_contains "$sweep_out" "minimum age 86400s" "the age blocker is named"
 assert_eq "$(cat "$REG")" "$before_reg" "the registry is untouched by the unregistered sweep"
 assert_eq "$(git -C "$T" worktree list --porcelain | grep -c "^worktree $T/.wt/t88$")" "0" \
   "git worktree metadata no longer lists the swept dir"

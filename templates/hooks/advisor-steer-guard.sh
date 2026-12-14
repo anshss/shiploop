@@ -27,7 +27,7 @@
 # DETECTION, reusing what the tree already has rather than inventing a second way:
 #   * "is this the driver" -- the same two exemptions router-posture-guard.sh uses: GOVERN_RUN set
 #     (a headless worker) and a transcript under `.../subagents/` (an in-session child). Plus
-#     `agent_id`, the field agent-watchdog-guard.sh keys its own child detection on (present on
+#     `agent_id` (present on
 #     every tool call a subagent makes, absent on the driver's own). A worker messaging UP to its
 #     advisor is a CONSULT, budgeted by advisor-consult.sh, and must never be counted here.
 #   * "is the target a worker" -- `subagent_type: "worker"` on the dispatching Agent call, the

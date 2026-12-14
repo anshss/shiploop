@@ -9,7 +9,7 @@
 # KEYED ON THE SUBAGENT'S OWN IDENTITY, not a ticket. An in-session `Agent` child is a sidechain
 # inside the SAME running `claude` process, not a separate OS process. It has no pid to carry, and
 # a hook has no channel back to the ticket number a worker is handed only inside its own prompt (the
-# same constraint agent-watchdog-guard.sh's `watchdog-kill` event already accepts: an honest null is
+# same constraint every hook accepts: an honest null is
 # better than a guess). `agent_id` and `agent_type` are the fields a hook payload actually carries;
 # they ride where `pid` used to, and every reader now folds and displays by agent_id.
 #
@@ -19,12 +19,12 @@
 #     the string at a count in the same order of magnitude as `SubagentStop` and `TeammateIdle`
 #     (both already relied on elsewhere in this repo's hooks), checked directly against the running
 #     `claude` binary rather than assumed. This script has NOT been verified against a live
-#     SubagentStart payload the way agent-watchdog-guard.sh verified PreToolUse's `agent_id` field
+#     SubagentStart payload the way PreToolUse's `agent_id` field was verified
 #     (spawn a real subagent, diff the payload): only the docs and the binary string count are in
 #     hand. The PreToolUse fallback below exists precisely because of that gap: if the event never
 #     actually fires on some installed CLI version, the fallback still produces the row.
 #   - `PreToolUse`: fires on every tool call a subagent makes (matcher `*`, alongside
-#     agent-watchdog-guard.sh and advisor-steer-guard.sh). A spawn marker file, written the first
+#     advisor-steer-guard.sh). A spawn marker file, written the first
 #     time either path emits for a given `agent_id`, makes the two paths idempotent together: if
 #     SubagentStart already recorded the spawn, PreToolUse's own check is a single `-f` stat and a
 #     no-op; if SubagentStart never fires, PreToolUse's first call for that `agent_id` emits instead.
@@ -59,7 +59,7 @@ agent_id="$(get agent_id)"
 agent_type="$(get agent_type)"
 event_name="$(get hook_event_name)"
 
-# Sanitize for filename use, same idiom agent-watchdog-guard.sh and agent-progress-guard.sh already
+# Sanitize for filename use, same idiom agent-progress-guard.sh already
 # apply to this exact field for the exact same reason: an agent_id is platform-issued in practice,
 # never trusted into a path unescaped.
 safe_id="$(printf '%s' "$agent_id" | tr -c 'A-Za-z0-9._-' '_')"

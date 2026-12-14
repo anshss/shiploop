@@ -177,19 +177,14 @@ There is no run-level ceiling. The operator naming tickets is the only
 bound on how many get worked in one sitting; per-ticket, `pre-dispatch-check.sh`'s failure-streak
 breaker (`GOVERN_MAX_TICKET_FAILS`, default 2 consecutive failed/timed-out/budget-exceeded attempts)
 files an escalation and stops re-spawning that ONE ticket rather than retrying it forever.
-- `GOVERN_AGENT_WALLCLOCK` (3600s): the worker's wall-clock cap. `agent-watchdog-guard.sh` denies a
-  child's further tool calls past it (landing via `govern:ship` and the report write still pass); it
-  does not kill the worker; a Write or Edit of `.governor-notes.md` also still passes, so a capped
-  worker can leave its handoff. The cap reaches the guard through the dispatch packet: `dispatch-packet.sh`
-  records `Wall-clock cap: <seconds>` from the env of the dispatch command, and the guard reads it from
-  the packet named on line 1 of the child's own transcript, falling back to the session's
-  GOVERN_AGENT_WALLCLOCK for a child with no packet. `GOVERN_AGENT_WALLCLOCK=<seconds> npm run
-  govern:dispatch -- <N>` therefore raises the cap for that one dispatch. A stopped worker that is
-  resumed by SendMessage (a result naming `resumedAgentId`, handled by `agent-resume-credit.sh`)
-  gets back only the time it spent stopped below the cap. A capped worker is re-dispatched, never
-  resumed: `last` is stamped on denied calls too, so a resumed capped worker is still past the cap;
-  `npm run govern:dispatch -- <N>` adopts the preserved worktree and its new packet records the
-  raised cap. `0` = unbounded. `GOVERN_AGENT_RESUME_CREDIT=0` turns the resume credit off.
+- `maxTurns` in each agent definition (150 for `worker`, `worker-retry`, `investigator` and
+  `investigator-retry`, 50 for `lookup`): a subagent that reaches it stops with its context kept, and
+  resuming it is the advisor's decision. Nothing denies a subagent's tool calls for elapsed time.
+- `GOVERN_WORKER_ALERTS` (on): `tools/fleet-monitor.sh` tells the advisor, one line per episode, about
+  a running subagent of any type and depth that is silent (`GOVERN_WORKER_SILENCE_S`,
+  `GOVERN_WORKER_SILENCE_GRACE_S`) or repeats the same failing Bash command (`GOVERN_WORKER_REPEAT_N`).
+  The advisor can `SendMessage`, `TaskStop` or leave it. These alerts also cover Claude Code's built-in
+  agent types, which carry no turn limit.
 - `GOVERN_WORKER_TIMEOUT` (3600s) is not an enforced bound and is not exported into a worker's
   environment: only `flows-file.sh` reads it, as the budget a slow-provision flow is flagged against.
 
