@@ -12,7 +12,7 @@ reachability resolution + safety guards + verification.
 
 ## Procedure
 1. **Locate the hub** (same priority as `/setup`, see "Locate the plugin" there).
-2. **Verify preconditions** — meta-repo workspace, harness paths not dirty, no governor running.
+2. **Verify preconditions** — meta-repo workspace, harness paths not dirty, no dispatched ticket in flight.
 3. **Cheap version + diff check** (writes nothing).
 3b. **Baseline the workspace's offline tests** (if it has any) BEFORE touching anything.
 4. **Component-by-component bump** via `scaffold.sh --component <name> --yes` — PRESERVES
@@ -297,7 +297,7 @@ Mechanism:
   workflows      in-sync
 Config (merge tier):
   package.json   +govern:validations, +govern:dry-run
-  workspace.sh   +GOVERN_PARALLEL_DEFAULT   ← review the default, it changes govern concurrency
+  workspace.sh   +GOVERN_STALENESS_GATE     ← review the default, it changes dispatch behavior
   settings.json  +1 hook, 1 stale command repaired
   seeds          CLAUDE.md left as-is (customized) · CLAUDE-APPENDIX.md upgraded (was unedited)
   .gitignore     +2 lines
@@ -316,7 +316,7 @@ Stop. Do not push, do not commit — the operator reviews the diff and commits t
 split it or write a specific message).
 
 Call out a `workspace.sh` knob append explicitly — a new knob can change runtime behavior (
-`GOVERN_PARALLEL_DEFAULT` sets governor concurrency), so the operator should see and tune it rather
+`GOVERN_AUTONOMY` decides whether PRs auto-merge), so the operator should see and tune it rather
 than discover it on the next run.
 
 ## Guarantees

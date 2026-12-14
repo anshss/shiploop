@@ -424,7 +424,7 @@ printf 'Where: <sub-repo>/<path>\nObserved: <the small gap>\nFix direction: <the
   | scripts/govern/file-ticket.sh "<short starter title>" Low
 ```
 
-Do NOT pin a model — the scout measures scope against real code before dispatch. If nothing
+Do NOT pin a model — the worker tier is chosen at dispatch. If nothing
 tractable surfaced, skip — don't invent busywork; tell the operator the queue is empty.
 
 ---

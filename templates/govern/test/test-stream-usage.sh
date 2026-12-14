@@ -66,7 +66,7 @@ assert_eq "$(jq -r '.usageSource' <<<"$u")" "result" "NUL-holed stream → resul
 assert_eq "$(jq -r '.tokens.total' <<<"$u")" "2000"  "NUL-holed stream → tokens recovered intact"
 
 # Same file through the live token-budget watchdog's reader: it must not read 0 forever (which would
-# silently disable the GOVERN_WORKER_MAX_TOKENS kill switch).
+# silently disable the per-attempt token cap).
 printf '{"type":"assistant","message":{"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}\n' >> "$U/holed.jsonl"
 assert_eq "$(govern::cumulative_tokens "$U/holed.jsonl")" "15" "NUL-holed stream → cumulative_tokens still counts per-turn usage"
 

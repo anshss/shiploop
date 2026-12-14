@@ -37,23 +37,11 @@ export GOVERN_PROMPTS_DIR="${GOVERN_PROMPTS_DIR:-}" GOVERN_HOOKS_DIR="${GOVERN_H
 # that need to EXERCISE the guard (test-automerge-guard.sh) explicitly `unset` this after sourcing.
 export _GOVERN_ASSUME_MERGE_ALLOWED=1
 
-# Hermetic driver-context input: the suite is routinely run BY a governor worker whose own session
-# exports GOVERN_FIX_CI=<repo>#<pr> for a CI-fix re-dispatch. Inheriting it would leak that context
-# into tests that have nothing to do with it. Clear it here so a run is identical inside and outside
-# a governor session: the precedent the dispatch-path mechanisms below follow.
-unset GOVERN_FIX_CI
-
-# Same hermetic-input rule for the one non-GOVERN knob the dispatch path reads. A session launched
-# with a model profile exports SHIPLOOP_MODEL_PROFILE, and inheriting it would turn every
+# Hermetic driver-context input: the suite is routinely run BY a governor worker, and a session
+# launched with a model profile exports SHIPLOOP_MODEL_PROFILE, and inheriting it would turn every
 # profile-unset fixture (which is the whole suite) into a profile-set one: packets would carry Role
 # lines instead of Model lines and --model would be refused. Tests that need a profile set it.
 unset SHIPLOOP_MODEL_PROFILE
-
-# Hermetic sizing: a scout pass would run a REAL `claude -p` on the dispatch path, so leaving this on
-# would (a) make every dispatch test issue an implicit model call and (b) burn one invocation of the
-# stubbed `claude` these tests script per-attempt — shifting a "attempt 1 drops, attempt 2 resolves"
-# fixture by one and failing tests that have nothing to do with sizing. Off by default here.
-export GOVERN_SCOUT=0
 
 # Hermetic model ceiling: govern::model_clamp derives its ceiling from the model of the session that
 # is spawning the process, and this suite is routinely run BY a governor worker (or a driver session)
@@ -66,8 +54,7 @@ export GOVERN_SESSION_MODEL=opus
 
 # Dispatch-path mechanisms that skip, cap or cut short a worker dispatch, forced OFF for the whole suite.
 #
-# This follows the GOVERN_FIX_CI precedent and the standing rule it produced: a new mechanism on the
-# dispatch path perturbs this suite, because the suite drives stateful fake-`claude` stubs that COUNT
+# Standing rule: a new mechanism on the dispatch path perturbs this suite, because the suite drives stateful fake-`claude` stubs that COUNT
 # and TRACK every invocation and script per-attempt outcomes. A mechanism that skips a dispatch
 # entirely (staleness gate, self-ref cap) or kills a worker early (early abort) shifts those
 # fixtures by one and reddens tests that have nothing to do with it. Each feature's OWN test
@@ -82,14 +69,13 @@ export GOVERN_EVENTS=0               # fleet event log (lib/common.sh): OFF for 
 export GOVERN_OVERLAP_NUDGE=0        # dispatch-time overlap nudge: its own test opts back in
 export GOVERN_MERGED_PR_PROBE=0      # pre-dispatch merged-PR mirror probe (live gh): its own test opts back in
 export GOVERN_KEEP_BLOCK_UNTIL_MERGE=0  # keep the ticket block until the PR merges: its own test opts back in
-export GOVERN_AUTO_BUDGETS=0         # run-end --enforce-budgets flush: its own test opts back in
 export GOVERN_GOTCHA_INJECT=0        # CLAUDE.md/learnings.md **Paths:** gotcha injection — several
                                       # existing tests (test-claudemd-trim.sh etc.) write their OWN CLAUDE.md at
                                       # the stub root for unrelated reasons; a coincidental `### `+`**Paths:**`
                                       # match there must never leak into an unrelated test's assembled prompt.
                                       # Its own test (test-gotchas-for-paths.sh) opts back in.
 export GOVERN_ADVISOR=0              # the advisor consult kill switch. Already the
-                                      # script's own default, restated here per the GOVERN_FIX_CI precedent
+                                      # script's own default, restated here
                                       # (a live governor session's exported env must never leak into a suite
                                       # run). Its own test (test-advisor-consult.sh) opts back in explicitly.
 export GOVERN_PROPOSAL_GATE=0        # unlike the knobs
@@ -482,7 +468,7 @@ if [[ -z "${GOVERN_SANDBOX_SWEPT:-}" ]]; then
     # automatically; nothing to maintain twice.
     _gov_pinned="$(sed -n 's/^export \(.*\)$/\1/p' "${BASH_SOURCE[0]}" \
       | grep -oE 'GOVERN_[A-Za-z0-9_]+' | sort -u || true)"
-    GOVERN_SANDBOX_PINNED=" $(printf '%s\n' "$_gov_pinned" | tr '\n' ' ') GOVERN_FIX_CI "
+    GOVERN_SANDBOX_PINNED=" $(printf '%s\n' "$_gov_pinned" | tr '\n' ' ') "
     unset _gov_pinned
     for _g in ${GOVERN_SANDBOX_AMBIENT}; do
       # The sandbox's own control knobs are never swept (a caller may pass

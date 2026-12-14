@@ -268,16 +268,6 @@ if [[ -n "$_foreign" ]]; then
   exit 12
 fi
 
-# Informational: a live governor run holds the run lock. We commit+push atomically under the
-# bookkeep lock, so the filing is SAFE — but surface it so the operator knows a driver is active.
-RUN_LOCK="${GOVERN_LOCK:-$GOVERNOR_DIR/.govern.lock}"
-if [[ -d "$RUN_LOCK" ]]; then
-  _hpid="$(sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' "$RUN_LOCK/holder" 2>/dev/null || true)"
-  if [[ -n "$_hpid" ]] && kill -0 "$_hpid" 2>/dev/null; then
-    govern::log "file-ticket: a live governor run holds $RUN_LOCK (pid $_hpid) — filing under the bookkeep lock and committing+pushing atomically so the new ticket survives its resolve"
-  fi
-fi
-
 # Pre-edit sync: rebase local main onto origin/main BEFORE appending so the new block is computed
 # against the FRESHEST origin/main and the CAS-push below replays cleanly (mirrors land-resolution.sh step 0).
 # Guarded + non-fatal: skipped in a remoteless test repo and under GOVERN_NO_PUSH=1.

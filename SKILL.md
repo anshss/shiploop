@@ -185,9 +185,8 @@ auto-merge on green CI. Graduate one repo at a time. (Absent/empty `GOVERN_AUTON
   auto-merge repo, awaits CI and merges on **green-or-no-checks** → deterministic `queue/tickets.md`
   bookkeeping via `land-resolution.sh` (the worker never writes it). Human-merge (PR-only) repos stop at
   the open PR.
-- **Locality batching (folding two co-located tickets into one worker session) has no dispatcher
-  any more**: it lived in the headless launcher's multi-ticket invocation, retired along with it.
-  `pre-dispatch-check.sh` still prints a non-blocking `[overlap]`/`[overlap-dir]` nudge when an OTHER
+- **Two co-located tickets run as two dispatches, one worker each.**
+  `pre-dispatch-check.sh` prints a non-blocking `[overlap]`/`[overlap-dir]` nudge when an OTHER
   open ticket shares a measured file (or, weaker, a directory) with the one you named; there is no
   action to take on it beyond working both tickets, one at a time, through the normal dispatch.
 - **Escalation reconcile runs at SessionStart, not at dispatch time.** `session-reconcile.sh` applies
@@ -315,9 +314,8 @@ open PR → green-or-none auto-merge → deterministic bookkeeping → escalatio
 
 Workers are in-session subagents, so there are no per-run worker log files to scope.
 
-The self-improvement lane (`govern-improve.sh` / `govern-self-apply.sh`) is not part of the
-templates: `governor/improvements.md` is operator-maintained notes on harness friction, with no
-automated observe→propose→apply pipeline behind it.
+`governor/improvements.md` is operator-maintained notes on harness friction; nothing proposes or
+applies changes from it automatically.
 
 ## Skill location
 

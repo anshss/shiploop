@@ -99,15 +99,6 @@ else
   echo "ok   - 9. no migration notice once GOVERN_MIGRATE_CMD is configured"
 fi
 
-# ── 10. the worker model is chosen per dispatch, so config-check asserts nothing about model knobs ──
-out="$(GOVERN_WORKER_MODEL=opus GOVERN_WORKER_ESCALATION_MODEL=opus bash "$TOOL" 2>&1)"; rc=$?
-assert_eq "$rc" "0" "10. colliding model knobs are not a problem (nothing escalates)"
-assert_not_contains "$out" "PROBLEMS" "10. no PROBLEMS section for model knobs"
-assert_not_contains "$out" "worker model floor" "10. no floor/ceiling section in the summary"
-out="$(GOVERN_WORKER_MODEL=opus GOVERN_WORKER_ESCALATION_MODEL=sonnet bash "$TOOL" --json 2>&1)"; rc=$?
-assert_eq "$rc" "0" "10b. floor above ceiling is not a problem either"
-assert_eq "$(printf '%s' "$out" | jq -r 'has("model_tiers")')" "false" "10b. --json carries no model_tiers"
-
 # ── 13. the next_ticket_number probe is READ-ONLY: .ticket-seq is byte-identical before/after ──
 # Regression: govern::next_ticket_number unconditionally writes the high-water mark
 # (`printf '%s\n' "$maxn" > "$seq_file"`), so a health check calling it for real dirtied
@@ -139,19 +130,19 @@ printf '%s' "$out" | jq -e '.helpers.next_ticket_number == "51"' >/dev/null 2>&1
 HUB="$(mktemp -d)"; trap '{ rm -rf "$ROOT" "$HUB"; }' EXIT
 mkdir -p "$HUB/templates/lib"
 cat > "$HUB/templates/lib/workspace.sh" <<'EOF'
-GOVERN_WORKER_MODEL="${GOVERN_WORKER_MODEL:-sonnet}"
-GOVERN_WORKER_ESCALATION_MODEL="${GOVERN_WORKER_ESCALATION_MODEL:-opus}"
+GOVERN_EXAMPLE_FLOOR="${GOVERN_EXAMPLE_FLOOR:-sonnet}"
+GOVERN_EXAMPLE_CAP="${GOVERN_EXAMPLE_CAP:-opus}"
 EOF
 
 # ── 15. a local knob set differently than the hub default → WARNING, not a problem ──
-out="$(CLAUDE_PLUGIN_ROOT= HOME="$ROOT" GOVERN_UPSTREAM_HARNESS_DIR="$HUB" GOVERN_WORKER_MODEL=haiku bash "$TOOL" 2>&1)"; rc=$?
+out="$(CLAUDE_PLUGIN_ROOT= HOME="$ROOT" GOVERN_UPSTREAM_HARNESS_DIR="$HUB" GOVERN_EXAMPLE_FLOOR=haiku bash "$TOOL" 2>&1)"; rc=$?
 assert_eq "$rc" "0" "15. hub-default knob drift → exit 0 (warning, not a problem)"
-assert_contains "$out" "knob 'GOVERN_WORKER_MODEL' diverges from hub default" "15. names the diverging knob"
+assert_contains "$out" "knob 'GOVERN_EXAMPLE_FLOOR' diverges from hub default" "15. names the diverging knob"
 assert_contains "$out" "local='haiku'" "15. reports the local value"
 assert_contains "$out" "hub default='sonnet'" "15. reports the hub's value"
 
 # ── 16. a declared override (GOVERN_CONFIG_DRIFT_ACK) silences the same drift ──
-out="$(CLAUDE_PLUGIN_ROOT= HOME="$ROOT" GOVERN_UPSTREAM_HARNESS_DIR="$HUB" GOVERN_WORKER_MODEL=haiku GOVERN_CONFIG_DRIFT_ACK="GOVERN_WORKER_MODEL" bash "$TOOL" 2>&1)"; rc=$?
+out="$(CLAUDE_PLUGIN_ROOT= HOME="$ROOT" GOVERN_UPSTREAM_HARNESS_DIR="$HUB" GOVERN_EXAMPLE_FLOOR=haiku GOVERN_CONFIG_DRIFT_ACK="GOVERN_EXAMPLE_FLOOR" bash "$TOOL" 2>&1)"; rc=$?
 assert_eq "$rc" "0" "16. acknowledged override → exit 0"
 if printf '%s' "$out" | grep -q "diverges from hub default"; then
   echo "FAIL - 16. GOVERN_CONFIG_DRIFT_ACK did not silence the declared knob"; ASSERT_FAILS=$((ASSERT_FAILS+1))

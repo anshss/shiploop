@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# resolve-ticket.sh — the SESSION-SIDE resolve path for ticket N (shiploop 1.19.2, the loop purge).
+# resolve-ticket.sh — the SESSION-SIDE resolve path for ticket N.
 #
 # A worker stops at PR-open plus a report; nothing else finishes the job for a plain Claude Code
-# session. This script is that missing step: hand it the exact report a worker (headless or
-# interactive) produced, and it awaits CI, merges, applies the prod migration if one is needed,
+# session. This script is that missing step: hand it the exact report a worker
+# produced, and it awaits CI, merges, applies the prod migration if one is needed,
 # and lands the ticket.
 #
 # Usage:  printf '%s' "$report" | resolve-ticket.sh <N> [--no-merge]
@@ -45,8 +45,8 @@
 #        0 merged · 2 human-merge/PR-only · 3 CI red/pending · 4 CI unverifiable ·
 #        5 external-PR-blocked · 6 left-open (GOVERN_AUTONOMY observe/pr-only)
 #      rc 2 and rc 6 are LEFT OPEN BY DESIGN, not refusals: the PR is deliberately not this
-#      governor's to merge, so the ticket still lands with the PR surfaced in the history note,
-#      exactly as the loop bookkept it. rc 3/4/5 (and anything unexpected) mean the PR is not
+#      harness's to merge, so the ticket still lands with the PR surfaced in the history note,
+#      and books it resolved. rc 3/4/5 (and anything unexpected) mean the PR is not
 #      known-good: do NOT land, print what happened and why, exit non-zero so the session can act.
 #      On rc 3, also print ci-log.sh's bounded excerpt of the failing run on stderr, alongside the
 #      refusal, so the reader gets the actual failure instead of re-dispatching blind to find
@@ -161,7 +161,7 @@ _norm_report="$(govern::normalize_pr_field "$report")" && report="$_norm_report"
 # tokens/costUsd/model/effort/attempt/usageSource/churn/repos. "run" falls back to "manual" exactly
 # like land-resolution.sh's own --source string does when GOVERN_RUN_DIR is unset.
 #
-# Usage comes from the worker's own stream when it has one (a headless worker.jsonl). A worker
+# Usage comes from the worker's own stream when it has one (a worker.jsonl). A worker
 # dispatched in-session has none: it is a sidechain whose transcript lives under the advisor's
 # session, and worker-report-capture.sh records that transcript's path per ticket in
 # governor/agents/<N>/<agent-id>.json. rt_subagent_usage sums those records, oldest agent first,
@@ -206,7 +206,7 @@ rt_history_enrich() { # -> json extra fields (tokens/costUsd/model/effort/attemp
       < <(printf '%s' "$repos" | jq -r '.[]' 2>/dev/null || true)
     if [[ "$nself" -eq "$nrepos" ]]; then churn=true; else churn=false; fi
   fi
-  # agentIds name the in-session subagents whose usage the row carries (empty for a headless row).
+  # agentIds name the in-session subagents whose usage the row carries (empty when none are recorded).
   local ids='[]'
   if [[ -d "$GOVERNOR_DIR/agents/$N" ]]; then
     ids="$(for f in "$GOVERNOR_DIR/agents/$N"/*.json; do
@@ -326,11 +326,11 @@ if [[ "$NO_MERGE" -eq 1 ]]; then
   echo "resolve-ticket #$N: --no-merge — skipping CI/merge (operator already handled it), landing directly" >&2
   MERGE_REPO_MERGED=1
 elif [[ -n "$pr_lines" ]]; then
-  # Two DIFFERENT non-zero classes, exactly as the loop drew the line:
+  # Two DIFFERENT non-zero classes:
   #   LEFT OPEN, still land, rc 2 (human-merge/PR-only repo: a different account merges it) and
-  #     rc 6 (GOVERN_AUTONOMY observe/pr-only: the governor opens PRs and does not merge them).
+  #     rc 6 (GOVERN_AUTONOMY observe/pr-only: PRs are opened and not merged).
   #     Neither is a failure of the resolution: the work is done, the PR is deliberately not ours
-  #     to merge, and the loop bookkept the ticket resolved with the PR SURFACED as left-open.
+  #     to merge, and the ticket is booked resolved with the PR SURFACED as left-open.
   #     Refusing to land here would strand every multi-repo ticket with a human-merge sibling and
   #     every pr-only workspace permanently un-bookkept.
   #   REFUSAL, do not land, rc 3 (CI red/pending), 4 (CI unverifiable), 5 (external-PR guard) and
@@ -693,7 +693,7 @@ if [[ -z "${GOVERN_WORKTREE_CMD:-}" ]]; then
   # Priority: the name dispatch-packet.sh stamped when it created the worktree (the deterministic
   # answer for a packet-dispatched ticket, read back instead of guessed), then the report's own
   # rootScope.worktree (the ONLY signal available when a root-scope-only ticket has no PR to derive
-  # a name from), then the two naming conventions (headless ticket-$N, packet t$N), then the merged
+  # a name from), then the two naming conventions (ticket-$N, packet t$N), then the merged
   # PR's own headRefName. `wt_registry_path_for` fails closed (empty path) when the lookup helper
   # isn't present or the name isn't registered, so a miss here is "not found", never a hard error.
   _wt_registry_lib="$WS_ROOT/scripts/worktree/lib/registry.sh"

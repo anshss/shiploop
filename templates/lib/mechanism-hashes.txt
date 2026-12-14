@@ -149,6 +149,7 @@ b62c0b7de23d729fea4238a5ef98079c22df6bfa402cf4a98410740c1e381d23  govern/claudem
 
 # -- govern/codebase-index.sh --
 05233d8dc2673ab7c40bdcf19934670864a52b7c5d3b4e4a1ac997de38cf7b97  govern/codebase-index.sh
+3109dd3ddfa69c8190d3affa4a3fdc7ff06dec63d50621a31efb6793293793d2  govern/codebase-index.sh
 8ea96c0a1b23616c88832247a80b24a1dbaf62900c7a09501b07271c149e158f  govern/codebase-index.sh
 8ec664e175cd9ebaf2bd89e4b8fa781b8352d0f286ecf91e23fef347e2971e5e  govern/codebase-index.sh
 
@@ -169,6 +170,7 @@ b62c0b7de23d729fea4238a5ef98079c22df6bfa402cf4a98410740c1e381d23  govern/claudem
 96586aa33f26d6190aaf103abd25286982e48728035dd50d7dee510b6e947640  govern/config-check.sh
 9d87facd592af8f83b340eae4a98ef9c3ee5581791c20fd45c78c4fbe269752e  govern/config-check.sh
 9f6786b1e63f182249a8b4ba0af98c8c08e69c44c3f2bca61ed82119af4523d2  govern/config-check.sh
+d19f29a7434e89d1eae606020389aadbf5db8321100d637557a9323f29cb1930  govern/config-check.sh
 db174e27e3b330fdff2e7de7585363f99b07b55c7f68a73538ffdc03ef9e1b98  govern/config-check.sh
 e1b65381323c4f12f5830bb30f9908e03e7f232623716a92aa173c0bf21523dd  govern/config-check.sh
 f01342035189f5f6f0d05af026226b80f53bcdf00ecaedf3dbe7aa0257f19af9  govern/config-check.sh
@@ -178,14 +180,6 @@ f463d4ad1714ff2beb9d75b258154e043a91d4cdbe55609179a1ebb56e4e7b81  govern/config-
 2f47a4da54746f19c94a11de1e8ad82da9e598fc9bf15cef1e785dab3abcd20a  govern/context-budgets.sh
 a4986eafe0a67354958ef0a1bb4c4149980ce9f8de916b8faf5b2ff05ba334c8  govern/context-budgets.sh
 e0ed78df21bb5aef20dae77ddf6e32eef4b1245849f3789cc16487d02c96f1a2  govern/context-budgets.sh
-
-# -- govern/deterministic-apply.sh --
-34d5719aa4a9b272d3a2c7f4c1d2d484a2b7facd224625c11bcbe4e4fc917fab  govern/deterministic-apply.sh
-876098aa0e920acf53d3fe9714a9d2504144e4ff6b42ac1f738e9e9818f4e047  govern/deterministic-apply.sh
-986f2ab935d5f2d33f1f7f370286739eee7d525cf8340c18d80bb38e2f37ada2  govern/deterministic-apply.sh
-bd5429efa28a11aee282be8db09a04b36029c6294a9e452cf4835caac7b1e75b  govern/deterministic-apply.sh
-ca38cf1b3fe1be9127473f10643b4b702ac0616b6b4b9f50cbc03460a1530fab  govern/deterministic-apply.sh
-e532e30c0f1621d93f1683596727b3ef4704ba5dac84f0ac3c5916a78a70de20  govern/deterministic-apply.sh
 
 # -- govern/dispatch-packet.sh --
 0111b6eab10d56c5b1102f5da2c364911be282b13430bf5f6c936f5d4667746b  govern/dispatch-packet.sh
@@ -222,6 +216,7 @@ dffbdd6be957e7ea051555b1caf3a700d0200691b141f76a8904501f5894a7e7  govern/dry-run
 10ae057fbc29eb4b559808339676ba170737b6affb296b19de141fe364be4e34  govern/escalations-apply-answers.sh
 1c094bba7525fd67829044a4110e2963a43c691dc00cd7fb1b1b7b59ee9611c3  govern/escalations-apply-answers.sh
 2422e93d49d1bd7f243394fe79924da94770a7267897b8f81e5e1ed0bba23fb5  govern/escalations-apply-answers.sh
+57da268092791e2c3265f192e87d5dee59fbc4c35668babc51e18b250922d140  govern/escalations-apply-answers.sh
 72e9936545a8c3373edbf808c1968aaf1879df6d5499b7e8f75a90805bf6c1c4  govern/escalations-apply-answers.sh
 7d36dc2ebb410e5da3e1ca9b9edea1aa7ad5520c9b9ea2c2e546b24923ffeede  govern/escalations-apply-answers.sh
 833fbf350ae2aca28839af1987389776731051ab31d89f64939690093c2a693d  govern/escalations-apply-answers.sh
@@ -233,12 +228,14 @@ fa454664105bfe50d93423d18c9e671582dd9eb40f6c081f9ad987f826df808e  govern/escalat
 
 # -- govern/escalations-emit-pending.sh --
 0665826916edf8e3cddf6fbd2b5ce2f0877c355301094dc9c9a7cc5665696757  govern/escalations-emit-pending.sh
+2b127e7c02029365c8f250f7edb288fafbc6e185d45c52940f02b0b87a54a034  govern/escalations-emit-pending.sh
 92f5c40778244dae0d220f73561e832afdc8e9cf51e51fe45c753976771b6630  govern/escalations-emit-pending.sh
 9cf8f55bb8b397d4f3170dd53ef94a77e14ef262e6b914fe1e92f6821ad9a2c4  govern/escalations-emit-pending.sh
 afc67a5bbb8b943bca441b89b5f341571bf07eca3f80679746cb016d4018b264  govern/escalations-emit-pending.sh
 fd024843f5a7157c2ebc3ed5bcca60ec45a6f8af9be843f57aa6ffcb1de2a8ad  govern/escalations-emit-pending.sh
 
 # -- govern/externalize-low-tickets.sh --
+62f558dd8f92372adb08f97433dc422530add5def6d48491121dd9fed596061c  govern/externalize-low-tickets.sh
 67367c24e44b6b5d3f14140c3c29f7fc516da2a0bf54f01e25f2185d494c4b50  govern/externalize-low-tickets.sh
 78960e4db447ac635001ad953df41fa4b4718041340132039fc69667481d436a  govern/externalize-low-tickets.sh
 89c9ad24dcbe9a168a93f63046757a9881ff19fbe7b83190298a1fcf2a644e7d  govern/externalize-low-tickets.sh
@@ -271,6 +268,7 @@ bdccfb87c069e5edfa9edf3f53fb1c1ff0c9351f83e92d2c134eda37051e9128  govern/file-ti
 d955592b3a0518c7c12ec478ebfa7e1c230cc1c7238fa7fd585d29fb9838abc9  govern/file-ticket.sh
 e95aae2d2aaa0425c7d255c0035dfb11284cab1e602f9de70a98211df2f814a3  govern/file-ticket.sh
 f35dab6174fd576cebd4cf6572dd13f35288cb8761464e584bf97574a2dd4706  govern/file-ticket.sh
+fc3be6a77b76860847389cc34eb79c14ecead619c8fca09f7279dcc3206097ab  govern/file-ticket.sh
 
 # -- govern/flows-extract-merge.sh --
 6049749507b137a40896479979c3e5b3762d9363eea0d13c28c4048c84f0be09  govern/flows-extract-merge.sh
@@ -292,6 +290,7 @@ bc4d04db9d96334e199bb7baad4c576b1e56808d42686b8b87a379b9d9075de9  govern/flows-l
 
 # -- govern/gotchas-for-paths.sh --
 326aa1c1f142792d7dc7fda713dcdd8a4975d591e4639e05ac6931166a0354fa  govern/gotchas-for-paths.sh
+71e5c89a970e732c043fe57377e9bec60f399cf5c7d5c73c373957bc5b4c4ea4  govern/gotchas-for-paths.sh
 e68b455bdbb5214eb97702cb217139d8dcc30c8559bc528f93b76067db41c1c1  govern/gotchas-for-paths.sh
 e7dc5147113dc51c868c267d84d168cf02f1b4ebfc3b01455792168524829bba  govern/gotchas-for-paths.sh
 
@@ -358,6 +357,7 @@ ff792699b8abb32433cf0243006449140b2f15de17a7e45903655bf39e9421c4  govern/land-re
 3c693bec5b4920a8bfc566483f467f2e3cb2832377f1f4b22438e5486b01734f  govern/lib/common.sh
 42fc589f0082b7799442e2f7c5b0978b5e6d0c4ccb52f369eca1ae06095cbe95  govern/lib/common.sh
 446417249e4e13be916dee63825a39c188122c9cfcec76d2499cd8d6116547a2  govern/lib/common.sh
+4e0915e3f6af0b6ed8ab8dec9869600abada2a74507473ceca5c50274a6ee474  govern/lib/common.sh
 4ec682890a5fc283bb4adfd53188f895fa5424d39936dbb47bc7c7db08074f7b  govern/lib/common.sh
 4fedbd7ee2ffdd3fc53968a81f5f357ca0941b44ab1402cd24cba200f5ee54df  govern/lib/common.sh
 52f40ed5c7f058665cc6eefa62cea50c2d40fbb1d91251cc0b4484ae880ca222  govern/lib/common.sh
@@ -536,6 +536,7 @@ f28183edda940a1a8f962f9a6e130eb6086025e377a7da1c5bf847184ef172ba  govern/post-me
 3dd077a248c39b99d4171f216acb1775f1f2779b3b97685579ccf257f079f41f  govern/pre-dispatch-check.sh
 48c78bfbb0b6b7643677c6d13dda674ec2c699cf96628e0fd9352ea529440d4b  govern/pre-dispatch-check.sh
 4a795a982e04c043f9c5f5f5cf5110aee2bb2bbc032cba9fccf24bc1c9a233e3  govern/pre-dispatch-check.sh
+5cfc6ead8ff1f0244bf5cd3248ce67432a93a08c3e7b7da5fd1fefef2602f69f  govern/pre-dispatch-check.sh
 69bf27ca588e62efebb78a57a93f0fc6b9ec4bafd9c293e743769249ba838b74  govern/pre-dispatch-check.sh
 708f6c2d09dfce93e749b4e35e96d0e93390b7e8968cfa9fc7fc71af2c25886f  govern/pre-dispatch-check.sh
 8747fd03c88cab9e873c7a0fcc8cc9fd4658117523682d7b43112d95431c71c3  govern/pre-dispatch-check.sh
@@ -586,25 +587,17 @@ c4d82d6541e1fb84312e66cbad32f36cf3b22d79956bbc73e0468011a9201da8  govern/resolve
 c9ce53e1750cfd51bb050e81faabf573afe0c3af73af67a5819b853486f36763  govern/resolve-ticket.sh
 dd3853aca272b063ac622a577ac90306b1cec6af31f4635624cbcc4cc1b7ac88  govern/resolve-ticket.sh
 f79353555fab34366cbe4b8fa698b41b792c5109487c0eba32951246fc4628ae  govern/resolve-ticket.sh
+f8bde3c5c8540c970d565c68b67b6c4e4e046008354722eed2a8d653106fbe69  govern/resolve-ticket.sh
 
 # -- govern/run-validation.sh --
 93af558542fbde16ca4c97b82451cc99086cedda709a551dac30adafe5b3b8b9  govern/run-validation.sh
 b73da2696cf448fbe0d1ef6b2ccc7d1fc9b7f92a672c5578e872143b24286903  govern/run-validation.sh
 
-# -- govern/select-ticket.sh --
-013086115053d4c16a0f9496d96ff4893aace30338e154eaa8a0cb79b089ca6c  govern/select-ticket.sh
-1c3914356e46a1ca1b04f9079210bcfd8f0b769e78f3e9dd1b72a31f6491bd11  govern/select-ticket.sh
-6c69dd18ba5b33c994c27c43b755e60f85c02bee722a2e8e49c2b6da8b2b2f79  govern/select-ticket.sh
-9a96d3f46d29935d960cbd2982121a087ba3aed646ec35ab20cddc9ece792336  govern/select-ticket.sh
-a47aa3f3a3656dfa5c16a65d981a541e21ae477200d7e91d5ee81b5c54482faf  govern/select-ticket.sh
-ae3081a68b4dfc0df439f29f30672e6a09071bb6d3d3cfeb9e974ce10e1c64af  govern/select-ticket.sh
-c663bdad4cc52722d1d4c65c2abb598e0665f658b99d762c5ae2376d54880c04  govern/select-ticket.sh
-d93a1f552026a7da2270913f57d9ec2bff93ecf027107c05e970d76f1178cb89  govern/select-ticket.sh
-
 # -- govern/ship.sh --
 21fb1f7e569720c4e5bfc9df48205b5f48622364df497e8bd6483b2c986131eb  govern/ship.sh
 34149738fc8862a34299d9995eacd77a91a173bf726d4f7fbe38d4a4d6bf74c9  govern/ship.sh
 3e37a981975980c66d3bbef92a59963c67762be5ba7102d34a3846139a9a191c  govern/ship.sh
+5ec20e803ce3c643ca76d0b10fc6ad77c5bb72cb5536dd09b1e4962d02fd3aee  govern/ship.sh
 91ac571cdbb82a43626f09f9e836e4111b8f1d9ec55371690e5f3762dd71ecf5  govern/ship.sh
 b02069259ebb98e0e2224c61958974d0939897650d2891ba62fa2a70ab25f338  govern/ship.sh
 
@@ -641,6 +634,7 @@ c4745a2f4e927ce3175d841f456e0805791012a1d38ce92cbf99dbe076eb1921  govern/statusl
 ed583a87ac63d5b129cb9a9a75a74904f6fdc6b6eb02a8e404e4167049971612  govern/statusline-segment.sh
 
 # -- govern/sync-port.sh --
+359dd65a6aa3de43c5bdeabd60fa44e7aa93157f8b0045a20e6e678931b4086d  govern/sync-port.sh
 3c06933c3b6fd5a9dc6c43e3c32a08c53a98147343d01493fc9ebad44b8d848c  govern/sync-port.sh
 4496e8cb5b4c0ec82df7d6f66200265e3ee728002d3fdbf16e6f8dff55d92353  govern/sync-port.sh
 4b5167906d6624e804df9b214bc08e243580ab93e57695150cf6ee3f3264249f  govern/sync-port.sh
@@ -789,6 +783,7 @@ b3c8bd8c9adcb1df65d464bfd797bcb6b4c58e14f252e7f326b7d09127492fad  hooks/rules-on
 0cb11bda316a2b3fc2551de5878e22a229a4fecca46f967b8d190d08d75f6064  hooks/session-reconcile.sh
 30359f31d7da80d7ac49c3de345b91888520e038f066b228a882faa5961599c9  hooks/session-reconcile.sh
 6ada0a5915cf9a549cabb5f853a4096a39dac2e2d1a77cd6b8621506c7b54b2f  hooks/session-reconcile.sh
+7a34cb54c87040b2bfbf82d0a94be68522f4ebe9f189e46f1600146dc2223de2  hooks/session-reconcile.sh
 7f0b1a2cd1d522e7400bf288a6513b8f583781f360c77e63ee6def9f4e361b3f  hooks/session-reconcile.sh
 88c9bac02fb5ffb1599d5c7536c53b992ac2672d1d7ad12574f78bee40a72cea  hooks/session-reconcile.sh
 
@@ -830,6 +825,7 @@ fd37a483dedbd077a5c7f218a0135332a693cdccf3f7d3b021f9f904da632e63  hooks/ticket-s
 # -- hooks/validations-pending-hook.sh --
 a7717369ffd89bae4faeeb73de4974e05c67f0fd5ce172a4d8b63fec577dcef3  hooks/validations-pending-hook.sh
 bffa0589979f5b1408b09279415bcbd20cf5e71a1088cbb184f6554065c30c67  hooks/validations-pending-hook.sh
+c1ce96111b8cb8d612e6c802bd3df17bc0fface12c5e110b7d7af694325fea8d  hooks/validations-pending-hook.sh
 edc97a2c2c0f2779f87710ec846d008d6be455e461fd08a6a676324d648f75f4  hooks/validations-pending-hook.sh
 
 # -- hooks/worker-event-emit.sh --
@@ -2185,4 +2181,22 @@ ed5ca982f78312c1b674eace5b45c43838d8cc94117ceda9e94996542cdf35d7  scripts/agent-
 
 # -- scripts/agent-resume-credit.sh --
 e2683adade2afe017455288eb408118dc50506fe0e50daf63665421cb228db19  scripts/agent-resume-credit.sh
+
+# -- scripts/govern/select-ticket.sh --
+013086115053d4c16a0f9496d96ff4893aace30338e154eaa8a0cb79b089ca6c  scripts/govern/select-ticket.sh
+1c3914356e46a1ca1b04f9079210bcfd8f0b769e78f3e9dd1b72a31f6491bd11  scripts/govern/select-ticket.sh
+6c69dd18ba5b33c994c27c43b755e60f85c02bee722a2e8e49c2b6da8b2b2f79  scripts/govern/select-ticket.sh
+9a96d3f46d29935d960cbd2982121a087ba3aed646ec35ab20cddc9ece792336  scripts/govern/select-ticket.sh
+a47aa3f3a3656dfa5c16a65d981a541e21ae477200d7e91d5ee81b5c54482faf  scripts/govern/select-ticket.sh
+ae3081a68b4dfc0df439f29f30672e6a09071bb6d3d3cfeb9e974ce10e1c64af  scripts/govern/select-ticket.sh
+c663bdad4cc52722d1d4c65c2abb598e0665f658b99d762c5ae2376d54880c04  scripts/govern/select-ticket.sh
+d93a1f552026a7da2270913f57d9ec2bff93ecf027107c05e970d76f1178cb89  scripts/govern/select-ticket.sh
+
+# -- scripts/govern/deterministic-apply.sh --
+34d5719aa4a9b272d3a2c7f4c1d2d484a2b7facd224625c11bcbe4e4fc917fab  scripts/govern/deterministic-apply.sh
+876098aa0e920acf53d3fe9714a9d2504144e4ff6b42ac1f738e9e9818f4e047  scripts/govern/deterministic-apply.sh
+986f2ab935d5f2d33f1f7f370286739eee7d525cf8340c18d80bb38e2f37ada2  scripts/govern/deterministic-apply.sh
+bd5429efa28a11aee282be8db09a04b36029c6294a9e452cf4835caac7b1e75b  scripts/govern/deterministic-apply.sh
+ca38cf1b3fe1be9127473f10643b4b702ac0616b6b4b9f50cbc03460a1530fab  scripts/govern/deterministic-apply.sh
+e532e30c0f1621d93f1683596727b3ef4704ba5dac84f0ac3c5916a78a70de20  scripts/govern/deterministic-apply.sh
 

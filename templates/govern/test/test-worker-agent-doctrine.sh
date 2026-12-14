@@ -7,10 +7,8 @@
 # re-create the drift this design exists to kill, so the assertions below fail on any sign
 # of one.
 #
-# Also pins parts of the frontmatter to the shared govern defaults they must not drift from:
-# model to GOVERN_WORKER_MODEL's floor (templates/lib/workspace.sh) and permissionMode to
-# the same default every other headless `claude` dispatch in govern uses
-# (templates/govern/sync-port.sh), so bumping one without the other is red.
+# Also pins permissionMode to the same default every other headless `claude` dispatch in govern
+# uses (templates/govern/sync-port.sh), so bumping one without the other is red.
 #
 # Runs in BOTH layouts (hub template tree and a scaffolded workspace), same probe order as
 # assert.sh's resolver.
@@ -28,10 +26,8 @@ done
 
 WORKER_MD="$AGENTS_DIR/worker.md"
 PROMPT_MD="$GOVERN_PROMPTS_DIR/worker-prompt.md"
-WORKSPACE_LIB="$(cd "$DIR/../.." && pwd)/lib/workspace.sh"
 SYNC_PORT="$(cd "$DIR/.." && pwd)/sync-port.sh"
 [ -f "$PROMPT_MD" ] || { echo "SKIP: canonical worker-prompt.md not found" >&2; exit 77; }
-[ -f "$WORKSPACE_LIB" ] || { echo "SKIP: lib/workspace.sh not found at $WORKSPACE_LIB" >&2; exit 77; }
 [ -f "$SYNC_PORT" ] || { echo "SKIP: sync-port.sh not found at $SYNC_PORT" >&2; exit 77; }
 
 body="$(cat "$WORKER_MD")"
@@ -43,14 +39,6 @@ assert_eq "$(sed -n 's/^name: *//p' <<<"$fm")" "worker" \
   "1. agent name is exactly 'worker' (the literal subagent_type in the routing rule)"
 assert_eq "$([ -n "$(sed -n 's/^description: *//p' <<<"$fm")" ] && echo yes || echo no)" "yes" \
   "1b. description present"
-
-# ── 2. Model floor matches the shared govern default ───────────────────────
-# templates/lib/workspace.sh:  GOVERN_WORKER_MODEL="${GOVERN_WORKER_MODEL:-sonnet}"
-floor_model="$(sed -n 's/.*GOVERN_WORKER_MODEL:-\([a-z0-9.-]*\)}.*/\1/p' "$WORKSPACE_LIB" | head -1)"
-assert_eq "$([ -n "$floor_model" ] && echo yes || echo no)" "yes" \
-  "2. read the GOVERN_WORKER_MODEL floor out of lib/workspace.sh"
-assert_eq "$(sed -n 's/^model: *//p' <<<"$fm")" "$floor_model" \
-  "2b. worker.md model matches the GOVERN_WORKER_MODEL floor ($floor_model)"
 
 # ── 4. Single-source: the doctrine is INCLUDED, never copied ───────────────
 assert_contains "$body" "governor/worker-prompt.md" \

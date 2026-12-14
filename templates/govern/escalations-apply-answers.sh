@@ -2,7 +2,7 @@
 # Close the escalation lifecycle. Run at run-START: read the operator answers the relay
 # recorded into escalations.md and DRIVE an action so a decision never sits as inert file text:
 #   • Disposition "do-the-work" → UN-PARK: move the `### #N` entry from "## Open" to "## Resolved"
-#       so select-ticket stops skipping it → the governor retries the ticket this run.
+#       so the ticket is dispatchable again.
 #   • Disposition "defer" (defer-indefinitely / won't-do / keep-manual / close) → auto-MIGRATE the
 #       ticket: move its `## #N` block from tickets.md to tickets-parked.md (renumber to that queue's
 #       max+1) AND move the escalation to "## Resolved", so tickets.md stays the live workable set

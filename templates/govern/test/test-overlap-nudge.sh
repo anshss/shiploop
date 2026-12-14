@@ -17,8 +17,8 @@
 #   (H) WIRING: the nudge is actually CALLED at dispatch time. It used to fire from the autonomous
 #       loop; with that loop retired, pre-dispatch-check.sh is the one script a session runs before
 #       spawning, so the call has to live there or the whole feature is dead code.
-# Sandboxed: temp tickets.md, hermetic workspace stub, GOVERN_SCOUT=0 (assert.sh default) so path
-# extraction is 100% the backticked/body fallback - no model call anywhere in this test.
+# Sandboxed: temp tickets.md, hermetic workspace stub, path extraction is 100% the
+# backticked/body fallback - no model call anywhere in this test.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"

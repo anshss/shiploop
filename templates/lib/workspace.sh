@@ -34,7 +34,7 @@ fi
 META_NAME="__META_NAME__"           # e.g. aquanode
 ROOT_PM="npm"                        # npm | pnpm | yarn | bun
 
-# GitHub org/owner for `gh` operations (governor merges, PR lookups).
+# GitHub org/owner for `gh` operations (merges, PR lookups).
 GITHUB_ORG="__GITHUB_ORG__"          # e.g. Aquanodeio
 
 # Sub-repos, dev commands, and base ports — three INDEX-ALIGNED arrays (parallel,
@@ -59,40 +59,17 @@ SLOT_PORT_STEP=10                    # port offset per worktree slot
 # so editor/file-watchers don't index it as a subdir of the workspace).
 WORKTREE_BASE="${WORKTREE_BASE:-__WORKTREE_BASE__}"   # e.g. $HOME/code/aquanode.wt
 
-# ── Governor (autonomous ticket loop) ───────────────────────────────────────
-# Repos the governor may AUTO-MERGE once CI is green-or-no-checks. Everything
-# else is PR-only (the governor opens the PR and stops). Put repos whose CI runs
+# ── Merge policy (pre-dispatch gates, workers, resolve-ticket.sh) ───────────
+# Repos resolve-ticket.sh may AUTO-MERGE once CI is green-or-no-checks. Everything
+# else is PR-only (the worker opens the PR and stops). Put repos whose CI runs
 # POST-merge (e.g. Cloud Build / a deploy pipeline, so PRs show no checks) here;
 # keep anything a human must eyeball (a human-merge repo behind a billing'd preview) out.
-# SPACE-SEPARATED, and it defines the governor's whole PR/merge UNIVERSE: the
+# SPACE-SEPARATED, and it defines the whole PR/merge UNIVERSE: the
 # PR-search + merge loops iterate THIS list (plus the derived human-merge repos), NOT
 # $REPOS — so it may include a cross-owner repo that is NOT a sub-repo in $REPOS
 # (e.g. the meta-repo itself, or a skill-template repo on another owner). Give any
 # such repo a wsp_repo_slug / wsp_repo_localdir override below.
 GOVERN_MERGE_REPOS="${GOVERN_MERGE_REPOS:-__GOVERN_MERGE_REPOS__}"   # space-separated; e.g. "api"
-# ── Worker tier: a cheap FLOOR plus a CAP on explicit requests (two knobs, never one) ──
-# First attempts run at the FLOOR. Measured over a real backlog: opus $8.94/ticket, sonnet $2.22,
-# haiku $0.59; three tickets sized opus resolved at sonnet on attempt 1 for $1.34-$2.95 while the
-# one dispatched at opus cost $20.18. Failures are also cheap relative to successes (2.28M tokens
-# vs 11.25M) because a worker out of its depth dies early — so a wrong cheap bet costs far less
-# than a right expensive one.
-#
-# - Every first attempt runs at the FLOOR and stays there. Automatic tier escalation is removed: no
-#   failure class buys a bigger model.
-# - A retry still classifies why the prior attempt failed, but no class raises the tier. A judgment
-#   failure raises reasoning EFFORT instead, a cheaper knob that buys more reasoning per turn inside
-#   the same model at the same per-token price without moving the prompt-cache key, and files a
-#   re-specification request.
-# - GOVERN_WORKER_ESCALATION_MODEL is not an escalation destination, because nothing escalates. It
-#   is a cap on what an explicit request may ask for, applied only when a ticket's Model field
-#   actually decided the tier (GOVERN_MEASURED_SIZING=0). It deliberately does not clamp the floor:
-#   an operator setting GOVERN_WORKER_MODEL is configuring the harness directly, not asking it for
-#   something.
-# - A session ceiling applies unconditionally: nothing spawns above max(opus, the spawning
-#   session's model).
-GOVERN_WORKER_MODEL="${GOVERN_WORKER_MODEL:-sonnet}"                       # first-attempt FLOOR
-GOVERN_WORKER_ESCALATION_MODEL="${GOVERN_WORKER_ESCALATION_MODEL:-opus}"   # CAP on explicit requests
-
 # ── Levers added in v1.17.0 — all default to the pre-v1.17.0 behaviour ───────
 # Every one is deterministic (no model call) and ships INERT, so enabling each is a deliberate act.
 # Flip one at a time and read `npm run govern:health` between changes.
@@ -101,38 +78,32 @@ export GOVERN_STALENESS_RUN_TESTS="${GOVERN_STALENESS_RUN_TESTS:-0}"       # 1 =
 export GOVERN_INDEX="${GOVERN_INDEX:-1}"                                   # 0 = stop rebuilding the deterministic codebase index after each resolved ticket
 export GOVERN_VERIFY_FILTER="${GOVERN_VERIFY_FILTER:-1}"                   # 0 = stop collapsing a passing build/test run to one line
 
-# ── GOVERN_PARALLEL_DEFAULT ───────────────────────────────────────────────────
-# No script reads this knob: the session lane (pre-dispatch-check.sh → a worker →
-# resolve-ticket.sh) handles one ticket at a time. Left exported so an existing override does not
-# error on startup; safe to delete from your own workspace.sh.
-export GOVERN_PARALLEL_DEFAULT="${GOVERN_PARALLEL_DEFAULT:-4}"
-
 # ── Trust ladder (GOVERN_AUTONOMY) ───────────────────────────────────────────
-# How much the governor is allowed to do on its own. Flip ONE knob as trust builds — the graduation
+# How much a dispatched ticket may do without you. Flip ONE knob as trust builds — the graduation
 # is observe → pr-only → auto (see SKILL.md "Dispatch" + governor/README.md):
 #   observe   Workers do the work, commit, push their `ticket-<N>` branch, and open a DRAFT PR — but
-#             the governor NEVER merges. Everything is VISIBLE (a PR to read) yet INERT. The safest
+#             nothing is ever merged. Everything is VISIBLE (a PR to read) yet INERT. The safest
 #             first setting: watch what the harness produces without a single line landing on `main`.
-#   pr-only   Workers open NORMAL (ready-for-review) PRs; the governor STILL never auto-merges — a
+#   pr-only   Workers open NORMAL (ready-for-review) PRs; resolve-ticket.sh STILL never auto-merges — a
 #             human reviews + clicks merge. This is the default for a NEW scaffold: you get the full
 #             ship pipeline minus the final merge, so nothing lands until you say so.
-#   auto      Full autonomy — the governor auto-merges every allowlisted-repo PR on green-or-no-checks
-#             CI (human-merge repos stay PR-only regardless). Flip to this once you trust the loop.
+#   auto      Full autonomy — resolve-ticket.sh auto-merges every allowlisted-repo PR on green-or-no-checks
+#             CI (human-merge repos stay PR-only regardless). Flip to this once you trust the pipeline.
 # BACKWARD COMPAT: a workspace.sh that predates this knob has NO GOVERN_AUTONOMY line at all → the
-# governor treats an absent/empty value as `auto` (today's behavior is preserved for existing installs).
+# harness treats an absent/empty value as `auto` (today's behavior is preserved for existing installs).
 # A NEW scaffold seeds `pr-only` right here, so first-time adopters start one rung down the ladder.
 export GOVERN_AUTONOMY="${GOVERN_AUTONOMY:-pr-only}"   # observe | pr-only | auto
 
 # Sub-repos that are LOCAL-FIRST — they run on each user's machine, NOT a deployed server, so they
 # have NO central prod DB. A schema change ships AS CODE (a migration that self-applies on the user's
-# local DB open), so an ADDITIVE migration needs NO manual prod apply — the governor must open the PR
+# local DB open), so an ADDITIVE migration needs NO manual prod apply — the worker must open the PR
 # normally, never park it "apply to prod manually". DESTRUCTIVE migrations still escalate. Empty by
 # default (feature is OFF) — set to a space-separated repo list to opt in (e.g. "cli-tool desktop-app").
 GOVERN_LOCAL_FIRST_REPOS="${GOVERN_LOCAL_FIRST_REPOS:-}"
 
 # ── Externalization lane (OPT-IN, OFF by default) ────────────────────────────
-# Each governor run files every OPEN Low-severity ticket whose Where targets the OSS sub-repo as a
-# public GitHub Issue on GOVERN_EXTERNALIZE_REPO, then removes it from the local queue — seeding
+# `npm run govern:externalize` stages every OPEN Low-severity ticket whose Where targets the OSS sub-repo
+# and, once you approve, files each as a public GitHub Issue on GOVERN_EXTERNALIZE_REPO, then removes it from the local queue — seeding
 # "good first issue" work for outside contributors. The whole lane no-ops unless BOTH
 # GOVERN_EXTERNALIZE_REPO and GOVERN_EXTERNALIZE_SUBREPO are set, so this is a pure opt-in.
 #   GOVERN_EXTERNALIZE_LANE     1=on (default when the vars below are set) / 0=off.
@@ -141,7 +112,7 @@ GOVERN_LOCAL_FIRST_REPOS="${GOVERN_LOCAL_FIRST_REPOS:-}"
 #                               name merely CONTAINS it (e.g. `myproject-website` ⊃ `myproject`) are excluded.
 #   GOVERN_EXTERNALIZE_LABELS   manual label override applied verbatim ("" = AUTO-DECIDE: the lane
 #                               fetches the repo's existing labels and picks from them per issue).
-# OPERATOR NOTE: for labels to actually APPLY, the gh account the governor is authed as needs
+# OPERATOR NOTE: for labels to actually APPLY, the gh account you are authed as needs
 # ≥ Triage on GOVERN_EXTERNALIZE_REPO. A pull-only account still files the issue (URL is returned) but
 # GitHub rejects the label step (addLabelsToLabelable) — the lane emits a "filed but LABELS REJECTED"
 # WARN instead of a silent success in that case, but the labels won't stick until Triage is granted.
@@ -186,13 +157,13 @@ export GOVERN_UPSTREAM_HARNESS_DIR="${GOVERN_UPSTREAM_HARNESS_DIR:-}"
 # every commit, then `git add -u`'s the touched files. Any command that fixes in place idempotently
 # will do — e.g. "pnpm lint --fix", "prettier --write .", "gofmt -w .", "cargo fmt". Empty (default)
 # → the pre-commit hook is a no-op. Failures are SOFT: the commit proceeds either way, because a
-# broken linter must never block the operator (or the governor) mid-commit — CI catches real
+# broken linter must never block the operator (or a worker) mid-commit — CI catches real
 # regressions. Sub-repos that already have a pre-commit hook (husky, lefthook, hand-rolled) are
 # left untouched; the workspace hook is only installed where the slot is empty or previously ours.
 export WSP_LINT_FIX_CMD="${WSP_LINT_FIX_CMD:-}"
 
 # ── Viral PR footer (ON by default) ──────────────────────────────────────────
-# Every PR a governor worker opens ends its body with one attribution line:
+# Every PR a worker opens ends its body with one attribution line:
 #   PR shipped by [shiploop](https://github.com/anshss/shiploop)
 # It marks work the harness shipped so an adopter's collaborators discover shiploop from the PR. ON by
 # default; set to `off` to suppress it (the worker then closes the body with the plain Co-Authored-By
@@ -200,7 +171,7 @@ export WSP_LINT_FIX_CMD="${WSP_LINT_FIX_CMD:-}"
 export WSP_PR_FOOTER="${WSP_PR_FOOTER:-on}"   # on | off
 
 # ── Post-merge gate and local sync ───────────────────────────────────────────
-# GOVERN_POST_MERGE_CMD: after the governor merges a PR it runs this command in a fresh temp checkout
+# GOVERN_POST_MERGE_CMD: after resolve-ticket.sh merges a PR it runs this command in a fresh temp checkout
 # of the merged origin/main and refuses to book "landed" if it fails. Empty (default) = nothing to
 # run, the gate passes. A fresh checkout has no node_modules, so prefer a dependency-free command or
 # one that installs its own deps. GOVERN_POST_MERGE_GATE=0 is the kill switch (always pass).
@@ -267,7 +238,7 @@ export GOVERN_RUN_PROBE="${GOVERN_RUN_PROBE:-}"
 #     teardown. Fleets without the hook are unaffected either way.
 # export GOVERN_RM_CLEANUP_GATE=1
 # GOVERN_MIGRATE_CMD / GOVERN_VERIFY_CMD  (env, optional)
-#     If a resolved ticket carries an ADDITIVE prod migration, the governor runs
+#     If a resolved ticket carries an ADDITIVE prod migration, resolve-ticket.sh runs
 #     MIGRATE then VERIFY after merge. Leave unset to disable auto-migration.
 export GOVERN_MIGRATE_CMD="${GOVERN_MIGRATE_CMD:-}"
 export GOVERN_VERIFY_CMD="${GOVERN_VERIFY_CMD:-}"
@@ -313,7 +284,7 @@ wsp_repo_cmd() {
 # Comma-joined REPOS (handy for --only defaults and messages).
 wsp_repos_csv() { local IFS=,; echo "${REPOS[*]}"; }
 
-# Is <repo> in the governor auto-merge allowlist? (word-split over the space
+# Is <repo> in the auto-merge allowlist? (word-split over the space
 # list; a blank GOVERN_MERGE_REPOS just iterates nothing — empty-safe under set -u)
 wsp_is_merge_repo() {
   local r="$1" a

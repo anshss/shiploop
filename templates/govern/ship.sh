@@ -4,7 +4,7 @@
 # Publishing a change is mechanical, so a worker never improvises `git status`/`git log`/
 # `git remote`/`gh pr` calls to work out what changed and where it goes. This script walks every sub-repo directory PLUS the worktree root itself, stages what changed, commits, pushes,
 # and opens (or reuses) the PR, honoring the same public-repo branch/PR scheme
-# deterministic-apply.sh already established (govern::ticket_branch / govern::repo_is_public).
+# govern::ticket_branch and govern::repo_is_public define.
 #
 # Usage:  ship.sh [--add <path>]... [--title <text>] [--body <text>] <N>[,<N>...]
 #   <N>[,<N>...]   ticket number(s) this worktree resolves. More than one names a GROUP: one branch,
@@ -22,7 +22,7 @@
 #
 # A ticket number NEVER appears in a git commit message (unlike a PR title/body, a pushed commit
 # can't be edited after the fact): hygiene the PUBLIC-REPO PR HYGIENE rule requires unconditionally.
-# It appears in a PR's title/body only on a repo that is NOT public, matching deterministic-apply.sh;
+# It appears in a PR's title/body only on a repo that is NOT public, matching govern::repo_is_public;
 # resolve-ticket.sh's own scrub is the backstop for whatever leaks through regardless.
 #
 # Never `gh pr edit`: its GraphQL query hard-fails on these repos, so PR body changes go through

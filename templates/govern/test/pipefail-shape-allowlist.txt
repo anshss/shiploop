@@ -43,15 +43,11 @@ govern/test/test-pipefail-shape-guard.sh	assert_eq "$rc_old" "141" "OLD shape (p
 govern/test/test-pipefail-shape-guard.sh	big_listing | head -n 5
 govern/test/test-pre-commit-hook.sh	if printf '%s' "$outA" | grep -qF "EXIT="; then
 govern/test/test-pre-commit-hook.sh	if printf '%s' "$outA" | grep -qF "running \$WSP_LINT_FIX_CMD"; then
-govern/test/test-select-ticket.sh	sel1() { "$SEL" "$1" "$2" | head -1; }
-govern/test/test-severity-parse-tolerant.sh	sel1() { "$SEL" "$1" "1,2,3,4" | head -1; }
 govern/test/test-ticket-parts.sh	if printf '%s' "$slice" | grep -q "do the A thing"; then
 govern/test/test-ticket-severity-value.sh	if printf '%s\n' "prose mentions **Severity:** mid-line" | grep -E "$GOVERN_SEVERITY_FIELD_RE" -q; then
-govern/test/test-ticket-severity-value.sh	win="$(GOVERN_TICKETS_FILE="$T/sel.md" GOVERN_ESCALATIONS_FILE="$T/none.md" "$DIR/../select-ticket.sh" "" "1,2,3" 2>/dev/null | head -1)"
 govern/test/test-ticket-sweep.sh	if printf '%s' "$out" | grep -q 'evidence summary is MISSING'; then mislabeled=1; else mislabeled=0; fi
 govern/test/test-update-config-converge.sh	if bash -c "source '$WS_TARGET' && echo SOURCED_OK" 2>/tmp/scaf-cfg-source.log | grep -q SOURCED_OK; then
 govern/test/test-valpending-apply-race.sh	echo "== mkdir identity"; type -a mkdir; command mkdir --version 2>&1 | head -2; readlink -f "$(command -v mkdir)" 2>&1 || true
-govern/test/test-worker-agent-doctrine.sh	floor_model="$(sed -n 's/.*GOVERN_WORKER_MODEL:-\([a-z0-9.-]*\)}.*/\1/p' "$WORKSPACE_LIB" | head -1)"
 govern/test/test-worker-agent-doctrine.sh	shared_permission="$(sed -n 's/.*GOVERN_PERMISSION_MODE:-\([a-zA-Z]*\)}.*/\1/p' "$SYNC_PORT" | head -1)"
 govern/test/test-worktree-rm-cwd-kill.sh	lsof -d cwd -Fpn 2>/dev/null | grep -qF "$T/wt/t99" && return 0; sleep 0.1; i=$((i+1)); done; return 1; }
 govern/test/test-wrap-in-place.sh	if find "$T" -maxdepth 1 -name '.wrap-staging.*' -type d 2>/dev/null | grep -q .; then staged=1; break; fi

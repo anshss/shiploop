@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pre-dispatch-check.sh — ONE entry point for the pre-spawn gates a session should run BEFORE
-# dispatching a worker on ticket N (shiploop 1.19.2, the loop purge).
+# dispatching a worker on ticket N.
 #
 # This script is the ONE place these gates run: a plain interactive session dispatching a worker
 # directly, or via `Agent(subagent_type: "worker")`, calls it first, so no dispatch path can skip
@@ -33,10 +33,10 @@
 # Exit code is always 0 unless the invocation itself is malformed or a required tool is missing —
 # the verdict text on stdout is what a caller branches on, not the exit code. Every gate here is
 # fail-open by construction (an inconclusive check always resolves to "proceed"), matching the
-# loop's own posture: a false "skip"/"refuse" silently drops real work, so only POSITIVE evidence
+# standing posture: a false "skip"/"refuse" silently drops real work, so only POSITIVE evidence
 # ever short-circuits dispatch.
 #
-# Gates, in the same order the loop ran them, same helper functions, same env vars:
+# Gates, in order:
 #   0. disk pre-flight           (GOVERN_MIN_FREE_GB, default 5GB), a full disk must not
 #                                 masquerade as a worker failure
 #   1. NA-marker auto-skip       (govern::not_automatable_tickets), plus the chronic-skip streak
@@ -52,7 +52,7 @@
 #                                 bookkeeping-only instead of re-implementing merged work.
 #   4. depends-on gate           (govern::ticket_deps) every **Depends on:** #K landed?
 #   5. staleness gate            (staleness-gate.sh; GOVERN_STALENESS_GATE=0 by default, ships
-#                                 inert, the same default the loop shipped)
+#                                 inert)
 #   6. failure-streak breaker    (GOVERN_MAX_TICKET_FAILS default 2) an item that failed /
 #                                 timed out / blew its budget on the last N attempts is escalated
 #                                 as a systemic blocker instead of burning another worker
@@ -73,7 +73,7 @@
 #                                 acts on it
 #
 # NOT ported here (deliberately out of scope): the per-ticket CLAIM lock and the "resume an existing
-# open PR" adoption, both loop-only machinery per the purge audit. A concurrent-dispatch race is now
+# open PR" adoption. A concurrent-dispatch race is now
 # the same shape as any other concurrent-session race the BK_LOCK/CAS protocol already serializes at
 # LAND time.
 #
@@ -107,7 +107,7 @@ pdc_gate_one() {
 
   # ── 1. NA-marker auto-skip, plus the chronic-skip streak ───────────────────────────────────
   # The streak counter is file-backed (governor/na-skip-counts.json via govern::na_skip_bump), so it
-  # survives the loop it used to live in: a ticket auto-skipped as NOT-automatable for
+  # persists across dispatches: a ticket auto-skipped as NOT-automatable for
   # GOVERN_NA_NUDGE_AFTER (default 3) consecutive dispatches gets ONE escalation recommending the
   # operator defer it permanently, guarded by has_open_escalation so it is never re-filed while the
   # prior recommendation is still open. Pruning the counter for tickets that are no longer NA happens

@@ -290,8 +290,7 @@ govern::tickets_relpath() { # -> path relative to the meta-repo root
 # shape learnings.md's own dated entries already use) becomes eligible the moment it carries a
 # `**Paths:**` line naming one or more space-separated globs — the same field name and
 # dir-boundary-prefix match govern::flows_matching_paths uses for its own flow-staleness heads-up
-# (that function's caller was the headless dispatch launcher, retired along with it, so it
-# currently has none), so there is one convention to learn, not two. An entry with no
+# (that function currently has no caller), so there is one convention to learn, not two. An entry with no
 # `**Paths:**` line can never match: it costs nothing and behaves exactly as it does today.
 #
 # Deliberately does NOT call into flows.sh (no `source` dependency on it): this must work on a
@@ -733,8 +732,7 @@ govern::lock_release() { rm -rf "$1" 2>/dev/null || true; }
 # ── Process-tree teardown ─────────────────────────────────────
 # Killing a spawned process tree (Stop / SIGTERM) can leave a child process (and any grandchildren
 # it spawned) ALIVE, reparented to init, needing a manual `kill -9` sweep; an orphan left mid-task
-# can keep a billable resource alive. The headless dispatch launcher's own `claude -p` worker
-# process used this; that caller is retired, but the same fix applies to any spawned subtree
+# can keep a billable resource alive. The same fix applies to any spawned subtree
 # (sync-port.sh's own child is a current caller), with two layers, both wired here:
 #   1. the spawned process is launched under `set -m` so it leads its OWN process group (pgid==pid),
 #      so a SINGLE `kill -- -pid` reaches the whole subtree at once, even descendants that reparent.
@@ -767,17 +765,12 @@ govern::kill_tree() { # leader_pid [grace_s=5]
 # EVERY session of one run (per-ticket workers and any other governor-spawned session) under a single
 # `tokenjam.run_id` "Run". APPENDS to any INHERITED attributes (an onboarding / per-terminal claude
 # wrapper may already set service.name / service.namespace / service.instance.id) — never clobbering
-# them. The run id comes from TJ_RUN_ID, if an operator or an outside wrapper set it (nothing in this
-# repo exports it now that the dispatch loop was deleted), or else the persisted run-id file below,
-# also currently unwritten by anything in this repo. service.instance.id is set to $1 (a distinct per-session label) ONLY when one
+# them. The run id comes from TJ_RUN_ID, when an operator or an outside wrapper sets it (nothing in
+# this repo exports it). service.instance.id is set to $1 (a distinct per-session label) ONLY when one
 # isn't already present in the inherited attrs. Prints the assembled string; callers pass it to the
 # child via `env OTEL_RESOURCE_ATTRIBUTES=...` — it is NEVER exported into the governor's own shell.
 govern::otel_attrs() { # <instance-label> -> "k=v,k=v,..."
-  local label="${1:-}" rid="${TJ_RUN_ID:-}" rfile attrs="${OTEL_RESOURCE_ATTRIBUTES:-}"
-  if [[ -z "$rid" ]]; then
-    rfile="${GOVERN_RUN_ID_FILE:-$GOVERNOR_DIR/.run-id}"
-    [[ -s "$rfile" ]] && rid="$(tr -d '[:space:]' < "$rfile" 2>/dev/null || true)"
-  fi
+  local label="${1:-}" rid="${TJ_RUN_ID:-}" attrs="${OTEL_RESOURCE_ATTRIBUTES:-}"
   [[ -n "$rid" ]] && attrs="${attrs:+$attrs,}tokenjam.run_id=$rid"
   [[ -n "$label" && "$attrs" != *"service.instance.id="* ]] && attrs="${attrs:+$attrs,}service.instance.id=$label"
   printf '%s' "$attrs"
@@ -1024,19 +1017,16 @@ govern::bullet_prefixed_fields() { # [tickets-file]
 # (**NOT govern-automatable…**, **requires web-UI…**, **handle interactively…**) cannot be
 # resolved by a headless CLI worker — selecting it just burns a worker / fast-fails every run
 # until an operator manually `--exclude`s it. This helper is the SINGLE source of truth for that
-# set: select-ticket.sh excludes them from selection, pre-dispatch-check.sh prints the
-# human-readable why (select-ticket's stderr is suppressed, so the reason must come from the gate).
+# set: pre-dispatch-check.sh prints the human-readable why for each.
 # Prints one "N<TAB>reason" line per flagged ticket (reason = the canonical marker keyword).
 # Bold-ANCHORED on purpose: the marker must appear as `**marker…` so a ticket that merely
 # DISCUSSES automatability in prose is NOT matched — only a real `**marker**` directive whose
 # bold span STARTS with the marker phrase. Reads $1 (defaults to TICKETS_FILE).
 # ── shared ticket-block parser (single source of truth) ─────────────────────
-# Historically each caller re-parsed tickets.md block boundaries differently: the headless
-# dispatch launcher and land-resolution bounded at the FIRST `^---$` (which a bare `---` inside a ticket body truncates
-# — worker prompt gets a short block, the resolve delete leaves orphaned body lines); select-ticket /
-# not_automatable / ticket_deps bounded at the next `## #` heading, but the heading regex requires
-# an exact `## #N ` (single space), so `##  #N` (double-space) or `## #N—Title` (em-dash, no space)
-# breaks recognition. These helpers are the SINGLE source of truth: block boundary = next tolerant
+# A block bounded at the FIRST `^---$` is wrong (a bare `---` inside a ticket body truncates it:
+# the worker prompt gets a short block, the resolve delete leaves orphaned body lines), and a heading
+# regex requiring an exact `## #N ` (single space) misses `##  #N` (double-space) or `## #N—Title`
+# (em-dash, no space). These helpers are the SINGLE source of truth: block boundary = next tolerant
 # `^##[[:space:]]+#<digits>` heading OR EOF; a bare `---` inside the body is treated as content,
 # not a boundary; the block INCLUDES its trailing `---` separator so `_delete` doesn't leave
 # orphaned separators.
@@ -2478,7 +2468,7 @@ govern::harness_pr_verify() { # repo number -> "repo\tnumber\turl"
 }
 
 # NOTE — if you ever need to MUTATE an open PR here (retarget its base branch after a
-# dependency-reorder in select-ticket.sh or a preflight-main.sh base reconciliation; rewrite a body),
+# a base reconciliation in preflight-main.sh; rewrite a body),
 # do NOT use `gh pr edit` at all. It resolves the PR through gh's GraphQL `projectCards` query, which
 # now hard-fails with `GraphQL: Projects (classic) is being deprecated … (repository.pullRequest.projectCards)`.
 # `--base` fails SILENTLY (base left UNCHANGED, rest of the edit still succeeds); `--body`/`--title`
@@ -2894,8 +2884,8 @@ govern::overlap_nudge() { # named-csv [tickets-file]
 # (GOVERN_ALLOW_CONCURRENT=1). After a FRESH fetch, is a `## #N` block still present in
 # origin/main's tickets.md? When two drivers share one origin/main, a second driver may have
 # resolved+deleted #N (and pushed) AFTER this driver last pulled, so this driver's LOCAL
-# tickets.md (what select-ticket read) is stale and still lists the done ticket. The run loop
-# calls this right before spawning so it never burns a worker (or opens a duplicate PR / re-merges)
+# tickets.md is stale and still lists the done ticket. A caller checks this right before spawning so
+# it never burns a worker (or opens a duplicate PR / re-merges)
 # on an already-resolved ticket — the per-ticket claim lock is a local-FS mutex that can't see
 # another driver's origin push. Returns 0 = present (spawn), 1 = absent (skip). FAIL-OPEN
 # (returns 0) when there's no origin, the fetch fails (offline), the file is unreadable, or
@@ -3135,7 +3125,7 @@ govern::commit_meta_to_main() {
 # ── worker-stream reading (binary/NUL-hole safe) ────────────────────────────
 # EVERY read of a worker.jsonl must go through this helper instead of a bare `grep`.
 # A worker.jsonl can legitimately end up with a BINARY prefix: a ticket can be spawned more than
-# once against the same run-scoped log dir (an in-run infra/interrupted auto-retry, a GOVERN_FIX_CI
+# once against the same run-scoped log dir (an in-run infra/interrupted auto-retry, a CI-fix
 # or GOVERN_RESOLVE_CONFLICT re-dispatch), and each spawn reopened the same path with a truncating
 # `>` — if the previous attempt's fd was still open at a high offset, its next write landed PAST a
 # hole and the file gained a multi-hundred-KB run of NUL bytes at the head. Plain `grep` then
@@ -3590,9 +3580,8 @@ govern::pending_bg_tasks() { # <child-jsonl> -> space-separated task ids | empty
 }
 
 # ── in-flight token-budget monitoring ─────────────────────────────────
-# The only ceiling on a worker used to be wall-clock (GOVERN_WORKER_TIMEOUT) — a worker that wanders
-# could burn tens of millions of tokens before that fired. GOVERN_WORKER_MAX_TOKENS adds a cumulative
-# per-attempt token cap, polled against the LIVE worker.jsonl while the worker is still running. The
+# A cumulative per-attempt token cap is polled against the LIVE worker.jsonl while the worker is
+# still running. The
 # authoritative cumulative total only lands in the final `"type":"result"` event, which doesn't exist
 # until the process exits — too late for a kill switch — so this sums the per-turn `.message.usage`
 # carried on every `"type":"assistant"` event instead. Best-effort: a partial last line mid-write is

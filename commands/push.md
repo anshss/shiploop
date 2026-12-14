@@ -49,11 +49,12 @@ signal, never on an unknown one.
 
 ## Why HUMAN review, never auto-merge
 
-`sync-port.sh` in v1.2.0 gained a `--no-merge` mode for safe first rollouts. `/push` invokes it
-with `--no-merge` unconditionally — this is an INTERACTIVE command driven by an operator, and the
-whole point is a human reviews the genericized port before it lands on the global skill. Even if
-`--no-merge` weren't set, the hub's three-factor auto-merge guard (own-author + own-branch-pattern
-+ no-forks) would block the governor from merging it. Both belts, both suspenders.
+`sync-port.sh` stops at the open PR unless it is told to merge (`--merge`, or
+`GOVERN_SYNC_PORT_NO_MERGE=0`). `/push` runs it with `GOVERN_SYNC_PORT_NO_MERGE=1` explicitly: this
+is an INTERACTIVE command driven by an operator, and the whole point is a human reviews the
+genericized port before it lands on the global skill. Even with merging opted in, the hub's
+three-factor auto-merge guard (own-author + own-branch-pattern + no-forks) would block merging it.
+Both belts, both suspenders.
 
 Workspace-specific files (`scripts/lib/workspace.sh`, `package.json`, repo lists, `governor/`
 operator-data files) are intentionally NEVER pushed. `sync-templates.sh` filters them out at the

@@ -115,3 +115,9 @@ governor/supervisor-prompt.md
 # the resume credit that fed it are gone; scaffold.sh also strips their settings.json entries.
 scripts/agent-watchdog-guard.sh
 scripts/agent-resume-credit.sh
+
+# select-ticket.sh ranked a named set of tickets for the dispatch loop's selector; no script, hook or
+# command calls it. deterministic-apply.sh's entry point left with that loop, so nothing runs it
+# either.
+scripts/govern/select-ticket.sh
+scripts/govern/deterministic-apply.sh
