@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.20.37 - 2026-12-15
+
+### Fixed
+
+**The run-probe docs say a probe reads an open-run marker, not the process table.**
+
+- `GOVERN_RUN_PROBE` in CONFIGURATION.md: live means a run is open, not that a process is running. A run a session drives between driver invocations has no process to find, so a probe that only greps the process table answers not-live mid-run and the post-merge sync moves code under it. Read a durable marker the product writes when a run opens and closes, and treat a marker that names a missing run record as live.
+- `GOVERN_POST_MERGE_SYNC` in CONFIGURATION.md and the seed CLAUDE-APPENDIX name both shapes of work a probe must cover: a long-lived process, or a run a session drives.
+
 ## 1.20.36 - 2026-12-08
 
 ### Fixed
