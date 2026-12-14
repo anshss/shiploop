@@ -45,4 +45,34 @@ else
   echo "ok   - unrelated ticket #902 NOT flagged"
 fi
 
+# 3. no shared title words, but the Where line names a file an open ticket's Where also names:
+# flagged, naming the shared path.
+cat >> "$T/tickets.md" <<'EOF'
+
+## #903 — gate misfires on parked entries
+
+**Severity:** Low
+
+**Where:** scripts/govern/guard-thing.sh (the gate), docs/other.md
+
+body three
+
+---
+EOF
+got3="$(printf 'Where: `scripts/govern/guard-thing.sh` lines 10-20\nDone when: z\n' \
+  | GOVERN_WS_ROOT="$T" GOVERN_TICKETS_FILE="$T/tickets.md" bash "$FILE_TICKET" "agents bypass restrictions silently" Low)"
+assert_eq "$got3" "904" "path-overlap ticket still files normally (#904)"
+blk="$(awk '/^## #904 —/,/^---$/' "$T/tickets.md")"
+assert_contains "$blk" "possible duplicate of #903 (both name scripts/govern/guard-thing.sh)" "flagged via shared Where path, path named"
+
+# 4. different path, no title overlap: no marker.
+got4="$(printf 'Where: scripts/govern/other-thing.sh\nDone when: z\n' \
+  | GOVERN_WS_ROOT="$T" GOVERN_TICKETS_FILE="$T/tickets.md" bash "$FILE_TICKET" "completely separate subject matter here" Low)"
+blk="$(awk '/^## #905 —/,/^---$/' "$T/tickets.md")"
+if printf '%s' "$blk" | grep -q "possible duplicate"; then
+  echo "FAIL - ticket #905 wrongly flagged"; ASSERT_FAILS=$((ASSERT_FAILS+1))
+else
+  echo "ok   - ticket #905 with no shared path NOT flagged"
+fi
+
 assert_done
