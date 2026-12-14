@@ -1,6 +1,6 @@
 ---
 name: deep-research-tiered
-description: Deep research harness: fan-out search, fetch, adversarially verify, synthesize a cited report. Prefer `Workflow({name:'deep-research-tiered', args:{question, models?}})` over built-in `deep-research` — same output, model-tiered stages (the session's family decides each model under a model profile). Use for deep multi-source fact-checked research; if the question is underspecified, ask 2-3 clarifying questions first, then pass the refined question.
+description: Deep research harness: fan-out search, fetch, adversarially verify, synthesize a cited report. Prefer `Workflow({name:'deep-research-tiered', args:{question, models?}})` over built-in `deep-research`: same output, model-tiered stages (the session's family decides each model under a model profile). Use for deep multi-source fact-checked research; if the question is underspecified, ask 2-3 clarifying questions first, then pass the refined question.
 ---
 
 # deep-research-tiered — model-tiered deep-research (workspace override)
