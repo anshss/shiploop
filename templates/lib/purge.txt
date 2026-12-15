@@ -121,3 +121,6 @@ scripts/agent-resume-credit.sh
 # either.
 scripts/govern/select-ticket.sh
 scripts/govern/deterministic-apply.sh
+
+# govern::model_family had no caller; its test goes with it.
+scripts/govern/test/test-model-family.sh

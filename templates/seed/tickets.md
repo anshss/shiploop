@@ -40,7 +40,8 @@ so the parser finds them.
 
 > **There is no `Model:` / `Effort:` field.** Model choice is made at dispatch, not at filing time:
 > the advisor runs `npm run govern:dispatch -- <N> --model <alias>` when the work needs more than the
-> `sonnet` default. Entries in older queues still carrying these fields are inert; they are not an
+> default (`sonnet` with no model profile; under one, `--model` takes a family model and the default
+> is the profile's worker role). Entries in older queues still carrying these fields are inert; they are not an
 > error, they just do nothing.
 
 ---

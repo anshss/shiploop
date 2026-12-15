@@ -2,8 +2,8 @@
 # staleness-gate.sh — kill already-dead tickets BEFORE they cost a worker.
 #
 # Why: the queue is partly machine-generated, so it accumulates duplicates and entries whose subject
-# was already fixed by some other ticket's PR. Discovering that today costs a FULL worker spawn —
-# 100% waste, not a factor, and it multiplies against every other saving in the loop.
+# was already fixed by some other ticket's PR. Discovering that today costs a FULL worker spawn for
+# work nobody needed.
 #
 # Why bash-only, no model fallback: a probabilistic "is this still relevant?" judgement that is wrong
 # in the STALE direction silently deletes real work, and the loop would never learn it happened. So

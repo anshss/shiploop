@@ -22,7 +22,8 @@
 #   printf 'Where: ...\nObserved: ...\nDone when: ...\n' | scripts/govern/file-ticket.sh "Title" Low
 #
 # `--model` / `--effort` are NOT filing-time inputs. Model choice is made at dispatch, by the advisor:
-# `npm run govern:dispatch -- <N> --model <alias>` (default sonnet), because only at dispatch is there
+# `npm run govern:dispatch -- <N> --model <alias>` (default sonnet with no model profile; under one,
+# `--model` takes a family model and the default is the profile's worker role), because only at dispatch is there
 # evidence of how hard the work is. Both flags are still ACCEPTED and ignored with one log line so an
 # older caller (or a `/setup` doc a fleet copied) degrades cleanly instead of consuming its value as
 # the ticket title; queue entries carrying `**Model:**` / `**Effort:**` are likewise inert: nothing on

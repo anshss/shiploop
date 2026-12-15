@@ -52,7 +52,7 @@ MODEL_ID=""
 # plain name is no profile (the same reading govern::model_profile_name and the router make).
 MODEL_PROFILE="${SHIPLOOP_MODEL_PROFILE:-}"
 [[ "$MODEL_PROFILE" =~ ^[A-Za-z0-9_.-]+$ ]] || MODEL_PROFILE=""
-USAGE="usage: dispatch-packet.sh <N>[,<N>...] [--model <haiku|sonnet|opus> | --role <worker|worker-retry>]"
+USAGE="usage: dispatch-packet.sh <N>[,<N>...] [--model <haiku|sonnet|opus> | --role <worker|worker-retry>] (under a profile --model takes a family model)"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --model)

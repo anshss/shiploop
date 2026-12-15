@@ -6,7 +6,8 @@
 #   1. runs pre-dispatch-check.sh on every named batch (comma = one worker, space = parallel
 #      workers) and stops on a `skip:` / `refuse:` verdict, printing that line;
 #   2. for every batch that proceeds, runs dispatch-packet.sh (worktree, packet, and the line
-#      that says what the worker runs on: `Model: <alias>`, default sonnet);
+#      that says what the worker runs on: `Model: <alias>`, default sonnet, with no profile; a
+#      `Role:` line under one);
 #   3. prints, per batch, the ticket's own `**Proposed solution:**` and `**Done when:**` blocks
 #      verbatim (the advisor re-reads what it is about to hand over), then ONE ready Agent call:
 #      subagent_type "worker", name worker-<first N>, `model` only when it is not sonnet (the

@@ -1,6 +1,6 @@
 export const meta = {
   name: 'deep-research-tiered',
-  description: 'Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report. Model-tiered: mechanical stages default to haiku/sonnet; synthesis inherits the session model unless the caller overrides. Prefer this over the built-in `deep-research` in shiploop workspaces (same output shape; brain-decided model plan; cheap defaults).',
+  description: 'Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report. Model-tiered: mechanical stages default to haiku/sonnet; synthesis inherits the session model unless the caller overrides. Prefer this over the built-in `deep-research` in shiploop workspaces (same output shape; brain-decided model plan; per-stage model defaults).',
   whenToUse: 'When the user wants a deep, multi-source, fact-checked research report on any topic. BEFORE invoking, check if the question is specific enough to research directly — if underspecified (e.g., "what car to buy" without budget/use-case/region), ask 2-3 clarifying questions to narrow scope. Pass the refined question as `args.question` (or as a bare string arg for back-compat), and OPTIONALLY size each stage via `args.models = {scope, search, fetch, verify, synthesize}`. Null-semantics contract: absent OR explicit `null` → the tiered default (scope=sonnet · search=sonnet · fetch=haiku · verify=sonnet · synthesize=inherit); the literal string `"inherit"` → no model pinned (session model); any other string pins that model. Cheap defaults keep a brainless invocation from repeating the all-inherit token burn.',
   phases: [{"title":"Scope","detail":"Decompose question (from args) into 5 search angles"},{"title":"Search","detail":"5 parallel WebSearch agents, one per angle"},{"title":"Fetch","detail":"URL-dedup, fetch top 15 sources, extract falsifiable claims"},{"title":"Verify","detail":"3-vote adversarial verification per claim (need 2/3 refutes to kill)"},{"title":"Synthesize","detail":"Merge semantic dupes, rank by confidence, cite sources"}],
 }
@@ -10,7 +10,7 @@ export const meta = {
 // git/grep.
 //
 // Invocation (brain-decided model plan):
-//   Workflow({name: 'deep-research-tiered', args: '<question>'})                            // cheap-tier defaults
+//   Workflow({name: 'deep-research-tiered', args: '<question>'})                            // per-stage model defaults
 //   Workflow({name: 'deep-research-tiered', args: {question: '<q>', models: {               // brain overrides
 //     scope: 'sonnet', search: 'sonnet', fetch: 'haiku',
 //     verify: 'sonnet',
@@ -20,7 +20,7 @@ export const meta = {
 //
 // Provenance: adapted from the built-in Claude Code `deep-research` workflow (session-persisted
 // script at ~/.claude/projects/.../workflows/scripts/deep-research-wf_e4b08f24-12d.js). The only
-// change is the model-plan layer + cheap defaults; the pipeline, schemas, and verifier logic
+// change is the model-plan layer + per-stage model defaults; the pipeline, schemas, and verifier logic
 // are unchanged so callers see the same output shape.
 
 const VOTES_PER_CLAIM = 3
@@ -107,7 +107,8 @@ const REPORT_SCHEMA = {
 //                                 verify=sonnet · synthesize=inherit)
 //   literal string "inherit"  → no model pinned (session model handles the stage)
 //   any other string          → pin that model for the stage
-// Safe defaults are sized so a brainless invocation NEVER repeats the all-inherit token burn:
+// Each default is the model the stage's work needs, so a brainless invocation pins one per stage
+// instead of running every stage on the session model:
 //   scope       — decomposition, few tokens, sonnet is plenty
 //   search      — WebSearch dispatch, sonnet
 //   fetch       — WebFetch + extract, mechanical → haiku (with effort:'low')

@@ -187,6 +187,7 @@ e0ed78df21bb5aef20dae77ddf6e32eef4b1245849f3789cc16487d02c96f1a2  govern/context
 2c1a51149273df33a615568934bf63c46b85850f24e7778d75bdd99eb470753d  govern/dispatch-packet.sh
 88c687cbbdb6a748edfc43be3d3d52cd0bfb07392364c9371945e51f14b7dbb9  govern/dispatch-packet.sh
 8f21cc62eab8e0f30cf0cce7ada899451997c7d90875be7e159181e02f479b94  govern/dispatch-packet.sh
+9d07b5afe5caf5b7f6ad9d3947b5ef06603621c2d87e664adbe7f823774a0e81  govern/dispatch-packet.sh
 d144ae491b4d4b0955e8aa8797544067236c02e3e831587ecd26c96a41aacfbd  govern/dispatch-packet.sh
 efbb3aae5b0405304da1bff0a168ab8be14e632e9d4a44ac47fe015806df8f53  govern/dispatch-packet.sh
 f29ba33c87d7eee2da7add6d34925b7186560dc540ffe276c5ff6d8758859b1c  govern/dispatch-packet.sh
@@ -194,6 +195,7 @@ f89de5cb253c6da424ac7ab967efb2cb9775a33f0aba81705cfc32d44974a92b  govern/dispatc
 
 # -- govern/dispatch.sh --
 0a3e92a462da093be437f6d2c81fd4a5a6b6c674565b6af0b2ac9d7f7dd2070e  govern/dispatch.sh
+27cee1721d70c90eea3ae2029022f0113f21377ec60a525e082a6b0608c09dbd  govern/dispatch.sh
 7d8db2b7725c74ffe2b32091d82383b37025a95762adf90d30df1110e8135353  govern/dispatch.sh
 80bf328698330ed6b2d03e620ea29d36a4f9c3049bbb11d97a127887ff7d21f5  govern/dispatch.sh
 8e2269731bde7f7cd14fbbe462acca300697610bc6af7b8b1bf50122516be0bb  govern/dispatch.sh
@@ -260,6 +262,7 @@ e88da520280108b592884cd3c79503d74dcbe4bd7d217f43094e1e59d9bbf0e8  govern/externa
 5c794ea04e260665ec3180bab345e9498711c830bc8d4869e56effe447f70ee5  govern/file-ticket.sh
 72ddc845bcdaa5eb46c07056fcf0527d3657a69072cf64869a11ff61a8076355  govern/file-ticket.sh
 8b186f1a8be59f9e53eb1d7a8b0727e7c2bf76e23b08d9ee206ee33a50aafbdf  govern/file-ticket.sh
+8eb5a939f517c22a172a5cdb93595a09c174f7268c47abd79ce70ec9833552f3  govern/file-ticket.sh
 ac49ca08b0b1831e88e6354dda1209b5733d4df39fbf457adbbaee82b55b4dae  govern/file-ticket.sh
 ade0555f211b9a28aedc65d7b856a173816bdf5506bf90503421e855f3b365f4  govern/file-ticket.sh
 b0080e2d6967bff4604c99ac0ca869f4faecf959e0d1f7b15b65859496114b93  govern/file-ticket.sh
@@ -400,6 +403,7 @@ a19b581693f526d12e03467a466af62536e12968c633295bcd1936701fa85133  govern/lib/com
 a242c35078d5bf7f94818c5f9fa24dd4a367217e873292ad26612ea674a7f98c  govern/lib/common.sh
 a4f546027669aeddaa9809d95c8e29f50143c575ec372e4cd5c0be94966b4298  govern/lib/common.sh
 a6df8050152c467582b437feeae91b17d3e8a7232798e3b296763bf3af4b863c  govern/lib/common.sh
+a78b320d5eaeef111deb4120dcf80304b4997265be2d74207ca4a2901b05803f  govern/lib/common.sh
 a8514e3c5bc8f47784e864bc4a031480466d0bab2efcfca6535ce48fc53ef293  govern/lib/common.sh
 a851fa76fa70a462a07983fafce8741a81960c39a06a558ae73eadf1dd65fd36  govern/lib/common.sh
 a9590e15028e637335d08988485520d61e55423340d3ac6b89397a3f39c9de17  govern/lib/common.sh
@@ -607,6 +611,7 @@ b02069259ebb98e0e2224c61958974d0939897650d2891ba62fa2a70ab25f338  govern/ship.sh
 379b36c51c9b9595c0d62c3f9478d145cd1a71db13870bd6aa70c792434fcbc9  govern/staleness-gate.sh
 3b15af477509fea947a6c77b33df09f3cd537b5271d4a7cfd51c96b66d0c859d  govern/staleness-gate.sh
 3ee54f21dd91d1b4b1a55f36c640d11aabe5d2f14f82c614094919c2ce49887a  govern/staleness-gate.sh
+6d607878657b52fbee0c92c6bd80e25ad9225f8ad20150f025ef7bd89f4cc3a2  govern/staleness-gate.sh
 ee413508a5be0bab7c90f1511d005380f2fac1b69755a1c01963a1a45339765b  govern/staleness-gate.sh
 
 # -- govern/status.sh --
@@ -726,6 +731,7 @@ f86a3d0d3b3db1e2ef8d169dbe637db5dc34b4ee407ef0e85e4cfbc02da36b97  hooks/learning
 
 # -- hooks/model-family-line.sh --
 a5f528c410208ea7b5b41144a955257e6a8f6f728e81e96d6964952269fc0456  hooks/model-family-line.sh
+a9ef1d05fc5d154b0b9d4fb5d955925bfaeafa4145164af022da8c331a55e868  hooks/model-family-line.sh
 
 # -- hooks/router-posture-guard.sh --
 0bf149ffa486a414a0b7eb478a4288f32c88c0c4c85466010daddfb1829f7afc  hooks/router-posture-guard.sh
@@ -749,6 +755,7 @@ a5f528c410208ea7b5b41144a955257e6a8f6f728e81e96d6964952269fc0456  hooks/model-fa
 737b06dfcc2a57492bdd6ca53404e16b5949348da87905ea829ef89f2c4f30b0  hooks/router-posture-guard.sh
 73b627b881c14c8e2216e84be9a57c1a88b4375af18ecbbea0cd7ca0017829e1  hooks/router-posture-guard.sh
 749eeaaf9b2f2e3e5176172231d214414e13ac0b03a78ef313b5960300dbc9aa  hooks/router-posture-guard.sh
+79821db9b7a64e28a3d56a7155cfc83e4c266d9d4f36b5ce20d0016069149af5  hooks/router-posture-guard.sh
 7db97982f2125fae6aa609fad86d7f07c1d948bacff8682d37ddc2727729d5d2  hooks/router-posture-guard.sh
 99f17d9c69bdc78079b1c22da79c66148af6b4d22f63944f4115ef2095126c89  hooks/router-posture-guard.sh
 bde2ef4564aa6f71407475e836898c67de65ebf09688d3334b326bae428d624e  hooks/router-posture-guard.sh
@@ -759,6 +766,7 @@ ea7a6d66eb7431f3cb69ff54c286620dee534a30122301ad4504ec39242ed957  hooks/router-p
 ed1bfea89e5911e7ac70b2fb0d39333f1229ca0524a767d636964832e1088090  hooks/router-posture-guard.sh
 
 # -- hooks/router-posture-reminder.sh --
+0577d2b46c02a1a21158c3cbe741bc0c80694445a6697dbfca432038d117337b  hooks/router-posture-reminder.sh
 202a2bb875e4ed087c2d19242ce8b2758a285581ed0cf4a87f63b515e37dc0f7  hooks/router-posture-reminder.sh
 39b341ad712de414ed088b78582ed7d34833a99aab22180df89671db1110e10c  hooks/router-posture-reminder.sh
 457de0530d5c582de65df588ab7b55bfa3cc289596ecc2833f4ebdcaa1e0ba98  hooks/router-posture-reminder.sh
@@ -863,6 +871,7 @@ cbb11549ebf7e1ee467947def4d0f6bbe303c173776f31a4309187109b68f5c7  lib/githooks.s
 0e1f03c8bbdc4d3e74caac871d2b343b4284308588d6f0ff7c47b59f352f2d8a  lib/model-profiles/glm.conf
 30a8d2981fadca5d1ac00351c9a423ed5ba0da80288d2ed51539913b915e80e7  lib/model-profiles/glm.conf
 5b08d0b0828db6eb54c9e06c3dca3494382aa66fb3720d6498b94d4d729e9a72  lib/model-profiles/glm.conf
+64ca99a994719c40d0b5e9847035000e015948f94955162ec7dc8bcdaf8dd198  lib/model-profiles/glm.conf
 82e97a0baa852d3428a1a146ab1faf6f5c7f88e25685914998d1c351e929323a  lib/model-profiles/glm.conf
 b8d67a82999c4ad4ab5d0aa712aa7e1e89f55a12fdc56d862021c57a7ff21382  lib/model-profiles/glm.conf
 
@@ -1147,6 +1156,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 24f6d961d18c1666c28b64fbc5a1ec0458fc41505e62403158b47d9e7f6bc37d  scripts/govern/test/test-validation-promote.sh
 24fca040cb81d4bfa4fee5b9beae095749ce33573bf0733ec95f5b97058a6284  scripts/govern/test/test-events-monitor.sh
 2534898e3773e8b844233297721683c7c3be3ed990efc60935b698e7b2dd2bc0  scripts/govern/test/test-ticket-numbering.sh
+257fe85cda171d19e11790ee963878f3bb36b4d96fc222bda9560ab16b4fd939  scripts/govern/test/assert.sh
 25977ff984bab5138dc060f7ab32fe9080f0f3ab3bdb0b57fc4b4045f676dee4  scripts/govern/test/test-resolve-ticket-worktree-teardown.sh
 25c92125fdc206559dcf270b3041e861b90903b1cee38518339f8814799c691a  scripts/govern/test/test-flows-lint.sh
 25d043f98986dc867a7e37de877b196d627bce5b78b2a6bf0a5c06e30e064ae8  scripts/govern/test/test-worker-log-runscope.sh
@@ -1621,6 +1631,7 @@ aaf887138c0eb3e86a63ad663210346d3ecb0356bcbd711849c1b1efaf761396  scripts/govern
 ab02e1c276f4b023a1dbd9f1d20566fe0aff25e61f5357f4d5bac657388da036  scripts/govern/test/test-flow-pipeline.sh
 ab6a0ba72b81655ed5957a53127803056e527cfb20d5a20f436285b11a5d898f  scripts/govern/test/test-automerge-guard.sh
 ab87ebbe8d7024deaac811bfc36110ede4885ffcf78acf7208f4335fdfe6d948  scripts/govern/test/test-retry-escalation.sh
+ab9f6a26a5469bafec996d05cccb3536f38fab1336c5c12ae2cfe8ce39b7ec3e  scripts/govern/test/test-child-usage-line.sh
 abbd38ec2b26e6346c21567c93c62f1420bed12ae5fbf1667f6057b08922c55a  scripts/govern/test/test-merge-fail-park.sh
 abd1f9326948f49e4015f1465bf6c47b4d51f7f6c0eaafa020bc256feea35376  scripts/govern/test/test-valpending-emit.sh
 abdccfab580e8524930eff03626b439a271a7f7586ece44b72ebcf4e45c3c3b7  scripts/govern/test/test-no-force-push.sh
@@ -2220,4 +2231,7 @@ d93a1f552026a7da2270913f57d9ec2bff93ecf027107c05e970d76f1178cb89  scripts/govern
 bd5429efa28a11aee282be8db09a04b36029c6294a9e452cf4835caac7b1e75b  scripts/govern/deterministic-apply.sh
 ca38cf1b3fe1be9127473f10643b4b702ac0616b6b4b9f50cbc03460a1530fab  scripts/govern/deterministic-apply.sh
 e532e30c0f1621d93f1683596727b3ef4704ba5dac84f0ac3c5916a78a70de20  scripts/govern/deterministic-apply.sh
+
+# -- scripts/govern/test/test-model-family.sh --
+ee98fd08b707dce26884ff50772e7e3cd1b6beab1c6863d3401f417cb16a98f2  scripts/govern/test/test-model-family.sh
 

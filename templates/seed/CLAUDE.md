@@ -35,7 +35,9 @@
    investigation `investigator` (retry `"investigator-retry"`); `npm run govern:dispatch -- <N>
    [--role worker-retry]` prints the call. Never pass `model` on a spawn: under a model profile
    (`SHIPLOOP_MODEL_PROFILE`, named in the session-start line) a role runs on the family's model for
-   it, capped at your own model, and every other child runs on yours. When the work needs a
+   it, capped at your own model, and every other child runs on yours (a fan-out of similar children
+   rarely needs your own model, and a child headed past ~100 turns re-reads its whole context every
+   turn, so split or narrow it). When the work needs a
    different model, name one of the family's models (the session-start line lists them):
    `npm run govern:dispatch -- <N> --model <id>` for a worker, a first prompt line `Model: <id>` for
    any other child. A plain Claude launch has no profile and each definition's own default
@@ -126,7 +128,7 @@ removing a sub-repo is a one-file edit there.
 ## Commands
 
 `npm run dev` · `doctor` · `sync` · `tail` · `worktree:new -- <slug>` · `worktree:rm -- <slug>` ·
-`govern:dispatch -- <N>[,<N>...] [--model <alias>]` · `govern:status` · `govern:resolve -- <N>`
+`govern:dispatch -- <N>[,<N>...] [--model <haiku|sonnet|opus | family model>]` · `govern:status` · `govern:resolve -- <N>`
 (reads the worker's report from `governor/reports/<N>.json`, or JSON on stdin).
 **Pass args after `--`.** Full table with flags: `CLAUDE-APPENDIX.md`, or `npm run` to list.
 

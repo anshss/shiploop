@@ -39,7 +39,7 @@ You launch regular Claude Code sessions to build your project. What comes out of
 How a named ticket actually ships, in one pass:
 
 1. Each ticket gets a fresh worker, a single-ticket session in its own Git worktree. It reads only what it needs, makes the change, opens a pull request, and reports the result. Parallel tickets never collide or inherit each other’s state.
-2. Advisor-worker orchestration. An interactive Claude session acts as the advisor and delegates work to subagents using the right model for each task. A worker runs sonnet by default and the advisor raises the model for a dispatch when the work needs it. If a worker cannot finish, it reports why and the advisor re-specifies the work.
+2. Advisor-worker orchestration. An interactive Claude session acts as the advisor and delegates work to subagents using the right model for each task. A worker runs sonnet by default (the family's worker-role model under a model profile) and the advisor raises the model for a dispatch when the work needs it. If a worker cannot finish, it reports why and the advisor re-specifies the work.
 3. Memory improves over time. Resolved tickets leave short lessons in CLAUDE.md, which later sessions read so each new worker starts with what the system has already learned.
 
 ### Core Idea
@@ -50,7 +50,7 @@ How a named ticket actually ships, in one pass:
 
 - **Persistent context.** Manages context across sessions, preserving learnings from failures and allowing retries to resume instead of starting over.
 
-- **Model orchestration.** Matches work to the right model tier, with a higher-tier advisor session planning solutions and sonnet workers handling implementation, raised per dispatch when the work needs it.
+- **Model orchestration.** Matches work to the right model tier, with a higher-tier advisor session planning solutions and workers (sonnet by default, the profile's worker-role model under a model profile) handling implementation, raised per dispatch when the work needs it.
 
 - **Deterministic work.** Identifies work that can be handled deterministically and skips the model when it can.
 
@@ -69,7 +69,7 @@ You name the tickets, and the coordination happens almost entirely outside Claud
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
-    <img src="assets/how-it-works-light.svg" width="880" alt="The shiploop loop: you name tickets from queue/tickets.md, and each one dispatches to a fresh worker in its own git worktree (sonnet by default, raised per dispatch by the advisor), which opens a PR and waits for CI. A merge guard (allowlist + three-factor) auto-merges green-CI PRs on opted-in repos, or leaves the PR for you on the default pr-only rung. Hard-stops park and escalate to governor/escalations.md; Every resolved ticket writes a lesson into CLAUDE.md, so the next worker starts smarter.">
+    <img src="assets/how-it-works-light.svg" width="880" alt="The shiploop loop: you name tickets from queue/tickets.md, and each one dispatches to a fresh worker in its own git worktree (sonnet by default with no model profile, the profile's worker-role model under one; raised per dispatch by the advisor), which opens a PR and waits for CI. A merge guard (allowlist + three-factor) auto-merges green-CI PRs on opted-in repos, or leaves the PR for you on the default pr-only rung. Hard-stops park and escalate to governor/escalations.md; Every resolved ticket writes a lesson into CLAUDE.md, so the next worker starts smarter.">
   </picture>
 </p>
 
@@ -89,7 +89,7 @@ agents". In shiploop they mean exactly this:
 |---|---|
 | **driver** | Your interactive Claude Code session, acting as the advisor. It decides what a change is, writes that down as the ticket's `**Proposed solution:**`, dispatches a worker to implement it, and steers that worker mid-run. It delegates reading and execution to children rather than bulk-reading product source itself. |
 | **worker** | The one subagent type that takes a ticket: `Agent(subagent_type: "worker")`, working in a worktree it creates itself, ending at an open PR plus a JSON report (`resolved`, `parked` or `failed`). Only this type is ever called a worker, and ticket-shaped work goes only to it. |
-| **subagent** | The platform's term for any Agent-tool child, the worker included. The other shipped types are `lookup` (haiku, single-fact lookups), `investigator` (sonnet, multi-file diagnosis) and `worker-retry` (the worker on its one retry, opus). |
+| **subagent** | The platform's term for any Agent-tool child, the worker included. The other shipped types are `lookup` (single-fact lookups), `investigator` (multi-file diagnosis) and `worker-retry` (the worker on its one retry). With no model profile their models are haiku, sonnet and opus; under `SHIPLOOP_MODEL_PROFILE` each runs on the profile's model for its role, capped at the session's own model. |
 | **governor** | The script layer under `scripts/govern/`. `pre-dispatch-check.sh` gates a ticket (`proceed`, `skip:` or `refuse:`); `resolve-ticket.sh` waits for CI, merges, and records the resolution in the ticket file. That path never calls a model. Deciding *when* to run it is the driver's job. |
 
 ## Commands
@@ -122,6 +122,8 @@ run:   gov-20260901T101500Z-4242 (running, mode=live, up 41m)
   #94    opus     22m    pid 44112  effort=high
   #97    sonnet   4m     pid 44530  effort=medium
 ```
+
+The model column is the Claude alias with no model profile, and the family's model id under one.
 
 ## Configuration
 

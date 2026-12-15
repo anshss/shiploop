@@ -13,7 +13,7 @@
 #
 # Fire-ONCE-per-session by design: the standing rule already lives in CLAUDE.md
 # (loaded every turn at zero marginal cost), so re-injecting it on every prompt
-# would just add tokens each turn — the very thing we're trying to cut. We prime
+# would just add tokens each turn, and the rule is already in context. We prime
 # once (marker keyed on session_id, mirroring ticket-sweep-reminder.sh) to set
 # the posture, then stay quiet.
 #
@@ -110,9 +110,36 @@ print(d.get("prompt") or "")
   fi
 fi
 
-banner_template='[ROUTER POSTURE] Route by SHAPE before acting. __TICKET_CLAUSE__ `npm run govern:pre-dispatch -- <N>[,<N>...] [<N>[,<N>...] ...]` (comma = one worker, space = parallel), obey its verdict, then `npm run govern:dispatch-packet -- <N>[,<N>...]` per surviving batch and dispatch `Agent(subagent_type: "worker")` with the prompt it prints, steering it as needed; else adjacently, own worktree each. The worker ENDS at PR-open plus a structured report; landing it is `npm run govern:resolve -- <N>` fed that report, which awaits CI, merges under GOVERN_AUTONOMY=auto, and edits the queue file; the queue block is deleted only by that command (after the merge under auto, at once with the PR left open under pr-only or observe). A worker that fails reports it, honest `status` plus `escalation`, rather than retrying; you own the one retry. Heavy but NOT ticket-shaped (multi-file investigation, codebase sweep, diagnosis, build/test, multi-file change) → delegate to a subagent (run_in_background if long) and relay ONLY its verdict; don'"'"'t Read big files or run verbose builds here. Size subagents per CLAUDE.md'"'"'s delegation rule, reaching for the shipped `lookup` (single-fact, haiku) or `investigator` (multi-file diagnosis, sonnet) agent types when they fit. Multi-stage dependent steps → drive with a `Workflow` (final object only). Trivial (single answer/edit/command/known lookup) → inline. Wrap test/build commands as `npm run vf -- <cmd>` so a passing run stays silent.'
+# --- model labels: the banner names what each shipped read-only type runs on. With no profile
+#     these are the agent definitions' Claude aliases; under SHIPLOOP_MODEL_PROFILE they are the
+#     profile's own models, each capped at the session's model, plus where every other type runs
+#     and how to pick a model by name. ---
+lookup_label='haiku'; investigator_label='sonnet'; model_clause=''
+if [ -n "${SHIPLOOP_MODEL_PROFILE:-}" ]; then
+  _root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  _common="$_root/scripts/govern/lib/common.sh"
+  [ -f "$_common" ] || _common="$_root/govern/lib/common.sh"
+  _models="$( (
+    export GOVERN_WS_ROOT="$_root"
+    # shellcheck source=/dev/null
+    source "$_common" 2>/dev/null || exit 0
+    set +e
+    govern::model_profile_size_models
+  ) 2>/dev/null )"
+  if [ -n "$_models" ]; then
+    lookup_label="${_models%% *}, capped at your model"
+    investigator_label="${_models##* }, capped at your model"
+    model_clause=' Any other agent type runs on your own model, and a `Model: <id>` first prompt line picks any family model, up or down.'
+  fi
+fi
+
+banner_template='[ROUTER POSTURE] Route by SHAPE before acting. __TICKET_CLAUSE__ `npm run govern:pre-dispatch -- <N>[,<N>...] [<N>[,<N>...] ...]` (comma = one worker, space = parallel), obey its verdict, then `npm run govern:dispatch-packet -- <N>[,<N>...]` per surviving batch and dispatch `Agent(subagent_type: "worker")` with the prompt it prints, steering it as needed; else adjacently, own worktree each. The worker ENDS at PR-open plus a structured report; landing it is `npm run govern:resolve -- <N>` fed that report, which awaits CI, merges under GOVERN_AUTONOMY=auto, and edits the queue file; the queue block is deleted only by that command (after the merge under auto, at once with the PR left open under pr-only or observe). A worker that fails reports it, honest `status` plus `escalation`, rather than retrying; you own the one retry. Heavy but NOT ticket-shaped (multi-file investigation, codebase sweep, diagnosis, build/test, multi-file change) → delegate to a subagent (run_in_background if long) and relay ONLY its verdict; don'"'"'t Read big files or run verbose builds here. Size subagents per CLAUDE.md'"'"'s delegation rule, reaching for the shipped `lookup` (single-fact, __LOOKUP__) or `investigator` (multi-file diagnosis, __INVESTIGATOR__) agent types when they fit.__MODEL_CLAUSE__ Multi-stage dependent steps → drive with a `Workflow` (final object only). Trivial (single answer/edit/command/known lookup) → inline. Wrap test/build commands as `npm run vf -- <cmd>` so a passing run stays silent.'
 
 # Plain parameter substitution, NOT eval/sed -- $ticket_clause's own backticks and
 # `$` stay literal text, never re-parsed as command/variable substitution.
-printf '%s\n' "${banner_template/__TICKET_CLAUSE__/$ticket_clause}"
+banner="${banner_template/__TICKET_CLAUSE__/$ticket_clause}"
+banner="${banner/__LOOKUP__/$lookup_label}"
+banner="${banner/__INVESTIGATOR__/$investigator_label}"
+banner="${banner/__MODEL_CLAUSE__/$model_clause}"
+printf '%s\n' "$banner"
 exit 0
