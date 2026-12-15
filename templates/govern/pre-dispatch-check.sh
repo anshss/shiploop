@@ -31,10 +31,12 @@
 #                            ticket targets; port the diff down instead of spawning a fresh-fix
 #                            worker.
 # Exit code is always 0 unless the invocation itself is malformed or a required tool is missing —
-# the verdict text on stdout is what a caller branches on, not the exit code. Every gate here is
-# fail-open by construction (an inconclusive check always resolves to "proceed"), matching the
-# standing posture: a false "skip"/"refuse" silently drops real work, so only POSITIVE evidence
-# ever short-circuits dispatch.
+# the verdict text on stdout is what a caller branches on, not the exit code. The checks on
+# external state (disk, git, gh, the hub diff) are fail-open: an inconclusive one resolves to
+# "proceed", because a false "skip"/"refuse" silently drops real work, so only POSITIVE evidence
+# short-circuits dispatch. Two gates are deliberately not fail-open: the proposed-solution gate
+# (gate 6) refuses a ticket with no proposal, and the plan checks (dependency, sub-repo, size,
+# precision) drop a member that fails one from its batch, named with its reason.
 #
 # Gates, in order:
 #   0. disk pre-flight           (GOVERN_MIN_FREE_GB, default 5GB), a full disk must not
@@ -268,7 +270,7 @@ pdc_gate_one() {
 
   # ── 9. preserved-worktree note (informational only, stderr; never a verdict) ──────────────
   # A prior attempt's worktree survives on disk when that attempt failed or timed out
-  # (worker-prompt.md has a worker preserve it, and keep appending findings to .governor-notes.md
+  # (worker.md has a worker preserve it, and keep appending findings to .governor-notes.md
   # there as it works). Surface one for THIS ticket so the caller can hand it to
   # `worktree/new.sh --adopt` instead of a cold retry, advisory only, exactly like the overlap
   # nudge above: it never changes proceed/skip/refuse, and a lookup failure here is silent.

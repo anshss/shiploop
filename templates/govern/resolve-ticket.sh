@@ -12,7 +12,7 @@
 #   --no-merge   skip the CI-await + merge steps for a PR the OPERATOR already merged (or
 #                deliberately left open) by hand — go straight to landing.
 #   stdin        optional when governor/reports/<N>.json exists (stdin wins when given). The worker's JSON report, the EXACT shape land-resolution.sh consumes:
-#                .pr, .prs[], .status, .lessonPatch, .newTickets[], .validation.*
+#                .prs[] (a legacy .pr is still read), .status, .lessonPatch, .newTickets[], .validation.*
 #                Accepted `.pr` shapes (an ambiguous contract once let a present-but-
 #                unparseable `.pr` silently land as "no PR", deleting a queue block with the PR
 #                still open, unmerged):
@@ -136,7 +136,7 @@ done
 # The report comes from stdin when stdin carries one (it always wins), else from the report file the
 # SubagentStop capture wrote for this ticket. A terminal stdin is never read: there is nothing to wait for.
 REPORT_FILE="$GOVERNOR_DIR/reports/$N.json"
-REPORT_SHAPE='{ status, pr: { repo, number, url } | number, validation, newTickets[] }'
+REPORT_SHAPE='{ status, prs: [{ repo, number, url }], validation, newTickets[] }'
 report=""
 if [[ ! -t 0 ]]; then report="$(cat)"; fi
 report_src="stdin"
@@ -150,8 +150,29 @@ jq -e . >/dev/null 2>&1 <<<"$report" || govern::die "resolve-ticket #$N: the rep
 status="$(jq -r '.status // "failed"' <<<"$report" 2>/dev/null || echo failed)"
 if [[ "$status" != "resolved" ]]; then
   echo "resolve-ticket #$N: report status is '$status', not 'resolved' — nothing to land. Read the worker's own output/escalation and handle it directly." >&2
+  _esc="$(jq -r '.escalation // empty | if type == "object" then (to_entries | map("  \(.key): \(.value | if type == "string" then . else tojson end)") | join("\n")) else tostring end' <<<"$report" 2>/dev/null || true)"
+  [[ -z "$_esc" ]] || printf 'resolve-ticket #%s: the worker'"'"'s escalation:\n%s\n' "$N" "$_esc" >&2
   exit 2
 fi
+
+# What the worker says it delivered against the ticket's Done-when clauses, printed beside them for
+# the advisor to compare before anything lands. Prints only: it never refuses a resolve. A report
+# with neither `doneWhen` nor `mainCheckout` prints nothing.
+rt_print_delivery_notes() {
+  local dw mc clauses
+  dw="$(jq -r '(.doneWhen // []) | if type == "array" then .[] else empty end
+    | if type == "object" then "  [\(.verdict // "?")] \(.clause // "") -- \(.evidence // "")" else "  \(.)" end' <<<"$report" 2>/dev/null || true)"
+  if [[ -n "$dw" ]]; then
+    clauses="$(govern::ticket_block "$N" "$TICKETS_FILE" 2>/dev/null \
+      | awk '/^[[:space:]]*(-[[:space:]]+)?[*]{0,2}Done when/{g=1; sub(/^[^:]*:[*]{0,2}[[:space:]]*/, ""); if (NF) print; next} g && /^[*][*][A-Za-z][^*]*:?[*][*]/{exit} g && /^---[[:space:]]*$/{exit} g && NF{print}' || true)"
+    printf 'resolve-ticket #%s: the ticket'"'"'s Done-when clauses:\n%s\n' "$N" "${clauses:-  (none found in the ticket block)}" >&2
+    printf 'resolve-ticket #%s: the worker'"'"'s doneWhen verdicts:\n%s\n' "$N" "$dw" >&2
+  fi
+  mc="$(jq -r '(.mainCheckout // []) | if type == "array" then .[] else empty end | "  \(.)"' <<<"$report" 2>/dev/null || true)"
+  [[ -z "$mc" ]] || printf 'resolve-ticket #%s: the worker edited gitignored files in the main checkout (not committed, review them):\n%s\n' "$N" "$mc" >&2
+  return 0
+}
+rt_print_delivery_notes
 
 # ── Normalize/validate the reported `.pr` shape, or REFUSE ─────────────────────────────────────
 # A present-but-unparseable `.pr` (a bare integer, a malformed object, any other shape) used to
@@ -204,8 +225,7 @@ rt_history_enrich() { # -> json extra fields (tokens/costUsd/model/effort/attemp
     [[ -n "$extra" ]] || extra='{}'
   fi
   local repos nrepos nself _r churn
-  repos="$(printf '%s' "$report" | jq -c '[ (.pr // empty), (.prs // [])[] ]
-    | map(.repo // empty) | map(select(. != "")) | unique' 2>/dev/null || echo '[]')"
+  repos="$(govern::report_prs - <<<"$report" | jq -sc 'map(.repo // empty) | map(select(. != "")) | unique' 2>/dev/null || echo '[]')"
   [[ "$repos" == "null" || -z "$repos" ]] && repos='[]'
   churn='null'
   nrepos="$(printf '%s' "$repos" | jq 'length' 2>/dev/null || echo 0)"
@@ -244,11 +264,12 @@ rt_record_history() { # status note
 }
 
 # ── 1. PR-hygiene backstop ──────────────────────────────────────────────────────────────────────
-# Scoped to the single reported .pr: a multi-repo ticket's OTHER PRs are handled by the merge
+# Scoped to the first reported PR: a multi-repo ticket's OTHER PRs are handled by the merge
 # loop below, not by this scrub.
-_pr_num="$(jq -r '.pr.number // ""' <<<"$report" 2>/dev/null || true)"
-_pr_url="$(jq -r '.pr.url // ""' <<<"$report" 2>/dev/null || true)"
-_pr_repo="$(jq -r '.pr.repo // ""' <<<"$report" 2>/dev/null || true)"
+_pr_first="$(govern::report_prs - <<<"$report" | sed -n '1p')"
+_pr_num="$(jq -r '.number // ""' <<<"${_pr_first:-null}" 2>/dev/null || true)"
+_pr_url="$(jq -r '.url // ""' <<<"${_pr_first:-null}" 2>/dev/null || true)"
+_pr_repo="$(jq -r '.repo // ""' <<<"${_pr_first:-null}" 2>/dev/null || true)"
 if [[ -n "$_pr_num" ]]; then
   _pr_slug="$(printf '%s' "$_pr_url" | sed -nE 's#https?://github.com/([^/]+/[^/]+)/pull/.*#\1#p')"
   [[ -n "$_pr_slug" ]] || _pr_slug="$(govern::repo_slug "$_pr_repo" 2>/dev/null || true)"
@@ -438,8 +459,8 @@ else
   # "resolved" row. Exit 13, NOT 12: the queue foreign-changes guard above owns 12 (two different
   # refusals sharing one code would make callers unable to tell "tickets.md is dirty" from "the
   # report's PR never reached the merge set"). Documented in the exit-code table in the header.
-  if [[ "$(jq -r '((.pr // null) != null) or ((.prs // []) | length > 0)' <<<"$report" 2>/dev/null || echo false)" == "true" ]]; then
-    echo "resolve-ticket #$N: the report NAMES a PR ($(jq -r '[ (.pr // empty), ((.prs // [])[]) ] | map(select(. != null)) | map("\(.repo // "?")#\(.number // "?")") | join(", ")' <<<"$report" 2>/dev/null || echo '?')) but the merge path collected no PR to merge: the two consumers of the same field disagree. NOT landing: the queue block stays, nothing was merged. Check the repo name against the configured repos (and any collect_ticket_prs warning above), fix the report, then re-run: or merge by hand and re-run with --no-merge." >&2
+  if [[ -n "$(govern::report_prs - <<<"$report")" ]]; then
+    echo "resolve-ticket #$N: the report NAMES a PR ($(govern::report_prs - <<<"$report" | jq -rs 'map("\(.repo // "?")#\(.number // "?")") | join(", ")' 2>/dev/null || echo '?')) but the merge path collected no PR to merge: the two consumers of the same field disagree. NOT landing: the queue block stays, nothing was merged. Check the repo name against the configured repos (and any collect_ticket_prs warning above), fix the report, then re-run: or merge by hand and re-run with --no-merge." >&2
     rt_record_history parked "reported PR did not reach the merge set"
     exit 13
   fi
@@ -555,7 +576,7 @@ _rs_changed=0
 # `gh`-verified/discovered PRs (govern::collect_ticket_prs), which can legitimately come back empty
 # in an environment that can't reach `gh` even though the worker genuinely reported a PR — that is
 # an environment limit, never evidence the resolve was empty.
-[[ "$(jq -r '((.pr // null) != null) or ((.prs // []) | length > 0)' <<<"$report" 2>/dev/null || echo false)" == "true" ]] && _rs_changed=1
+[[ -z "$(govern::report_prs - <<<"$report")" ]] || _rs_changed=1
 [[ "$ROOT_SCOPE_LANDED" == "1" ]] && _rs_changed=1
 [[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" == "true" ]] && _rs_changed=1
 if [[ "$_rs_changed" -ne 1 && "${GOVERN_ALLOW_EMPTY_RESOLVE:-0}" != "1" ]]; then
@@ -759,7 +780,7 @@ fi
 _rnote="${PR_DISPOSITIONS:-}"
 _rnote="${_rnote# }"
 [[ -n "$_rnote" ]] || _rnote="$(printf '%s\n' "$pr_lines" | awk -F'\t' 'NF>=2{printf "%s%s#%s",sep,$1,$2; sep=", "}')"
-[[ -n "$_rnote" ]] || _rnote="$(jq -r '.pr.url // ""' <<<"$report" 2>/dev/null || true)"
+[[ -n "$_rnote" ]] || _rnote="$(govern::report_prs - <<<"$report" | jq -rs '.[0].url // ""' 2>/dev/null || true)"
 rt_record_history resolved "$_rnote"
 
 # ── 5c. Post-landing state cleanup: the per-ticket runtime records this resolve just consumed.

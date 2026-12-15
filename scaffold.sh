@@ -512,7 +512,7 @@ component_govern() {
   chmod +x scripts/govern/*.sh
   # governor/*.md — refresh prompt templates only; preserve operator data.
   local mf
-  for mf in worker-prompt.md README.md sync-porter-prompt.md; do
+  for mf in README.md sync-porter-prompt.md; do
     [ -f "$T/governor/$mf" ] && cp "$T/governor/$mf" "governor/$mf"
   done
   # Never clobber the operator's data. decisions-log.md and improvements.md stopped being seeded

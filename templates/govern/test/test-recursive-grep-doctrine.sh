@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tripwire for the recursive-search doctrine in templates/governor/worker-prompt.md.
+# Tripwire for the recursive-search doctrine in templates/.claude/agents/worker.md.
 #
 # The doctrine says a tree search from the workspace root must run `command grep -r`, never bare
 # `grep`: Claude Code's injected `grep` shims `ugrep --ignore-files`, which honors the root
@@ -20,11 +20,11 @@ HUB="$(cd "$DIR/../../.." && pwd)"
 [ -f "$HUB/README.md" ] && [ -d "$HUB/templates/governor" ] || \
   { echo "SKIP: not running from a hub checkout ($HUB)" >&2; exit 77; }
 
-PAGE="$HUB/templates/governor/worker-prompt.md"
+PAGE="$HUB/templates/.claude/agents/worker.md"
 
 # The instruction itself: the qualified recursive form must be on the page.
 assert_contains "$(cat "$PAGE")" "command grep -r" \
-  "doctrine: worker-prompt.md instructs \`command grep -r\` for workspace-root tree searches"
+  "doctrine: worker.md instructs \`command grep -r\` for workspace-root tree searches"
 
 # The explanation must survive with the instruction: without the why, a reader "simplifies" the
 # qualifier away as noise and the silent-clean failure comes straight back. (The needle keeps the

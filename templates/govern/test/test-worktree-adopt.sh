@@ -8,12 +8,6 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
 set +e   # assert.sh sets -e; several calls below deliberately return non-zero
 
-# worker-prompt.md lives at a DIFFERENT path depending on where the suite runs from: the hub
-# (templates/governor) or a scaffolded workspace (<root>/governor). Resolve the first that
-# exists; if neither does, the suite is running from a layout that doesn't ship it, so skip
-# rather than fail on a path assumption.
-first_existing() { for p in "$@"; do [[ -f "$p" ]] && { printf '%s' "$p"; return 0; }; done; return 1; }
-
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 
 # ── Sandbox: a real meta-repo root (git, branch main) plus one real sub-repo ("alpha", also
@@ -102,14 +96,6 @@ if command -v lsof >/dev/null 2>&1; then
   assert_eq "$(cat "$T/wt/t99/alpha/wip.txt")" "dirty edit" "--adopt real-holder refusal: the dirty file is untouched"
 else
   printf 'skip - lsof not present, the real-holder detail case cannot run\n'
-fi
-
-# ── 6. worker-prompt.md documents how a worker treats notes found in an adopted tree. ─────────
-if WP="$(first_existing "$DIR/../../governor/worker-prompt.md" "$DIR/../../../governor/worker-prompt.md")"; then
-  assert_contains "$(cat "$WP")" "worktree:new -- <name> --adopt" "worker-prompt.md documents the --adopt flag ($WP)"
-  assert_contains "$(cat "$WP")" "not verified fact" "worker-prompt.md labels a prior attempt's notes as unverified ($WP)"
-else
-  printf 'skip - worker-prompt.md not present in this layout\n'
 fi
 
 assert_done

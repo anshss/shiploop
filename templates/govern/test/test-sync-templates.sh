@@ -76,22 +76,22 @@ bash "$TOOL" --mark >/dev/null
 rc=0; out="$(bash "$TOOL" --check)" || rc=$?
 assert_eq "$rc" "0" "after --mark, drift cleared → exit 0"
 
-# ── 6. the governor/ prompt dir is ALSO tracked — a worker-prompt change is drift+mirrored ─────
+# ── 6. the governor/ prompt dir is ALSO tracked — a sync-porter-prompt change is drift+mirrored ─────
 PROMPTS="$REPO/governor"; mkdir -p "$PROMPTS"
 PTPL="$TPL_ROOT/governor"; mkdir -p "$PTPL"
-echo 'prompt v1' > "$PROMPTS/worker-prompt.md"
-echo 'prompt v1' > "$PTPL/worker-prompt.md"
+echo 'prompt v1' > "$PROMPTS/sync-porter-prompt.md"
+echo 'prompt v1' > "$PTPL/sync-porter-prompt.md"
 git -C "$REPO" add -A; git -C "$REPO" commit -qm "chore: seed governor prompt"
 bash "$TOOL" --mark >/dev/null
 export GOVERN_PROMPTS_DIR="$PROMPTS" GOVERN_PROMPTS_TEMPLATE_DIR="$PTPL"
-echo 'prompt v2 — capability section' > "$PROMPTS/worker-prompt.md"
-git -C "$REPO" add -A; git -C "$REPO" commit -qm "docs(governor): worker-prompt capability section"
+echo 'prompt v2 — capability section' > "$PROMPTS/sync-porter-prompt.md"
+git -C "$REPO" add -A; git -C "$REPO" commit -qm "docs(governor): sync-porter-prompt capability section"
 rc=0; out="$(bash "$TOOL" --check)" || rc=$?
 assert_eq "$rc" "3" "governor/ prompt change → drift exit 3"
-assert_contains "$out" "worker-prompt capability section" "drift lists the governor commit"
+assert_contains "$out" "sync-porter-prompt capability section" "drift lists the governor commit"
 files="$(bash "$TOOL" --files)"
-assert_contains "$files" "governor/worker-prompt.md" "worker-prompt.md listed"
-assert_contains "$files" "mirrored" "worker-prompt.md classified mirrored"
+assert_contains "$files" "governor/sync-porter-prompt.md" "sync-porter-prompt.md listed"
+assert_contains "$files" "mirrored" "sync-porter-prompt.md classified mirrored"
 bash "$TOOL" --mark >/dev/null
 
 # ── 7. WIDENED SURFACE: a mirrored NON-govern change (worktree + a hook script) IS drift ─────────

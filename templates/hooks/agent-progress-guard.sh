@@ -71,7 +71,7 @@
 #       to `transcript_path` (the teammate's own, in case it fires inside the idling session
 #       itself) — same "absence of data is never evidence of doom" contract as everywhere else in
 #       this script, so an unrecognized shape degrades to silent exit 0 rather than a wrong verdict.
-#   The alarm is the whole remedy on this path: worker-prompt.md's doctrine (an idle notification
+#   The alarm is the whole remedy on this path: worker.md's doctrine (an idle notification
 #   is a question, never a result) is what actually closes the idle case — this hook only gives
 #   the advisor something to check against instead of nothing.
 #

@@ -151,9 +151,9 @@ if [[ "$ranlive" == "true" && -n "$evidence" ]]; then
   while IFS= read -r pr_disp; do
     [[ -n "$pr_disp" ]] || continue
     vr_pr_args+=(--pr "$pr_disp")
-  done < <(printf '%s' "$report" | jq -r '
-    ([ .pr ] + (.prs // [])) | map(select(. != null and ((.repo // "") != "")))
-    | map("\(.repo)#\(.number)" + (if (.url // "") != "" then " \(.url)" else "" end)) | .[]' 2>/dev/null || true)
+  done < <(govern::report_prs - <<<"$report" | jq -r '
+    select((.repo // "") != "")
+    | "\(.repo)#\(.number)" + (if (.url // "") != "" then " \(.url)" else "" end)' 2>/dev/null || true)
   # set -e safety: validation-record.sh calls govern::die on a bad argument and exits 0 printing
   # NOTHING when its kill switch (GOVERN_VALIDATION_RECORD=0) is set. Either would abort this whole
   # resolve mid-bookkeep -- BEFORE the tickets.md commit in step 4 -- if we let the failure or an
@@ -173,11 +173,10 @@ if [[ "$ranlive" == "true" && -n "$evidence" ]]; then
 fi
 
 # 4. Commit (in the dir holding tickets.md — the main checkout in real use), then publish.
-# A multi-repo ticket reports several PRs (.pr + .prs[]); list them all in the commit message
+# A multi-repo ticket reports several PRs (govern::report_prs); list them all in the commit message
 # so the resolve commit records every PR, not just the first.
-pr="$(printf '%s' "$report" | jq -r '
-  ([ .pr ] + (.prs // []))
-  | map(select(. != null and ((.repo // "") != "")))
+pr="$(govern::report_prs - <<<"$report" | jq -rs '
+  map(select((.repo // "") != ""))
   | (map("\(.repo)#\(.number)") | join(", "))
   | if . == "" then "?#0" else . end' 2>/dev/null || echo '?#0')"
 ( cd "$commit_dir"
@@ -234,7 +233,7 @@ pr="$(printf '%s' "$report" | jq -r '
 # in the resolve-commit message (greppable via `git log`).
 if [[ -n "$vdoc_rel" ]]; then
   HISTORY_FILE="$GOVERNOR_DIR/ticket-history.jsonl"
-  pr_json="$(printf '%s' "$report" | jq -c '([ .pr ] + (.prs // [])) | map(select(. != null and ((.repo // "") != "")))' 2>/dev/null || echo '[]')"
+  pr_json="$(govern::report_prs - <<<"$report" | jq -sc 'map(select((.repo // "") != ""))' 2>/dev/null || echo '[]')"
   printf '{"ticket":%s,"status":"resolved","kind":"validation-evidence","prs":%s,"validationDoc":%s,"evidence":%s,"ts":%s}\n' \
     "$N" "$pr_json" "$(jq -Rn --arg s "$vdoc_rel" '$s')" "$(jq -Rn --arg s "$evidence" '$s')" "$(date +%s)" \
     >> "$HISTORY_FILE" 2>/dev/null \

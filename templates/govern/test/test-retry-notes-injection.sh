@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Retry memory: the scratchpad (.governor-notes.md) a worker writes during an attempt is git-ignored
 # (never lands in a PR) and every worker is told to write it as it goes, so a retry has something to
-# read. The injection of a preserved worktree's notes into a re-dispatched worker's prompt lived in
-# the headless dispatch launcher, retired along with it.
+# read.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -20,12 +19,7 @@ if gi="$(first_existing "$DIR/../../gitignore" "$DIR/../../../.gitignore")"; the
 else
   printf 'skip - gitignore not present in this layout\n'
 fi
-# And every worker is told to write it (otherwise a retry has nothing to read).
-if wp="$(first_existing "$DIR/../../governor/worker-prompt.md" "$DIR/../../../governor/worker-prompt.md")"; then
-  assert_contains "$(cat "$wp")" ".governor-notes.md" \
-    "worker prompt instructs the worker to record findings to the scratchpad ($wp)"
-else
-  printf 'skip - worker-prompt.md not present in this layout\n'
-fi
+# And every worker is told to write it (otherwise a retry has nothing to read): worker.md carries the
+# doctrine, so test-worker-agent-doctrine.sh pins the scratchpad instruction there.
 
 assert_done

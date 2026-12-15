@@ -18,7 +18,7 @@
 # a failure as success.
 #
 # --adopt hands back an EXISTING path at $WORKTREE_BASE/<name> instead of erroring, for a retry
-# that wants the worktree a prior attempt on the same ticket left behind (worker-prompt.md has a
+# that wants the worktree a prior attempt on the same ticket left behind (worker.md has a
 # worker preserve that tree on failure/timeout and append findings to .governor-notes.md in it, so
 # a retry starting there skips re-deriving what the prior attempt already worked out). Off by
 # default: without the flag an existing path is still a hard error, because silently reusing a

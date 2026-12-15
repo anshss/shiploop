@@ -39,9 +39,7 @@ self-correcting and does not clear the bar, **delete it rather than demote it**.
 | `npm run worktree:rm -- <slug>` | Clean up + remove a worktree, free its slot |
 | `npm run worktree:status` | List allocated worktree slots |
 | `npm run worktree` | Worktree dispatcher (`new` / `rm` / `status` / `exec`) |
-| *(say "work on 42 51")* | `npm run govern:pre-dispatch -- <N>` gates it, a `worker` subagent runs it, one ticket at a time |
-| `npm run govern:health` | Governor health audit |
-| `npm run govern:dry-run -- <N>` | Rehearse one ticket end to end, nothing merged or committed |
+| *(say "work on 42 51")* | `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` gates it and cuts the packet, a `worker` subagent runs it |
 | `npm run govern:trim` | Evidence-based CLAUDE.md trim: auto-move provably dead or duplicate blocks, propose the rest |
 | `npm run govern:externalize` | File open Low-severity tickets as public issues (no-op until opted in) |
 | `npm run govern:validations` | Run the governor validation suite |
@@ -73,12 +71,12 @@ answer needs more than one or two file reads, delegate; if you already know the 
 
 A **worker** is the trim, single-ticket session that resolves one `## #N` end to end and opens one
 PR: `Agent(subagent_type: "worker")` from a live session. The scaffolded definition at
-`.claude/agents/worker.md` pins the tool set and the Claude default model in frontmatter and points at the canonical doctrine, `governor/worker-prompt.md`, rather than
-restating it. The run shows up in the session UI with live token counts and an openable transcript,
+`.claude/agents/worker.md` pins the tool set and the Claude default model in frontmatter and is the whole worker doctrine; the dispatch packet adds only per-ticket data and the operator's standing rules, and `worker-retry.md` is generated from it. The run shows up in the session UI with live token counts and an openable transcript,
 and its structured report comes back to the driver. Dispatch it with
-`npm run govern:dispatch -- <N>[,<N>...] [--model <model>]`, which runs the gates (the
-scripts own that list, read `pre-dispatch-check.sh` rather than a copy of it here), prints their
-verdict and the exact `Agent` call. The model comes from the session's family and the advisor names
+`npm run govern:dispatch -- <N>[,<N>] [--model <id>]`, the front door: `govern:pre-dispatch` and
+`govern:dispatch-packet` are its internal steps (the scripts own the gate list, read
+`pre-dispatch-check.sh` rather than a copy of it here), and the spawn hook cuts a packet as the
+fallback when a worker is spawned directly. It prints the gates' verdict and the exact `Agent` call. The model comes from the session's family and the advisor names
 a different one per dispatch when the work needs it (the family's models, see CONFIGURATION.md);
 nothing escalates it automatically. `npm run govern:status` shows what is running.
 
@@ -106,8 +104,8 @@ one of them. Piping the worker's report into `npm run govern:resolve -- <N>` is 
 root repo only, and a meta-repo's nested sub-repo `.git` directories do not come along, leaving a
 tree that cannot commit or push. `npm run worktree:new -- t<N>` allocates the real thing.
 
-**Why dispatch carries pre-approvals.** A worker that asks you a question holds its turn until
-a notification wakes you, so it waits a full advisor turn for the reply; a decision written into the
+**Why dispatch carries pre-approvals.** A worker that asks you a question (`SendMessage`, then it stops and
+waits) holds its turn until a notification wakes you, so it waits a full advisor turn for the reply; a decision written into the
 ticket's `**Pre-approvals:**` ("if X, do Y") is one it never has to ask. A worker that reaches its
 `maxTurns` stops with its context kept; resuming it is your decision, and a long ticket is better
 split in two.

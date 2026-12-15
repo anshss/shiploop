@@ -125,7 +125,7 @@ assert_contains "$out" '"decision":"block"' "no baseline + dirty tree → absolu
 
 # ── 12. GOVERN_RUN=1 (a dispatch worker's spawn) exits silently, even on a scenario that fires
 #        without it. Same setup as case 2 (new work after a clean baseline blocks), GOVERN_RUN=1
-#        added: a dispatch worker's own prompt (governor/worker-prompt.md) forbids editing
+#        added: a dispatch worker's own prompt (.claude/agents/worker.md) forbids editing
 #        queue/tickets.md, so this hook must never order it to reconcile. Case 2 above already
 #        proves the other half: GOVERN_RUN unset still blocks a normal interactive session.
 T="$(mk_sandbox)"

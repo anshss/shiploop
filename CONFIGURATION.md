@@ -127,9 +127,6 @@ environment variables if you need to change one.
 | `GOVERN_PROPOSAL_GATE` | `1` (on) | Refuses a worker dispatch on a ticket that carries no `**Proposed solution:**`: `templates/govern/pre-dispatch-check.sh` prints `refuse:`, and `templates/hooks/router-posture-guard.sh` denies the in-session `Agent` call. Deciding what the change is belongs to the advisor session, so a worker handed a bare problem statement re-derives it at the wrong tier. `0` turns both off. The hook degrades to allow whenever it cannot resolve the ticket, so it refuses only a ticket it can read |
 | `GOVERN_MERGE_BRANCH_GUARD` | `0` (off) | Opt-in third check of the auto-merge guard (`govern::pr_automerge_allowed`); the author and fork checks always apply. `1` requires the PR head branch must match `GOVERN_MERGE_BRANCH_RE` (default `^(ticket-[0-9]+\|sync-auto-.*)$`), or on a public repo `GOVERN_MERGE_BRANCH_RE_PUBLIC` (default adds `sl-<12 hex>`); a mismatch blocks as `bad-branch` (`merge-pr.sh` exit 5). Unset or `0` leaves only the author and fork checks |
 | `GOVERN_STEER_CAP` | `12` | Per-session cap on messages the advisor sends DOWN to workers it dispatched (`templates/hooks/advisor-steer-guard.sh`). Past this many, the next `SendMessage` to a worker is denied with instructions to rewrite the ticket's proposal and re-dispatch instead: turn-by-turn steering is the premium session implementing through a proxy. A worker messaging up, a message to `main`, and `lookup`/`investigator` children are never counted. `0` disables the cap |
-| `GOVERN_ADVISOR` | `0` (off) | Master switch for the worker-to-advisor consult budget (`templates/govern/advisor-consult.sh`). While off, every `claim` denies with reason `disabled` and writes no ledger, so the mechanism is a complete no-op until an operator turns it on |
-| `GOVERN_ADVISOR_PER_WORKER` | `2` | Consults one worker may claim for one ticket. The worker itself overrides it per dispatch via `GOVERN_ADVISOR_BUDGET`, derived from the ticket's precision grade (`open` 3, scoped 2, `stated` 1) |
-| `GOVERN_ADVISOR_PER_SESSION` | `6` | Consults all workers sharing one session key may claim between them, the ceiling that stops a run of cheap workers from adding up to an expensive one |
 | `GOVERN_RULES_ON_TOUCH` | `1` (on) | The advisory PreToolUse hook (`templates/hooks/rules-on-touch.sh`) that delivers a rule pack just-in-time when you touch the surface it governs (`shell`, `worklist`, `git`, `pr`, `release`, `govern`). `0` silences it entirely |
 | `GOVERN_RULES_MAX_PACKS` | `2` | Per-call cap on how many rule packs `rules-on-touch.sh` may deliver at once. A pack the cap skips is not stamped, so it still fires on a later call |
 | `GOVERN_RULES_ON_TOUCH_PACKS` | _(unset)_ | Comma-list restricting `rules-on-touch.sh` to the named packs (debugging and tests) |
@@ -213,7 +210,7 @@ A launcher selects one with `SHIPLOOP_MODEL_PROFILE=<family>` (the installer bel
   family model or none. Claude Code's bundled `deep-research` pins no model and already runs on the
   session's.
 - **Dispatch.** `npm run govern:dispatch -- <N> [--role <worker|worker-retry>] [--model <id>]`: the
-  packet records `Role:` and, with `--model`, `Model: <id>`; the printed `Agent` call names the
+  printed `Agent` call names the
   role's type, carries no `model` param, and its prompt starts with the `Model: <id>` line. `--model`
   takes a `PICKER` model; an alias is refused with the family's models listed. `worker-retry` is the
   worker on its one retry, on the family's top model; `investigator-retry` is the investigator's.

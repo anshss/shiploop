@@ -173,3 +173,8 @@ governor/.sync-port-fail-counts
 logs/govern/lever-events.jsonl
 logs/govern/last-session.md
 logs/govern/.batch-current
+
+# The worker doctrine is .claude/agents/worker.md alone (worker-retry.md is generated from it), and
+# the worker-to-advisor channel is a plain SendMessage: the claim/record consult ledger is gone.
+governor/worker-prompt.md
+scripts/govern/advisor-consult.sh

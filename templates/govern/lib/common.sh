@@ -41,7 +41,7 @@ GOVERNOR_DIR="$WS_ROOT/governor"
 # deliberate handoffs) stay documented in CONFIGURATION.md.
 PREFERENCES_FILE="$GOVERNOR_DIR/preferences.md"
 ESCALATIONS_FILE="$GOVERNOR_DIR/escalations.md"
-WORKER_PROMPT_FILE="$GOVERNOR_DIR/worker-prompt.md"
+
 # The live + parked queues live in one folder at the meta-repo root: queue/.
 QUEUE_DIR="$WS_ROOT/queue"
 TICKETS_FILE="$QUEUE_DIR/tickets.md"
@@ -134,7 +134,7 @@ govern::tickets_relpath() { # -> path relative to the meta-repo root
 # ── Gotcha injection ────────────────────────────────────────────────────────────
 # A worker's cwd at session start is the META-repo worktree root, so Claude Code's project-memory
 # auto-load only ever picks up the ROOT CLAUDE.md — a sub-repo's own CLAUDE.md two directories down
-# is never auto-loaded, and worker-prompt.md's "read the sub-repo CLAUDE.md" line is a pointer the
+# is never auto-loaded, and worker.md's "read the sub-repo CLAUDE.md" line is a pointer the
 # worker has to act on itself. This is the mechanical half of closing that: an author tags a
 # CLAUDE.md or learnings.md entry with the files it's about, and the tagged text gets INLINED into
 # the dispatch prompt for a ticket that actually names those files, instead of relying on the
@@ -1290,7 +1290,7 @@ govern::out_of_scope_tickets() { # [tickets-file] -> "N\twhere" lines
 # ── lesson placement gate ────────────────────────────────────────────────────
 # Root CLAUDE.md is re-sent on EVERY turn of every session; a lessonPatch whose subject is really ONE
 # sub-repo's internals (not a cross-cutting harness/workspace rule) permanently taxes every session,
-# including ones that never touch that sub-repo. worker-prompt.md already TELLS workers to file such
+# including ones that never touch that sub-repo. worker.md already TELLS workers to file such
 # lessons inside their own PR instead of `lessonPatch` — but that is a text instruction a worker can
 # get wrong, and it produced monotonic root-CLAUDE.md growth in practice (measured: one fleet's root
 # file went 7,319 → 47,075 B; another needed two manual emergency trims). This is the code-level
@@ -1406,7 +1406,7 @@ govern::validation_gate_action() { # report-json -> park-no-evidence | park-gate
 }
 
 # ── "is this a validation ticket?" — the recognizer behind that gate ────────
-# MUST stay in sync with the four tells worker-prompt.md gives the worker ("Validation / test /
+# MUST stay in sync with the four tells worker.md gives the worker ("Validation / test /
 # 'does X actually work' tickets"). It previously drifted: an inline grep at the old call site matched
 # only tells 1-2 and the "live-verif" half of tell 3, so a ticket like
 #   ## #50 — Confirm the payment webhook actually works
@@ -1425,7 +1425,7 @@ govern::is_validation_ticket() { # ticket-block -> rc 0 if it is a validation/sp
 
 # ── the STRICT half: structured fields only, no prose ───────────────────────────────────────────
 # govern::is_validation_ticket above is a RECOGNIZER: it stays broad (all four tells, prose
-# included) because worker-prompt.md tells the WORKER to self-recognize a validation ticket off
+# included) because worker.md tells the WORKER to self-recognize a validation ticket off
 # the same four tells, and the two must never drift. But a script deciding whether to BLOCK a
 # resolution is a different question: "Live-verif"/"actually work"/"PASS/FAIL" appearing anywhere
 # in a ticket's prose is the guard GUESSING the advisor's intent from wording, not a fact it can
@@ -1458,146 +1458,6 @@ govern::tickets_missing_validation_doc() { # [tickets-file] [meta-root] -> "N" l
       printf '%s\n' "$n"
     done < <(grep -oE '^##[[:space:]]+#[0-9]+' "$f" 2>/dev/null | grep -oE '[0-9]+')
   fi
-  return 0
-}
-
-# ── advisor consult ──────────────────────────────────────────────────────────────────────────────
-# A sonnet worker that reaches a decision it cannot make asks the advisor session that wrote its
-# proposal, receives an answer, and continues at sonnet. The budget for asking is script-owned, so
-# the cap is a mechanism rather than prompt text. Same shape as govern::gotcha_block:
-# THE one implementation, reached through a thin CLI wrapper (advisor-consult.sh). A launcher can
-# inject the gotchas block IN ADVANCE because it is static text known before dispatch; a consult is
-# a LIVE decision only the running worker can make mid-session, so there is nothing for a launcher
-# to precompute here: the worker calls `advisor-consult.sh` itself, at the moment it needs it.
-# There is no launcher to export GOVERN_ADVISOR_BUDGET for it, so the worker reads the ticket's
-# own precision grade and sets it inline on the `claim` invocation itself; if the grade is
-# genuinely unreadable, govern::advisor_claim falls back to the plain GOVERN_ADVISOR_PER_WORKER
-# default rather than being permanently zero-budgeted.
-#
-# Bounded by construction: GOVERN_ADVISOR=0 is the kill switch, default OFF everywhere
-# (test/assert.sh pins it explicitly, matching GOVERN_GOTCHA_INJECT's own idiom): with it off,
-# `claim` denies immediately and writes NOTHING, a true no-op. Two independent numeric caps: per
-# WORKER (this ticket's own flat ledger, so it accumulates across retries rather than resetting) and
-# per SESSION (every ticket sharing one CLAUDE_CODE_SESSION_ID, which is the case that matters in
-# practice: one human session can dispatch many worker subagents across many tickets, and the
-# per-session cap is what bounds the total interruption the advisor takes from all of them). A missing session key degrades to the per-worker
-# cap LOUDLY (govern::log), never silently unbounded. A missing/absent ledger file means ZERO
-# consults used so far, never a denial: "no evidence" is not "no budget".
-#
-# The flat ledger path ($LOG_ROOT/ticket-N/advisor.jsonl, never run-scoped) is deliberate: nothing
-# sets GOVERN_RUN_DIR any more, so there is no run to scope this ledger under even for a caller
-# that still sets it.
-govern::advisor_ledger_path() { # <N> -> the flat advisor.jsonl path for this ticket (dir mkdir -p'd)
-  local n="${1:?ticket number required}"
-  local dir="$LOG_ROOT/ticket-$n"
-  mkdir -p "$dir" 2>/dev/null || true
-  printf '%s/advisor.jsonl' "$dir"
-}
-
-# The session key. GOVERN_ADVISOR_SESSION_KEY is a test seam (hermetic tests can't rely on a real
-# CLAUDE_CODE_SESSION_ID); CLAUDE_CODE_SESSION_ID is what a real running session actually carries.
-govern::advisor_session_key() { # -> the session key, or "" when none is available
-  printf '%s' "${GOVERN_ADVISOR_SESSION_KEY:-${CLAUDE_CODE_SESSION_ID:-}}"
-}
-
-govern::advisor_used_worker() { # <ledger-file> -> count of "claim" rows in THIS ticket's ledger
-  local f="$1" n
-  [[ -f "$f" ]] || { printf '0'; return 0; }
-  n="$(jq -s '[.[] | select(.event=="claim")] | length' "$f" 2>/dev/null)" || n=0
-  [[ "$n" =~ ^[0-9]+$ ]] || n=0
-  printf '%s' "$n"
-  return 0
-}
-
-govern::advisor_used_session() { # <session-key> -> count of "claim" rows across ALL tickets' ledgers
-  local key="$1" total=0 f n
-  [[ -n "$key" ]] || { printf '0'; return 0; }
-  for f in "$LOG_ROOT"/ticket-*/advisor.jsonl; do
-    [[ -f "$f" ]] || continue
-    n="$(jq -s --arg k "$key" '[.[] | select(.event=="claim" and .sessionId==$k)] | length' "$f" 2>/dev/null)" || n=0
-    [[ "$n" =~ ^[0-9]+$ ]] || n=0
-    total=$(( total + n ))
-  done
-  printf '%s' "$total"
-  return 0
-}
-
-# govern::advisor_claim <N> [<question>] [<turn>] -> prints ONE JSON decision line; rc 0 = allow,
-# rc 1 = deny. `claim` OPENS the ledger entry (reserves one budget unit up front, so a worker cannot
-# dodge the cap by never calling `record`); `record` (below) closes it with what came back.
-govern::advisor_claim() { # <N> [<question>] [<turn>]
-  local n="${1:?ticket number required}" question="${2:-}" turn="${3:-}"
-  local ledger; ledger="$(govern::advisor_ledger_path "$n")"
-  if [[ "${GOVERN_ADVISOR:-0}" != "1" ]]; then
-    jq -nc '{decision:"deny",reason:"disabled"}'
-    return 1
-  fi
-  local worker_cap session_cap key used_worker used_session wr sr
-  worker_cap="${GOVERN_ADVISOR_BUDGET:-${GOVERN_ADVISOR_PER_WORKER:-2}}"
-  session_cap="${GOVERN_ADVISOR_PER_SESSION:-6}"
-  key="$(govern::advisor_session_key)"
-  used_worker="$(govern::advisor_used_worker "$ledger")"
-  if [[ -z "$key" ]]; then
-    govern::log "advisor consult #$n: no session key available (CLAUDE_CODE_SESSION_ID unset), degrading the per-session cap to the per-worker cap rather than treating it as unbounded"
-    used_session="$used_worker"
-    session_cap="$worker_cap"
-  else
-    used_session="$(govern::advisor_used_session "$key")"
-  fi
-  wr=$(( worker_cap - used_worker )); if [[ "$wr" -lt 0 ]]; then wr=0; fi
-  sr=$(( session_cap - used_session )); if [[ "$sr" -lt 0 ]]; then sr=0; fi
-  if [[ "$used_worker" -ge "$worker_cap" ]]; then
-    jq -nc --argjson wr 0 --argjson sr "$sr" \
-      '{decision:"deny",reason:"worker-budget-exhausted",workerRemaining:$wr,sessionRemaining:$sr}'
-    return 1
-  fi
-  if [[ "$used_session" -ge "$session_cap" ]]; then
-    jq -nc --argjson wr "$wr" --argjson sr 0 \
-      '{decision:"deny",reason:"session-budget-exhausted",workerRemaining:$wr,sessionRemaining:$sr}'
-    return 1
-  fi
-  # No advisorModel is issued. Nothing ever spawns an advisor: the worker asks the session
-  # that wrote the proposal, and an unresolvable fork is an honest escalation instead.
-  local max_tokens consult_id wr2 sr2
-  max_tokens="${GOVERN_ADVISOR_MAX_TOKENS:-4000}"
-  consult_id=$(( used_worker + 1 ))
-  wr2=$(( wr - 1 )); if [[ "$wr2" -lt 0 ]]; then wr2=0; fi
-  sr2=$(( sr - 1 )); if [[ "$sr2" -lt 0 ]]; then sr2=0; fi
-  jq -nc --argjson ts "$(date +%s)" --arg key "$key" --argjson cid "$consult_id" \
-     --arg q "$question" --arg turn "$turn" \
-     '{ts:$ts, event:"claim", consultId:$cid, sessionId:(if $key=="" then null else $key end),
-       question:(if $q=="" then null else $q end), turn:(if $turn=="" then null else $turn end)}' \
-     >> "$ledger" 2>/dev/null || true
-  jq -nc --argjson cid "$consult_id" --argjson mt "$max_tokens" \
-     --argjson wr "$wr2" --argjson sr "$sr2" \
-     '{decision:"allow",consultId:$cid,maxTokens:$mt,workerRemaining:$wr,sessionRemaining:$sr}'
-  return 0
-}
-
-# govern::advisor_record <N> <consultId> <model> <tokens> <answer-summary> -> closes the ledger
-# entry `claim` opened. Best-effort and always rc 0 once arguments parse: this is observability, not
-# a gate, so a logging hiccup must never fail a worker's own flow.
-govern::advisor_record() { # <N> <consultId> <model> <tokens> <answer>
-  local n="${1:?ticket number required}" cid="${2:?consultId required}"
-  local model="${3:-}" tokens="${4:-0}" answer="${5:-}"
-  local ledger; ledger="$(govern::advisor_ledger_path "$n")"
-  [[ "$tokens" =~ ^[0-9]+$ ]] || tokens=0
-  local worker_cap session_cap key used_worker used_session wr sr
-  worker_cap="${GOVERN_ADVISOR_BUDGET:-${GOVERN_ADVISOR_PER_WORKER:-2}}"
-  session_cap="${GOVERN_ADVISOR_PER_SESSION:-6}"
-  key="$(govern::advisor_session_key)"
-  used_worker="$(govern::advisor_used_worker "$ledger")"
-  if [[ -z "$key" ]]; then
-    used_session="$used_worker"; session_cap="$worker_cap"
-  else
-    used_session="$(govern::advisor_used_session "$key")"
-  fi
-  wr=$(( worker_cap - used_worker )); if [[ "$wr" -lt 0 ]]; then wr=0; fi
-  sr=$(( session_cap - used_session )); if [[ "$sr" -lt 0 ]]; then sr=0; fi
-  jq -nc --argjson ts "$(date +%s)" --argjson cid "$cid" --arg m "$model" --argjson tok "$tokens" \
-     --arg a "$answer" --argjson wr "$wr" --argjson sr "$sr" \
-     '{ts:$ts, event:"record", consultId:$cid, model:$m, tokens:$tok, answer:$a,
-       workerRemaining:$wr, sessionRemaining:$sr}' >> "$ledger" 2>/dev/null || true
   return 0
 }
 
@@ -1994,18 +1854,34 @@ govern::find_all_prs() {
   done < <(govern::_repos_merge_first)
 }
 
+# the PR list of a worker report, read in ONE place: `.pr` (the first PR) followed by `.prs[]`,
+# deduplicated on repo and number. $1 is the report file (`-` or no argument reads stdin). Prints
+# one compact {repo,number,url} object per line, nothing when the report names no PR.
+govern::report_prs() {
+  local f="${1:--}" filter
+  filter='[(.pr // empty)] + (.prs // [])
+    | map(select(type == "object"))
+    | reduce .[] as $p ([]; if any(.[]; .repo == $p.repo and .number == $p.number) then . else . + [$p] end)
+    | .[] | {repo, number, url}'
+  if [[ "$f" == "-" ]]; then
+    jq -c "$filter" 2>/dev/null || true
+  else
+    jq -c "$filter" "$f" 2>/dev/null || true
+  fi
+  return 0
+}
+
 # the FULL, deduped, allowlisted-first PR set for ticket $1: the worker-reported PR(s) in the
-# report JSON $2 (the single `.pr` PLUS the multi-PR `.prs[]` array) UNION every open ticket-<N>
+# report JSON $2 (read through govern::report_prs) UNION every open ticket-<N>
 # head discovered across all repos. Deduped by repo#number (first occurrence wins, preserving its
 # url) and emitted in merge-then-human-merge order so an allowlisted repo always merges before any
 # human-merge sibling (anti-pattern #5). Prints "repo<TAB>number<TAB>url" lines; empty if the ticket
 # has no PR at all.
 govern::collect_ticket_prs() {
   local n="$1" report="$2" reported discovered all repo
-  reported="$(printf '%s' "$report" | jq -r '
-    ([ .pr ] + (.prs // []))
-    | map(select(. != null and ((.repo // "") != "") and ((.number // "") | tostring | length > 0)))
-    | .[] | "\(.repo)\t\(.number)\t\(.url // "")"' 2>/dev/null || true)"
+  reported="$(govern::report_prs - <<<"$report" | jq -r '
+    select((.repo // "") != "" and ((.number // "") | tostring | length > 0))
+    | "\(.repo)\t\(.number)\t\(.url // "")"' 2>/dev/null || true)"
   discovered="$(govern::find_all_prs "$n" 2>/dev/null || true)"
   all="$(printf '%s\n%s\n' "$reported" "$discovered" | awk -F'\t' 'NF>=2 && !seen[$1"#"$2]++')"
   [[ -n "$all" ]] || return 0

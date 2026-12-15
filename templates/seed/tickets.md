@@ -18,8 +18,9 @@ uncovered — fold them into open tickets by default, minting a new number only 
 independently dispatchable.
 
 The governor reads this file when you DISPATCH a ticket by number
-(`pre-dispatch-check.sh` → `dispatch-packet.sh` → a worker → `resolve-ticket.sh`, or just say "work
-on 42"), and deletes the entry on resolve. Nothing is selected for you: there is no backlog sweep.
+(`npm run govern:dispatch -- <N>[,<N>] [--model <id>]` is the front door; `govern:pre-dispatch` and
+`govern:dispatch-packet` are its internal steps; the spawn hook cuts a packet as the fallback when a
+worker is spawned directly; or just say "work on 42"), and deletes the entry on resolve. Nothing is selected for you: there is no backlog sweep.
 Naming several as one comma-joined PLAN (`pre-dispatch-check.sh 12,14`) sends them to ONE worker as a
 group, gated mechanically (dependency, sub-repo, size, precision; see `governor/README.md`'s
 "Batching" section); a bare number dispatches one worker on one ticket. Keep entries in the shape below
@@ -29,8 +30,11 @@ so the parser finds them.
 
 ### Optional per-ticket fields
 
-(none — the optional fields this section used to document are gone; a retired field on an existing
-ticket reads as plain text.)
+- `**Files:**` the repo-relative files the fix touches (each with a slash and an extension, no globs). A multi-ticket batch
+  (`govern:dispatch -- 12,14`) needs it: the batch checks measure shared files from this list, and a
+  batch whose members name none is limited to tiny `stated`-precision members.
+
+Any other retired field on an existing ticket reads as plain text.
 
 > **There is no `Model:` / `Effort:` field.** Model choice is made at dispatch, not at filing time:
 > the advisor runs `npm run govern:dispatch -- <N> --model <alias>` when the work needs more than the
