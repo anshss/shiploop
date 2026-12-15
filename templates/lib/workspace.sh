@@ -213,6 +213,10 @@ export GOVERN_GATE_ENV_STRIP="${GOVERN_GATE_ENV_STRIP:-}"
 # working probe on its next update. Callers degrade to the fail-safe (declared probe = LIVE) when
 # that lib is absent.
 export GOVERN_RUN_PROBE="${GOVERN_RUN_PROBE:-}"
+# GOVERN_HARNESS_AGENT_TYPES: comma list of saved subagent types this workspace defines itself (for
+# example a `lens` agent in .claude/agents). The router posture guard lets them through exactly
+# where it lets lookup/investigator/investigator-retry through. Empty (default) = built-ins only.
+export GOVERN_HARNESS_AGENT_TYPES="${GOVERN_HARNESS_AGENT_TYPES:-}"
 # GOVERN_QUEUE_FOREIGN_GUARD=0 turns off the refusal to commit queue/tickets.md while it holds
 # uncommitted changes the committing script did not make. Not exported here: the default (on) is
 # read where the check runs, so a workspace.sh that predates this knob behaves the same.

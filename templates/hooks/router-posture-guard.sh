@@ -280,6 +280,8 @@ if [ "$tool_name" = "Agent" ]; then
   # to route. `lookup`/`investigator`/`investigator-retry` are read-only BY THEIR OWN `tools:` line (Read,
   # Grep, Glob, Bash -- no Write/Edit/Agent), so this is provable from the type alone,
   # never a prompt-shape heuristic, and neither counts against the fan-out cap below.
+  # The built-in list is provably read-only; GOVERN_HARNESS_AGENT_TYPES (checked once workspace.sh is
+  # sourced below) adds saved subagent types the workspace defines itself and vouches for.
   case "$subagent_type" in
     lookup|investigator|investigator-retry) exit 0 ;;
   esac
@@ -331,6 +333,11 @@ if [ "$tool_name" = "Agent" ]; then
   [ -f "$prop_sh" ] || prop_sh="$SELF_ROOT/govern/ticket-proposal.sh"
   source "$SELF_ROOT/scripts/lib/workspace.sh" 2>/dev/null \
     || source "$SELF_ROOT/lib/workspace.sh" 2>/dev/null || true
+  if [ -n "$subagent_type" ] && [ -n "${GOVERN_HARNESS_AGENT_TYPES:-}" ]; then
+    case ",${GOVERN_HARNESS_AGENT_TYPES// /}," in
+      *",$subagent_type,"*) exit 0 ;;
+    esac
+  fi
   # Queue root: the GOVERN_WS_ROOT test seam wins when exported (mk_ws_stub always sets
   # it), so a test stub resolves its own queue instead of an inherited META_ROOT -- the
   # same pin lib/common.sh applies. Production sets no GOVERN_WS_ROOT and lands on META_ROOT.
