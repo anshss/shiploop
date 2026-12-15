@@ -710,6 +710,9 @@ b2a235d52001e3e624b274e5196d3e1e889fba3cc16d977768151e5ef8ad4a88  hooks/agent-pr
 aac0bb77d33a0e2d172c9b21a923ff7f106299c90a95b54bf920074fde64abb6  hooks/check-main-on-main.sh
 e22e637a571435811ba21594a7fbeec5070e5523ace649d1716fbd0c88ffaa9e  hooks/check-main-on-main.sh
 
+# -- hooks/child-usage-line.sh --
+e95aa78c0e6aeec26b6fe621c77420c7350a2b1789d1118e26b52a3562cf03c2  hooks/child-usage-line.sh
+
 # -- hooks/learnings-digest.sh --
 0898a49e9bd1c8bca15d783ae4184641bca175dc3f45b0e9736f8a6632e922fa  hooks/learnings-digest.sh
 131983f20a3b3f17f22f0e4ed5b89b9c9578f98ebd938f04c0b9c7b46953cdb7  hooks/learnings-digest.sh

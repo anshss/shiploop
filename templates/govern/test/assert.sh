@@ -69,6 +69,7 @@ export GOVERN_EVENTS=0               # fleet event log (lib/common.sh): OFF for 
 export GOVERN_OVERLAP_NUDGE=0        # dispatch-time overlap nudge: its own test opts back in
 export GOVERN_MERGED_PR_PROBE=0      # pre-dispatch merged-PR mirror probe (live gh): its own test opts back in
 export GOVERN_KEEP_BLOCK_UNTIL_MERGE=0  # keep the ticket block until the PR merges: its own test opts back in
+export GOVERN_CHILD_USAGE_LINE=0     # child-usage-line hook: its own test opts back in
 export GOVERN_GOTCHA_INJECT=0        # CLAUDE.md/learnings.md **Paths:** gotcha injection — several
                                       # existing tests (test-claudemd-trim.sh etc.) write their OWN CLAUDE.md at
                                       # the stub root for unrelated reasons; a coincidental `### `+`**Paths:**`

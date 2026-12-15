@@ -43,6 +43,7 @@ test-pipefail-shape-guard
 test-resolve-labs-select
 test-model-router
 test-model-family-line
+test-child-usage-line
 test-launcher-setup
 test-scaffold-retired-hooks
 test-fleet-monitor-stuck
