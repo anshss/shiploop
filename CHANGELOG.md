@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.20.46 - 2026-12-15
+
+### Changed
+
+**Internals: dead functions deleted, lesson routing split out with a visible failure, one migration refusal.**
+
+- Five functions with no non-test caller are deleted (`govern::otel_attrs`, `govern::severity_rank`, `govern::sync_port_collision_tickets`, `govern::cumulative_tokens`, `govern::model_max` in `lib/common.sh`; `wt_registry_alloc_slot` and `wt_registry_add` in the worktree registry, whose atomic path `wt_registry_alloc_and_register` covers). `claude_flag_parses` stays: it is the parse probe the next new CLI flag needs.
+- LessonPatch routing moves out of `land-resolution.sh` into `templates/govern/lesson-route.sh`, which resolve calls after landing; a lesson failure now prints at resolve level instead of only a log line, and the lesson commits separately under the booking lock with a CAS-retry push. The ladder-only fields are trimmed; `claudemd-trim.sh` stays manual-only and the dead `--enforce-budgets` mention is gone.
+- Migrations: `GOVERN_MIGRATE_CMD` and the apply path are deleted; one refusal covers any needed migration ("needs a prod migration (<name>): apply it by hand, then re-run with --no-merge"). The local-first carve-out keeps destructive migrations refusing.
+- `retryClass` had no writer and no doc mention left, so the history schema needed no edit.
+
 ## 1.20.45 - 2026-12-15
 
 ### Removed
