@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regression for the lesson placement gate: land-resolution.sh must NOT trust a
+# Regression for the lesson placement gate: lesson-route.sh must NOT trust a
 # worker's claim that a lessonPatch belongs at root — it re-derives placement from the lesson TEXT
 # via govern::lesson_placement (lib/common.sh) and redirects an unambiguously sub-repo-scoped lesson
 # to that sub-repo's own CLAUDE.md instead of letting it accrete on the always-on root file. The
@@ -9,7 +9,7 @@
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
-BK="$DIR/../land-resolution.sh"
+BK="$DIR/../lesson-route.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"   # REPOS=(alpha web) per assert.sh's default merge-csv
@@ -53,7 +53,7 @@ reset_all() {
 }
 
 run_bk() { # <report-json>
-  printf '%s' "$1" | GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" bash "$BK" 9 >/tmp/bk-out.$$ 2>/tmp/bk-log.$$
+  printf '%s' "$1" | GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" bash "$BK" 9 --title "some fixed bug" >/tmp/bk-out.$$ 2>/tmp/bk-log.$$
 }
 
 # ── 1. unambiguous single-sub-repo lesson (a path, one repo, no cross-cutting word) → REDIRECTED ──
@@ -114,7 +114,7 @@ reset_all
 lesson6='Always vendor the alpha/vendor/lockfile.json before running alpha/scripts/build.sh.'
 rpt6=$(jq -n --arg t "$lesson6" '{status:"resolved",pr:{repo:"alpha",number:1},newTickets:[],lessonPatch:{file:"CLAUDE.md",anchor:null,text:$t}}')
 printf '%s' "$rpt6" \
-  | GOVERN_TICKETS_FILE="$T/tickets.md" bash "$BK" 9 >/tmp/bk-out.$$ 2>/tmp/bk-log.$$
+  | GOVERN_TICKETS_FILE="$T/tickets.md" bash "$BK" 9 --title "some fixed bug" >/tmp/bk-out.$$ 2>/tmp/bk-log.$$
 assert_contains "$(cat "$T/CLAUDE.md")" "$lesson6" "push-fails: lesson FELL BACK to root CLAUDE.md"
 assert_not_contains "$(cat "$T/alpha/CLAUDE.md")" "$lesson6" "push-fails: alpha/CLAUDE.md NOT left with the lesson"
 assert_eq "$(cd "$T/alpha" && git status --porcelain | wc -l | tr -d ' ')" "0" "push-fails: alpha working tree left CLEAN (no dirty/half-applied edit)"

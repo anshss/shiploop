@@ -108,8 +108,9 @@ Backward compat: a workspace.sh predating this knob has no `GOVERN_AUTONOMY` lin
   is PR-only.
 - Hard-stops (always escalate): destructive git; prod data / destructive schema / secrets.
 - Doctrine gap → park + escalate.
-- Additive prod migration auto-applies **only if** `GOVERN_MIGRATE_CMD` is configured (else it parks
-  for a manual apply — it never merges code ahead of a schema it needs and forgets).
+- Any needed prod migration parks with ONE message: "apply it by hand, then re-run with
+  --no-merge" (an additive migration on a `GOVERN_LOCAL_FIRST_REPOS` repo ships as code in the
+  merged PR, so it never parks).
 
 ## Which model runs (chosen at dispatch, never escalated)
 - With no model profile the worker subagent runs `sonnet` by default (`model:` in

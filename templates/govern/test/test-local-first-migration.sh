@@ -2,7 +2,8 @@
 # Proof, re-targeted at resolve-ticket.sh (the loop purge moved this step here): on a
 # LOCAL-FIRST repo an ADDITIVE migration ships as auto-applying code (no deployed prod DB), so the
 # governor must NOT park it "apply migration to prod manually", it lands normally. A DESTRUCTIVE
-# migration on the same repo STILL escalates. Hermetic, resolve-ticket.sh sandboxed next to stubs of
+# migration on the same repo (like ANY migration off local-first repos) STILL refuses with the one
+# message. Hermetic, resolve-ticket.sh sandboxed next to stubs of
 # merge-pr.sh / await-ci.sh / land-resolution.sh, no network, no gh, no real push.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,7 +53,7 @@ report1='{"status":"resolved","pr":{"repo":"web","number":101,"url":"http://pr/1
 add_out="$( cd "$T1" && printf '%s' "$report1" | LANDED_LOG="$L1" bash "$T1/bin/resolve-ticket.sh" 1 2>&1 )"
 add_rc=$?
 assert_contains "$add_out" "ships as auto-applying code on local-first repo" "additive local-first migration is NOT parked"
-assert_eq "$(printf '%s' "$add_out" | grep -c 'no GOVERN_MIGRATE_CMD is configured')" "0" "no spurious manual-apply escalation (GOVERN_MIGRATE_CMD gate never fires)"
+assert_eq "$(printf '%s' "$add_out" | grep -c 'needs a prod migration')" "0" "no spurious manual-apply refusal for an additive local-first migration"
 assert_eq "$add_rc" "0" "additive local-first ticket resolves (exit 0)"
 assert_eq "$(landed_count "$L1")" "1" "additive local-first ticket lands (normal PR)"
 rm -rf "$T1"
@@ -63,7 +64,7 @@ L2="$T2/landed.log"; : > "$L2"
 report2='{"status":"resolved","pr":{"repo":"web","number":101,"url":"http://pr/1"},"prs":[],"migration":{"needed":true,"destructive":true,"name":"20260610_drop_x","note":"DROP COLUMN"}}'
 destr_out="$( cd "$T2" && printf '%s' "$report2" | LANDED_LOG="$L2" bash "$T2/bin/resolve-ticket.sh" 1 2>&1 )"
 destr_rc=$?
-assert_contains "$destr_out" "DESTRUCTIVE prod migration" "destructive migration still escalates on a local-first repo"
+assert_contains "$destr_out" "needs a prod migration (20260610_drop_x): apply it by hand, then re-run with --no-merge" "destructive migration still refuses on a local-first repo (the ONE message)"
 assert_eq "$destr_rc" "6" "destructive local-first ticket exits 6"
 assert_eq "$(landed_count "$L2")" "0" "destructive local-first ticket is parked (never lands)"
 rm -rf "$T2"

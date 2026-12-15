@@ -23,9 +23,9 @@ decision (`escalations.md`).
   Honors allowlisted-first merge order (the consumer waits anyway).
 - "Resolved" = PR opened, not merged. Governor (not worker) does `tickets.md`/`CLAUDE.md` bookkeeping
   in the main checkout.
-- Additive prod migration chain (only if `GOVERN_MIGRATE_CMD` set): merge → apply → verify → resolve.
-  Safe because old code ignores a new nullable/default column. Destructive migration → do NOT merge,
-  escalate.
+- A needed prod migration → refuse before landing with one message: apply it by hand, then re-run
+  with `--no-merge`. Additive migration on a `GOVERN_LOCAL_FIRST_REPOS` repo ships as code in the
+  merged PR and never refuses.
 
 ## Git & branching
 - Worktree-first for any code change; main checkout stays on `main` across every repo.

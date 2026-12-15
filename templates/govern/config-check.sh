@@ -153,7 +153,7 @@ opt_seen=()
 for k in GOVERN_MERGE_REPOS GOVERN_LOCAL_FIRST_REPOS \
          GOVERN_MODEL_CEILING GOVERN_SESSION_MODEL \
          GOVERN_EXTERNALIZE_LANE GOVERN_EXTERNALIZE_REPO GOVERN_EXTERNALIZE_SUBREPO \
-         GOVERN_EXTERNALIZE_LABELS WSP_LINT_FIX_CMD GOVERN_MIGRATE_CMD GOVERN_VERIFY_CMD \
+         GOVERN_EXTERNALIZE_LABELS WSP_LINT_FIX_CMD \
          GOVERN_UPSTREAM_HARNESS_REPO GOVERN_UPSTREAM_HARNESS_DIR \
          GOVERN_VERIFY_FILTER GOVERN_VERIFY_FILTER_MAX_LINES \
          GOVERN_EARLY_ABORT_TURNS GOVERN_EARLY_ABORT_REPEATS \
@@ -216,19 +216,6 @@ fi
 if [[ "${GOVERN_EXTERNALIZE_LANE:-0}" == "1" ]]; then
   if [[ -z "${GOVERN_EXTERNALIZE_REPO:-}" || -z "${GOVERN_EXTERNALIZE_SUBREPO:-}" ]]; then
     warn_only+=("GOVERN_EXTERNALIZE_LANE=1 but REPO/SUBREPO empty — lane no-ops (expected for pure-consumer instances)")
-  fi
-fi
-
-# With no GOVERN_MIGRATE_CMD configured, a migration-shaped ticket sitting in the backlog is a
-# silent gap today: the only existing detection is REACTIVE, resolve-ticket.sh's
-# mneeded/GOVERN_MIGRATE_CMD check, which fires AFTER a worker has already built and opened a PR
-# for it (preflight-main.sh does not check this pre-run either). Surface it proactively here as a
-# dedicated notice — NOT buried among the ~9 neutral optional-knob lines below — so the operator sees
-# it before a worker is ever burned on it.
-if [[ -z "${GOVERN_MIGRATE_CMD:-}" && -f "${TICKETS_FILE:-}" ]]; then
-  h_migrate_hit="$(grep -inE 'migration|schema change|alter table' "$TICKETS_FILE" 2>/dev/null | sed -n '1p' || true)"
-  if [[ -n "$h_migrate_hit" ]]; then
-    warn_only+=("GOVERN_MIGRATE_CMD is unset but tickets.md has a migration-shaped entry — it will escalate for a manual apply if/when picked up: $h_migrate_hit")
   fi
 fi
 

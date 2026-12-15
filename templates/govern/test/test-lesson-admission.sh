@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Regression for the always-on context ratchet gates in land-resolution.sh.
+# Regression for the always-on context ratchet gates in lesson-route.sh.
 #
 # The problem these encode: promotion into root CLAUDE.md is automatic, removal is a human noticing.
 # GOVERN_LESSON_MAX_CHARS caps how BIG one lesson may be; nothing caps how MANY. The three gates
-# below add an admission test and an eviction. GOVERN_LESSON_SINK and GOVERN_LESSON_LADDER still
-# SHIP INERT (default behaviour is byte-for-byte what it was before this change). GOVERN_LESSON_EVICT
+# below add an admission test and an eviction. GOVERN_LESSON_SINK still SHIPS INERT (default
+# behaviour is byte-for-byte what it was before this change). GOVERN_LESSON_EVICT
 # no longer ships inert: it defaults ON, so this file asserts the NEW default (forced eviction at
 # budget) as hard as the kill switch that restores the old always-insert behaviour.
 #
@@ -28,7 +28,7 @@
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
-BK="$DIR/../land-resolution.sh"
+BK="$DIR/../lesson-route.sh"
 
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not present"; exit 77; }
 
@@ -89,9 +89,9 @@ rpt() { # <extra-jq-object>
       lessonPatch:({file:"CLAUDE.md",anchor:null,text:$t} + $extra)}'
 }
 
-run() { # <report-json> <env-assignments...>
+run() { # <report-json> <env-assignments...>  (a REFUSED landing exits 1 by design: tolerated here)
   local r="$1"; shift
-  printf '%s' "$r" | env GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" "$@" bash "$BK" 9 >/dev/null 2>/tmp/bk-log.$$
+  printf '%s' "$r" | env GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" "$@" bash "$BK" 9 --title "gh pr edit silently no-ops" >/dev/null 2>/tmp/bk-log.$$ || true
 }
 
 # ── 1. DEFAULTS: GOVERN_LESSON_EVICT is ON by default ──────────────────
@@ -201,7 +201,7 @@ assert_contains     "$claude_now" "KEEPER_SECTION"                    "evict: am
 
 # ── 5. NO APPENDIX PRESENT: every gate is skipped — a lesson is never lost ───
 reset_ws no
-run "$(rpt '{}')" GOVERN_LESSON_SINK=appendix GOVERN_LESSON_LADDER=1 GOVERN_LESSON_EVICT=1 GOVERN_LESSON_BUDGET_CHARS=10
+run "$(rpt '{}')" GOVERN_LESSON_SINK=appendix GOVERN_LESSON_EVICT=1 GOVERN_LESSON_BUDGET_CHARS=10
 assert_contains "$(cat "$T/CLAUDE.md")" "$LESSON" "no appendix on disk: all gates skipped, lesson still lands (never lost)"
 assert_eq "$(test -f "$T/CLAUDE-APPENDIX.md" && echo y || echo n)" "n" "no appendix on disk: none conjured up"
 

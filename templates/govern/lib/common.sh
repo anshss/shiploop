@@ -604,22 +604,6 @@ govern::kill_tree() { # leader_pid [grace_s=5]
   govern::_kill_tree_walk "$pid" KILL
 }
 
-# ── TokenJam cross-session run tagging (OTel resource attributes) ────────────
-# Build the OTEL_RESOURCE_ATTRIBUTES string for a governor-spawned claude session so TokenJam groups
-# EVERY session of one run (per-ticket workers and any other governor-spawned session) under a single
-# `tokenjam.run_id` "Run". APPENDS to any INHERITED attributes (an onboarding / per-terminal claude
-# wrapper may already set service.name / service.namespace / service.instance.id) — never clobbering
-# them. The run id comes from TJ_RUN_ID, when an operator or an outside wrapper sets it (nothing in
-# this repo exports it). service.instance.id is set to $1 (a distinct per-session label) ONLY when one
-# isn't already present in the inherited attrs. Prints the assembled string; callers pass it to the
-# child via `env OTEL_RESOURCE_ATTRIBUTES=...` — it is NEVER exported into the governor's own shell.
-govern::otel_attrs() { # <instance-label> -> "k=v,k=v,..."
-  local label="${1:-}" rid="${TJ_RUN_ID:-}" attrs="${OTEL_RESOURCE_ATTRIBUTES:-}"
-  [[ -n "$rid" ]] && attrs="${attrs:+$attrs,}tokenjam.run_id=$rid"
-  [[ -n "$label" && "$attrs" != *"service.instance.id="* ]] && attrs="${attrs:+$attrs,}service.instance.id=$label"
-  printf '%s' "$attrs"
-}
-
 # ── monotonic ticket numbering ───────────────────────────────────
 # THE single source of truth for "what's the next tickets.md number". Both the governor's
 # auto-filing (land-resolution.sh) AND any manual filing (operator/relay sessions, /resolve sweeps,
@@ -782,28 +766,6 @@ GOVERN_STRICT_FIELD_LABELS_SUFFIXED='Proposed solution'
 # above. A line matching this is invisible to the strict extractor for that label (see
 # GOVERN_STRICT_FIELD_LABELS); a bold label outside that set is prose and never matches.
 GOVERN_FIELD_MARKER_BULLET_RE='^[[:space:]]*[-*][[:space:]]+[*][*](('"$GOVERN_STRICT_FIELD_LABELS"')|('"$GOVERN_STRICT_FIELD_LABELS_SUFFIXED"')([^A-Za-z*][^*]*)?)([*][*]:|:[*][*])'
-
-# govern::severity_rank <field-line> — print the numeric rank of the field's VALUE:
-# 1=Severe 2=High 3=Medium 4=Low 5=unknown.
-# Parses the VALUE, never the whole line: a substring `case` over the whole lowercased line
-# sorted `**Severity:** Medium — downgraded from High` as High and re-breaks on every future
-# annotation naming another level. Here the marker is stripped, leading decoration (`**`,
-# backticks, list marker) is dropped, and only the FIRST WORD of what remains is matched against
-# the allowlist — so anything after the level is inert.
-govern::severity_rank() { # <line>
-  local val first
-  val="$(printf '%s' "$1" \
-    | sed -E "s/$GOVERN_SEVERITY_FIELD_RE//" \
-    | tr 'A-Z' 'a-z' | sed -E 's/^[^a-z]*//')"
-  first="${val%%[^a-z]*}"
-  case "$first" in
-    severe) printf '1\n' ;;
-    high)   printf '2\n' ;;
-    medium) printf '3\n' ;;
-    low)    printf '4\n' ;;
-    *)      printf '5\n' ;;
-  esac
-}
 
 # govern::duplicate_severity_fields [tickets-file] — print `#N ×count` for every ticket block
 # carrying MORE THAN ONE `**Severity:**` field, one per line. Returns 0 (silent) when clean, 1 when
@@ -1647,52 +1609,6 @@ govern::not_automatable_tickets() { # [tickets-file] -> "N\treason" lines
       if (m!="") { printf "%s\t%s\n", cur, m; emitted=1 }
     }
   ' "$f"
-}
-
-# govern::sync_port_collision_tickets — tickets that touch a file with an OPEN
-# sync-port manual-port escalation. Each open `sync-port:` escalation carries a
-# structured `- **Files:** <space-separated live paths>` line (written by sync-port.sh's
-# file_sync_escalation) naming the harness files whose port is mid-flight on a `sync-auto-*`
-# branch. Selecting a ticket that edits one of those exact paths THIS run risks colliding
-# with that in-progress manual port (the sync-port-branch collision the supervisor
-# caught only by reading both by hand). Exclude such a ticket the same way
-# not_automatable_tickets() does — it stays in tickets.md and becomes selectable again the
-# moment the sync-port escalation resolves (branch merged, entry moves out of `## Open`).
-# Match is on the FULL path token as written in the Files line (substring within the ticket
-# block), so a ticket that merely mentions a bare basename does not false-collide.
-# Emits "N\t<first colliding path>" lines (tab-separated), like not_automatable_tickets.
-govern::sync_port_collision_tickets() { # [tickets-file] [escalations-file] -> "N\tpath" lines
-  local tf="${1:-$TICKETS_FILE}" ef="${2:-$ESCALATIONS_FILE}"
-  # -s on the escalations file: an EMPTY escalations file would collapse the two-file FNR==NR
-  # split (NR never advances), mis-parsing the first ticket line — and it can carry no collisions
-  # anyway, so short-circuit.
-  [[ -f "$tf" && -s "$ef" ]] || return 0
-  # Single two-file pass (escalations THEN tickets) — carries the path set in an awk array so it
-  # survives BSD awk (no newline-bearing -v allowed). First file builds PATH_SET from every OPEN
-  # sync-port escalation's Files: line; second file emits N\t<path> for the first path a ticket
-  # block contains.
-  awk '
-    FNR==NR {
-      if ($0 ~ /^## Open/)     { in_open=1; next }
-      if ($0 ~ /^## Resolved/) { in_open=0; next }
-      if ($0 ~ /^## /)         { in_open=0; next }
-      if (in_open && $0 ~ /^### +#[0-9]+/) { is_sync=($0 ~ /sync-port:/); next }
-      if (in_open && is_sync && $0 ~ /^- \*\*Files:\*\*/) {
-        line=$0; sub(/^- \*\*Files:\*\* */,"",line)
-        n=split(line, a, /[ \t]+/)
-        for (i=1;i<=n;i++) if (a[i]!="") PATH_SET[a[i]]=1
-      }
-      next
-    }
-    /^##[[:space:]]+#[0-9]+/ {
-      if (cur!="" && hit!="") printf "%s\t%s\n", cur, hit
-      cur=$0; sub(/^##[[:space:]]+#/,"",cur); sub(/[^0-9].*/,"",cur); hit=""; next
-    }
-    cur!="" && hit=="" {
-      for (p in PATH_SET) if (index($0,p)>0) { hit=p; break }
-    }
-    END { if (cur!="" && hit!="") printf "%s\t%s\n", cur, hit }
-  ' "$ef" "$tf"
 }
 
 # ── chronically-skipped NA tickets → permanent-disposition nudge ──────
@@ -2995,8 +2911,8 @@ govern::stream_usage() { # worker-jsonl -> usage JSON
       if [[ "${tot:-0}" -gt 0 ]]; then src='result'; else toks='null'; fi
     fi
     if [[ "$toks" == "null" ]]; then
-      # Same per-turn accounting govern::cumulative_tokens uses for the live budget watchdog, kept
-      # as a 4-way breakdown so a recovered row has the SAME shape as a result-sourced one.
+      # Per-turn accounting (the same 4-way sum the budget watchdog used), kept as a 4-way
+      # breakdown so a recovered row has the SAME shape as a result-sourced one.
       sum="$( { govern::stream_grep "$jsonl" '"type":"assistant"' || true; } \
         | { jq -r '(.message.usage // {})
               | [(.input_tokens//0),(.output_tokens//0),(.cache_read_input_tokens//0),(.cache_creation_input_tokens//0)]
@@ -3159,8 +3075,8 @@ govern::interrupted_error_signature() { # worker-jsonl -> signature|""
 #   E 0|1        one tool_result, flagged with whether it was an error
 # `.message.content` is guarded with a type check: some events carry it as a STRING, and iterating a
 # string aborts the whole jq program (taking every already-parsed line with it). A partial last line
-# mid-write is tolerated the same way govern::cumulative_tokens tolerates it — jq stops there, and
-# the already-flushed lines still count. Uses govern::stream_grep, never a bare grep, so a NUL-holed
+# mid-write is tolerated — jq stops there, and the already-flushed lines still count. Uses
+# govern::stream_grep, never a bare grep, so a NUL-holed
 # stream cannot silently read as "perfectly healthy, no signals" and disable the whole watchdog.
 govern::early_abort_signals() { # <jsonl> -> tab-separated projection on stdout
   local f="${1:-}"
@@ -3354,25 +3270,6 @@ govern::pending_bg_tasks() { # <child-jsonl> -> space-separated task ids | empty
     | ($started - $noted - $stopped) | unique | join(" ")' 2>/dev/null || true
 }
 
-# ── in-flight token-budget monitoring ─────────────────────────────────
-# A cumulative per-attempt token cap is polled against the LIVE worker.jsonl while the worker is
-# still running. The
-# authoritative cumulative total only lands in the final `"type":"result"` event, which doesn't exist
-# until the process exits — too late for a kill switch — so this sums the per-turn `.message.usage`
-# carried on every `"type":"assistant"` event instead. Best-effort: a partial last line mid-write is
-# tolerated (jq drops the unparsable line; the already-flushed ones still count), and a missing/empty
-# file reads as 0.
-govern::cumulative_tokens() { # worker-jsonl -> integer token total so far (0 if none/unreadable)
-  local jsonl="${1:-}" total
-  [[ -n "$jsonl" && -s "$jsonl" ]] || { echo 0; return 0; }
-  # govern::stream_grep, not bare grep: a NUL-holed stream would otherwise read as 0 tokens forever
-  # and the budget kill switch would never fire.
-  total="$( { govern::stream_grep "$jsonl" '"type":"assistant"' || true; } \
-    | jq -c '(.message.usage // {}) | ((.input_tokens//0)+(.output_tokens//0)+(.cache_read_input_tokens//0)+(.cache_creation_input_tokens//0))' 2>/dev/null \
-    | awk '{s+=$1} END{print s+0}')"
-  echo "${total:-0}"
-}
-
 # ── model profiles ──────────────────────────────────────────────────────────────────────────────
 # One file per model family (scripts/lib/model-profiles/<family>.conf), holding that family's
 # session model, one model per shiploop role, and the role ladder TIER_ORDER. SHIPLOOP_MODEL_PROFILE
@@ -3514,8 +3411,7 @@ govern::model_profile_size_models() { # -> "<lookup> <investigator>", "" when no
 # Encoding: family*10000 + major*100 + minor, family haiku=1 sonnet=2 opus=3 fable=4. Family
 # dominates version by construction. A BARE alias has no version, so it lands on the family's floor
 # (`opus` = 30000 < `opus-4` = 30400): the conservative reading, since an unversioned alias tells us
-# only which family the caller meant. The old haiku<sonnet<opus ordering is preserved exactly, so
-# every existing govern::model_max caller is unaffected.
+# only which family the caller meant. The haiku<sonnet<opus ordering is preserved.
 govern::model_rank() { # model alias OR full model id -> total-ordered int (0 = unknown/unrankable)
   local m fam base rest major minor idx rm
   m="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')"
@@ -3552,11 +3448,6 @@ govern::model_rank() { # model alias OR full model id -> total-ordered int (0 = 
   [[ "$major" -gt 99 ]] && major=0
   [[ "$minor" -gt 99 ]] && minor=0
   echo "$(( base * 10000 + major * 100 + minor ))"
-}
-
-govern::model_max() { # a b -> the HIGHER-ranked of the two (b wins ties and unrankable a)
-  local ra rb; ra="$(govern::model_rank "${1:-}")"; rb="$(govern::model_rank "${2:-}")"
-  if [[ "$ra" -gt "$rb" ]]; then printf '%s' "$1"; else printf '%s' "$2"; fi
 }
 
 # The model of the session that is SPAWNING this process, or "" when it cannot be established.

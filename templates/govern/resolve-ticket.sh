@@ -3,7 +3,7 @@
 #
 # A worker stops at PR-open plus a report; nothing else finishes the job for a plain Claude Code
 # session. This script is that missing step: hand it the exact report a worker
-# produced, and it awaits CI, merges, applies the prod migration if one is needed,
+# produced, and it awaits CI, merges, refuses any needed prod migration with ONE message,
 # and lands the ticket.
 #
 # Usage:  printf '%s' "$report" | resolve-ticket.sh <N> [--no-merge]
@@ -59,8 +59,11 @@
 #      A refusal is not a failure of this script, it is information: the interactive session (or the
 #      operator) decides what to do next, then re-runs this script (plain, once the refusal clears,
 #      or with --no-merge once they handled it by hand).
-#   6. If the report needs a prod migration, apply it via GOVERN_MIGRATE_CMD: refuse a destructive
-#      migration, neutralize it locally first, then apply, verify, and classify any failure.
+#   6. If the report needs a prod migration, refuse with the ONE message ("needs a prod migration
+#      (<name>): apply it by hand, then re-run with --no-merge"). There is no migrate command and
+#      no apply path anywhere anymore: every migration is a human's to apply. Exception: an
+#      additive migration on a local-first repo ships as auto-applying code in the merged PR, so
+#      no refusal fires for it.
 #   6b. If the report names `rootScope.commits` (root-only work with no PR of its own — a fix
 #       confined to scripts/**, governor/**), cherry-pick them onto local main here; refuse if any
 #       commit reaches into a sub-repo path or the cherry-pick fails. Then refuse the WHOLE resolve,
@@ -93,6 +96,12 @@
 #                 merge; this check is the defense-in-depth backstop at landing time.
 #        exit 15: booked nothing: no land-resolution call succeeded (every group member
 #                 parked/failed), so no "resolved" history row and no "landed" print.
+#      After the landing succeeds (step 7), the report's ROOT-level lessonPatch is applied by the
+#      split-off lesson-route.sh, which commits the lesson as its own commit. A routing failure
+#      (e.g. an at-budget appendix refusal) is PRINTED to the caller — loud, at resolve's own
+#      output level, never buried in a bookkeep log line — but does not fail the resolve: the
+#      landing already happened, so the ticket stays booked and the lesson is re-applied by hand
+#      or on a --no-merge re-run.
 #   8. Worker-boundary cleanup that belongs wherever a worker's resolution actually lands: tear down
 #      the ticket's worktree (the name
 #      dispatch-packet.sh stamped, then rootScope.worktree, then ticket-$N / t$N, then the merged
@@ -437,14 +446,20 @@ else
   echo "resolve-ticket #$N: no PR found on the report (.pr/.prs[] empty, none discovered) — nothing to merge; landing the resolution as-is." >&2
 fi
 
-# ── 4. Prod migration: destructive refusal + local-first neutralization + apply-then-verify-
-#    then-classify shape ───────────────────────────────────────────────────────────────────────
+# ── 4. Prod migration: ONE refusal for any needed migration ──────────────────────────────────
+# There is no GOVERN_MIGRATE_CMD and no apply path anymore: no workspace ever configured one, and
+# the destructive/additive distinction only decided WHICH refusal message a human got. Every
+# migration is now the same human step, so every needed migration gets the same message. The one
+# carve-out: an additive migration on a local-first repo ships as auto-applying code inside the
+# merged PR itself, so for those there is nothing to apply by hand and the resolve proceeds.
 mneeded="$(jq -r '.migration.needed // false' <<<"$report" 2>/dev/null || echo false)"
 mdestr="$(jq -r '.migration.destructive // false' <<<"$report" 2>/dev/null || echo false)"
 
+# The carve-out is ADDITIVE-ONLY: a destructive migration never ships as auto-applying code, so it
+# refuses here even on a local-first repo.
 if [[ "$mneeded" == "true" && "$mdestr" != "true" && -n "$pr_lines" ]]; then
   _all_localfirst=1
-  while IFS=$'\t' read -r _lfr _lfp _lfu; do
+  while IFS=$'	' read -r _lfr _lfp _lfu; do
     [[ -n "$_lfr" ]] || continue
     govern::is_local_first_repo "$_lfr" || { _all_localfirst=0; break; }
   done <<< "$pr_lines"
@@ -454,44 +469,9 @@ if [[ "$mneeded" == "true" && "$mdestr" != "true" && -n "$pr_lines" ]]; then
   fi
 fi
 
-if [[ "$mneeded" == "true" && "$mdestr" == "true" ]]; then
-  echo "resolve-ticket #$N: needs a DESTRUCTIVE prod migration ($(jq -r '.migration.name // "?"' <<<"$report")) — NOT landing. Review, apply the migration manually, then re-run with --no-merge." >&2
-  rt_record_history parked "destructive prod migration needed"
-  exit 6
-elif [[ "$mneeded" == "true" && -z "${GOVERN_MIGRATE_CMD:-}" ]]; then
-  echo "resolve-ticket #$N: needs an additive prod migration but no GOVERN_MIGRATE_CMD is configured — NOT landing. Apply it manually, then re-run with --no-merge." >&2
-  rt_record_history parked "additive prod migration needed, no GOVERN_MIGRATE_CMD"
-  exit 6
-elif [[ "$mneeded" == "true" && "$MERGE_REPO_MERGED" == "1" ]]; then
-  echo "resolve-ticket #$N: applying additive prod migration via GOVERN_MIGRATE_CMD" >&2
-  mout="$( cd "$WS_ROOT" && eval "$GOVERN_MIGRATE_CMD" 2>&1 )" || true
-  if [[ -n "${GOVERN_VERIFY_CMD:-}" ]]; then
-    vout="$( cd "$WS_ROOT" && eval "$GOVERN_VERIFY_CMD" 2>&1 )" && vrc=0 || vrc=$?
-  else
-    vout=""
-    vrc=0
-  fi
-  if [[ "$vrc" -ne 0 ]]; then
-    mverify="$vout"$'\n'"$mout"
-    esc_reason=""
-    if grep -qiE 'FAILED / half-applied|failed state|migrate resolve' <<< "$mverify"; then
-      esc_reason='prod migration is in a FAILED / half-applied state after merge — needs a `migrate resolve` (do NOT re-run the migrate step); inspect migration status on prod'
-    elif grep -qiE 'ff-pull FAILED|BEHIND origin/main|STALE on-disk' <<< "$mverify"; then
-      esc_reason='could not fast-forward the merged checkout to origin/main before applying the migration — reconcile the checkout, then re-run'
-    elif grep -qiE 'NOT applied|not yet been applied|have not' <<< "$mverify"; then
-      esc_reason='additive prod migration is still NOT applied after the post-merge heal (the apply step failed) — re-run once the cause is cleared'
-    else
-      esc_reason='additive prod migration applied/verify FAILED after merge — check migration status on prod'
-    fi
-    echo "resolve-ticket #$N: prod migration/verify FAILED — NOT landing ($esc_reason)" >&2
-    rt_record_history parked "prod migration failed: $esc_reason"
-    exit 7
-  fi
-  echo "resolve-ticket #$N: prod migration applied + verified" >&2
-  MIGRATION_APPLIED=1
-elif [[ "$mneeded" == "true" ]]; then
-  echo "resolve-ticket #$N: needs an additive prod migration but no merge-repo PR merged this pass — NOT landing (migration would not be applied). Apply it manually, or re-run once a merge-repo PR is merged." >&2
-  rt_record_history parked "additive prod migration needed, no merge-repo PR merged"
+if [[ "$mneeded" == "true" ]]; then
+  echo "resolve-ticket #$N: needs a prod migration ($(jq -r '.migration.name // "?"' <<<"$report")): apply it by hand, then re-run with --no-merge — NOT landing." >&2
+  rt_record_history parked "prod migration needed"
   exit 6
 fi
 
@@ -567,7 +547,7 @@ if [[ "${_rs_n:-0}" -gt 0 ]]; then
 fi
 
 # ── 4c. Refuse an EMPTY resolve: a report claiming status "resolved" that produced no PR, no
-#    landed root-scope commit, no lessonPatch and no applied migration must not bookkeep the ticket
+#    landed root-scope commit and no lessonPatch must not bookkeep the ticket
 #    off the queue — that would delete the block while nothing about it actually changed. Escape
 #    hatch for a genuinely deliberate no-op: GOVERN_ALLOW_EMPTY_RESOLVE=1. ──────────────────────────
 _rs_changed=0
@@ -578,9 +558,8 @@ _rs_changed=0
 [[ "$(jq -r '((.pr // null) != null) or ((.prs // []) | length > 0)' <<<"$report" 2>/dev/null || echo false)" == "true" ]] && _rs_changed=1
 [[ "$ROOT_SCOPE_LANDED" == "1" ]] && _rs_changed=1
 [[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" == "true" ]] && _rs_changed=1
-[[ "${MIGRATION_APPLIED:-0}" == "1" ]] && _rs_changed=1
 if [[ "$_rs_changed" -ne 1 && "${GOVERN_ALLOW_EMPTY_RESOLVE:-0}" != "1" ]]; then
-  echo "resolve-ticket #$N: report claims status 'resolved' but nothing actually changed (no PR, no landed root-scope commit, no lessonPatch, no migration) — refusing BEFORE bookkeeping so the ticket stays queued. If this is a deliberate no-op, re-run with GOVERN_ALLOW_EMPTY_RESOLVE=1." >&2
+  echo "resolve-ticket #$N: report claims status 'resolved' but nothing actually changed (no PR, no landed root-scope commit, no lessonPatch) — refusing BEFORE bookkeeping so the ticket stays queued. If this is a deliberate no-op, re-run with GOVERN_ALLOW_EMPTY_RESOLVE=1." >&2
   rt_record_history parked "empty resolve refused: nothing changed"
   exit 11
 fi
@@ -680,6 +659,17 @@ else
     exit 8
   fi
   LAND_SUCCEEDED=1
+fi
+
+# ── 5b. Root-level lesson routing, via the split-off lesson-route.sh (called AFTER the landing:
+#    the resolve commit is already in, so a lesson failure can never cost the booking, but it MUST
+#    be visible where the advisor reads, not only in a log line). Group reports carry lessonPatch
+#    once (the primary ticket's landing call), so this runs exactly once per resolve, keyed on $N. ──
+if [[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" == "true" ]]; then
+  _lesson_title="$(grep -m1 -E "^##[[:space:]]+#$N([^0-9]|\$)" "$TICKETS_FILE" 2>/dev/null     | sed -E "s/^##[[:space:]]+#$N[[:space:]]*(—|-)?[[:space:]]*//" || true)"
+  if ! printf '%s' "$report" | "$DIR/lesson-route.sh" "$N" ${_lesson_title:+--title "$_lesson_title"}; then
+    echo "resolve-ticket #$N: LESSON ROUTING FAILED (nothing landed; the queue block and booking are unaffected). The refusal is printed above: fix the report's lessonPatch and re-run resolve with --no-merge, or apply the lesson by hand." >&2
+  fi
 fi
 
 # ── 6. Worker-boundary cleanup that belongs wherever a resolution lands: worktree teardown. ──
