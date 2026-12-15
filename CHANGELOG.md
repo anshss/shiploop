@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.20.45 - 2026-12-15
+
+### Removed
+
+**Delete what nothing uses: validation jobs and flows, event log and statusline, codebase index, staleness gate, five unused commands, five dead ticket fields.**
+
+- The validation-job and flows machinery (~1,700 lines: `run-validation.sh`, `govern-validations.sh`, `validations-pending-apply.sh`, `lint-validation-refs.sh`, the flows scripts, `lib/flows.sh`, `lib/valjob.sh`, `lib/valpending.sh`, the SessionStart validations hook, `/flows`) is gone, with the flows advisory in `ticket-sweep-reminder.sh`, the `Flow:` read on the escalation kill path, the flow stamp in `land-resolution.sh` and `--flow` in `file-ticket.sh`. `validation-record.sh` and its call on the resolve path stay.
+- The event log and statusline are gone: `worker-event-emit.sh` and its hook wiring, `govern::event`, the statusline scripts and `/shiploop:statusline`, the event parts of `status.sh` and `fleet-monitor.sh` (the worker-alerts path stays), and `GOVERN_EVENTS*` / `GOVERN_STATUSLINE*`.
+- The codebase index is gone: `codebase-index.sh`, the build call in resolve, `GOVERN_INDEX*`, and the `governor/index/` pointer in `worker-prompt.md`.
+- The staleness gate is gone: its call in `pre-dispatch-check.sh`, `GOVERN_STALENESS_*` and its tests.
+- Five dead ticket fields (`Fix-Files-Contain`, `Precision`, `Test`, `Blocks`, inert `Model`/`Effort`) and five unused commands (`npm run tail`, `worktree:exec`, the `npm run worktree` alias, `govern:health`, `govern:dry-run`, plus `resolve-labs-select.sh` and `GOVERN_POST_MERGE_LABS_SELECT`) are deleted, with `install-semaphore.sh`, the never-set knobs listed in the ticket, and the tests for everything removed.
+
 ## 1.20.44 - 2026-12-15
 
 ### Changed
