@@ -29,7 +29,6 @@ W="$(mktemp -d)"; trap 'rm -rf "$W" "$S"' EXIT
 S="$(mktemp -d)"   # stub dir for the fake gh used by the mirror-probe cases
 mk_ws_stub "$W"
 mkdir -p "$W/queue"
-export GOVERN_QUEUE_DIR="$W/queue"
 ( cd "$W" && git init -q && git config user.email t@t && git config user.name t )
 
 # ── fixture: a meta workspace whose origin/main carries the genuinely-open blocks (#70, #75) only,

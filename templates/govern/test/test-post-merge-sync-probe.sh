@@ -21,10 +21,10 @@ PROBE_LIB="$DIR/../../lib/run-probe.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"
+mkdir -p "$T/queue" 2>/dev/null || true
 # The stub workspace.sh has no probe helpers: common.sh sources them from the shipped
 # scripts/lib/run-probe.sh mechanism lib, exactly as a real workspace does.
 cp "$PROBE_LIB" "$T/scripts/lib/run-probe.sh"
-export GOVERN_QUEUE_DIR="$T/queue"
 mkdir -p "$T/bin/lib" "$T/queue" "$T/governor"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 

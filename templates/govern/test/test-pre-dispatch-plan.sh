@@ -23,7 +23,6 @@ PDC="$DIR/../pre-dispatch-check.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T" "alpha"   # REPOS = (alpha web)
 mkdir -p "$T/queue"
-export GOVERN_QUEUE_DIR="$T/queue"
 export GOVERN_MIN_FREE_GB=0   # this file's own disk-space gate is covered by test-pre-dispatch-check.sh
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 

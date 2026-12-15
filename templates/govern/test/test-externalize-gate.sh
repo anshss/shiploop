@@ -62,16 +62,10 @@ printf 'CALL\n' >> "$GH_COUNT"; printf '%s\n' "$*" >> "$GH_CALLS"
 echo "https://github.com/acme/foo/issues/999"
 EOF
   chmod +x "$T/bin/gh"
-  printf '# Escalations\n\n## Open\n\n## Resolved\n' > "$T/escalations.md"
+  mkdir -p "$T/governor"
+  printf '# Escalations\n\n## Open\n\n## Resolved\n' > "$T/governor/escalations.md"
   ENVV=(
     GOVERN_WS_ROOT="$T"
-    GOVERN_TICKETS_FILE="$T/tickets.md"
-    GOVERN_TICKETS_PARKED_FILE="$T/tickets-parked.md"
-    GOVERN_ESCALATIONS_FILE="$T/escalations.md"
-    GOVERN_PREFERENCES_FILE="$T/preferences.md"
-    GOVERN_PENDING_FILE="$T/pending.json"
-    GOVERN_EXTERNALIZED_FILE="$T/externalized.md"
-    GOVERN_EXTERNALIZE_REVIEW_FILE="$T/review.md"
     GOVERN_EXTERNALIZE_REPO="acme/foo"
     GOVERN_EXTERNALIZE_SUBREPO="foo"
     GOVERN_EXTERNALIZE_LANE=1

@@ -57,8 +57,17 @@ if [ -n "${GOVERN_SESSION_OPTOUT_DIR:-}" ] && [ "$session_id" != "nosession" ]; 
   fi
 fi
 
-# --- once-per-session marker ---
-marker="${TMPDIR:-/tmp}/metarepo-router-posture-${session_id}"
+# --- once-per-session marker (inside this session's own state dir; the SessionEnd
+#     hook removes the whole dir, so the marker no longer outlives its session) ---
+# shellcheck source=../lib/session-state.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/lib/session-state.sh" 2>/dev/null \
+  || source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/session-state.sh" 2>/dev/null \
+  || true
+declare -f session_state_dir >/dev/null 2>&1 \
+  || session_state_dir() { printf '%s' "${TMPDIR:-/tmp}/shiploop-$1"; }
+_sstate="$(session_state_dir "$session_id")"
+mkdir -p "$_sstate" 2>/dev/null || true
+marker="$_sstate/router-posture"
 [ -e "$marker" ] && exit 0
 : > "$marker" 2>/dev/null || true
 

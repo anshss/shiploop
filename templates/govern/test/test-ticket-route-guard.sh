@@ -83,6 +83,9 @@ command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 required by the hook
   { echo "SKIP: router-posture-guard.sh not resolvable in this layout"; exit 0; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 # The guard writes its per-session counters under ${TMPDIR:-/tmp}; session ids here are fixed
 # strings, so two parallel runs of this test would share counter state and flake. Pin TMPDIR
 # to this run's own mktemp tree so every counter lands (and dies) inside it.
@@ -162,8 +165,8 @@ print(json.dumps({
 ' "$1" "$2" "$3" "$4" > "$PL"
 }
 
-clear_counter() { rm -f "${TMPDIR:-/tmp}/metarepo-router-posture-guard-$1" 2>/dev/null || true; }
-clear_fanout() { rm -f "${TMPDIR:-/tmp}/metarepo-router-posture-worker-fanout-$1" 2>/dev/null || true; }
+clear_counter() { rm -f "${TMPDIR:-/tmp}/shiploop-$1/router-posture-guard" 2>/dev/null || true; }
+clear_fanout() { rm -f "${TMPDIR:-/tmp}/shiploop-$1/router-posture-worker-fanout" 2>/dev/null || true; }
 
 # ── 1. ticket-shaped, no subagent_type, a REAL ticket → DENY with a pasteable fix ───────────
 sid="ticketroute-deny"; clear_counter "$sid"

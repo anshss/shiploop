@@ -38,7 +38,7 @@ printf 'delete me later\n' > "$T/staged-refactor.txt"
 git -C "$T" add "$T/staged-refactor.txt"
 
 report='{"status":"resolved","pr":{"repo":"alpha","number":7},"newTickets":[],"lessonPatch":null}'
-out="$( cd "$T" && printf '%s' "$report" | GOVERN_TICKETS_FILE="$T/queue/tickets.md" GOVERN_NO_PUSH=1 bash "$BK" 60 2>&1 )"
+out="$( cd "$T" && printf '%s' "$report" | GOVERN_NO_PUSH=1 bash "$BK" 60 2>&1 )"
 code=$?
 assert_eq "$code" "0" "the resolve lands (control)"
 

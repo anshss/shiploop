@@ -19,8 +19,9 @@ RT="$DIR/../resolve-ticket.sh"
 APPLY="$DIR/../escalations-apply-answers.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+
 mk_ws_stub "$T"
-export GOVERN_QUEUE_DIR="$T/queue"
 export GOVERN_NO_PUSH=1
 mkdir -p "$T/queue" "$T/governor" "$T/bin/lib"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
@@ -139,7 +140,7 @@ assert_contains "$(git -C "$T" show HEAD:queue/tickets.md)" "## #99" "4. guard o
 
 # ── 5. escalations-apply-answers.sh refuses before applying any disposition ──────────────────────
 reset_clean
-cat > "$T/escalations.md" <<'EOF'
+cat > "$T/governor/escalations.md" <<'EOF'
 # Escalations
 
 ## Open
@@ -155,13 +156,11 @@ cat > "$T/escalations.md" <<'EOF'
 ## Resolved
 EOF
 printf '# Parked tickets\n\n---\n' > "$T/queue/tickets-parked.md"
-printf '# Governor preferences\n' > "$T/preferences.md"
+printf '# Governor preferences\n' > "$T/governor/preferences.md"
 commit_all "escalation fixtures"
 foreign_dirt
 before_file="$(file_sha)"; before_head="$(head_sha)"
-out="$(env GOVERN_TICKETS_FILE="$TF" GOVERN_TICKETS_PARKED_FILE="$T/queue/tickets-parked.md" \
-  GOVERN_ESCALATIONS_FILE="$T/escalations.md" GOVERN_PREFERENCES_FILE="$T/preferences.md" \
-  GOVERN_PENDING_FILE="$T/pending.json" bash "$APPLY" 2>&1)"; rc=$?
+out="$(env bash "$APPLY" 2>&1)"; rc=$?
 assert_eq "$rc" "12" "5. apply-answers refuses with exit 12 on a foreign uncommitted block"
 assert_eq "$(file_sha)" "$before_file" "5. ...and leaves tickets.md byte-identical"
 assert_eq "$(head_sha)" "$before_head" "5. ...and commits nothing"

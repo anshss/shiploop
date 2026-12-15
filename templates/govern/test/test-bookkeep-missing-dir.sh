@@ -22,7 +22,7 @@ before="$( cd "$REAL" && git rev-parse HEAD )"
 report='{"status":"resolved","pr":{"repo":"alpha","number":1},"newTickets":[],"lessonPatch":null}'
 set +e
 out="$( cd "$REAL" && printf '%s' "$report" \
-  | GOVERN_TICKETS_FILE="$T/does-not-exist/tickets.md" GOVERN_NO_PUSH=1 bash "$BK" 1 2>&1 )"
+  | GOVERN_NO_PUSH=1 bash "$BK" 1 2>&1 )"
 code=$?
 set -e
 

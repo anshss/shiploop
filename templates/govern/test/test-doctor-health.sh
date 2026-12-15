@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# #301: doctor is the ONE health command. It reports what the deleted config-check.sh and
+# context-budgets.sh used to report:
+#   1. a missing root remote surfaces as a warning (CAS + cross-driver ticket sync DISABLED);
+#   2. an over-budget CLAUDE.md is a FAIL naming the budget, plus the pending compression
+#      candidates and the per-section cap;
+#   3. an empty required knob / a package.json script naming a missing file is a FAIL;
+#   4. open escalations awaiting an operator answer are counted;
+#   5. the SessionStart digest no longer prints the CLAUDE.md budget line (it lives in doctor).
+set -uo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$DIR/assert.sh"
+set +e
+
+DOCTOR="$DIR/../../doctor.sh"
+[[ -f "$DOCTOR" ]] || { echo "SKIP: doctor.sh not found"; exit 77; }
+
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mk_ws_stub "$T"
+mkdir -p "$T/queue" "$T/governor" "$T/scripts/lib" "$T/scripts/govern" "$T/alpha" "$T/web"
+printf 'META_NAME=doctor-health\nROOT_PM=npm\nwsp_repo_port() { :; }\n' >> "$T/scripts/lib/workspace.sh"
+mkdir -p "$T/scripts/worktree/lib" && cp "$DIR/../../worktree/lib/registry.sh" "$T/scripts/worktree/lib/registry.sh"
+cp "$DIR/../../doctor.sh" "$T/scripts/doctor.sh"
+cp "$DIR/../../lib/hub-resolve.sh" "$T/scripts/lib/hub-resolve.sh" 2>/dev/null || true
+( cd "$T" && git init -q -b main && git config user.email t@t && git config user.name t \
+  && git remote add origin "https://github.com/acme/none.git" \
+  && printf '# Tickets\n' > queue/tickets.md && git add -A && git commit -qm init ) >/dev/null 2>&1
+
+# ── 1. a healthy-enough fixture: required knobs resolve, root remote present ────────────────────
+out="$( cd "$T" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
+assert_eq "$rc" "0" "1. a fixture with knobs + a root remote passes"
+assert_contains "$out" "root has a git remote" "1. the root remote status line is present"
+
+# ── 2. a missing root remote ────────────────────────────────────────────────────────────────────
+T2="$(mktemp -d)"; mk_ws_stub "$T2"
+mkdir -p "$T2/queue" "$T2/governor" "$T2/scripts/lib" "$T2/scripts/govern" "$T2/alpha" "$T2/web"
+printf 'META_NAME=doctor-health2\nROOT_PM=npm\nwsp_repo_port() { :; }\n' >> "$T2/scripts/lib/workspace.sh"
+mkdir -p "$T2/scripts/worktree/lib" && cp "$DIR/../../worktree/lib/registry.sh" "$T2/scripts/worktree/lib/registry.sh"
+mkdir -p "$T2/scripts/govern/lib" && cp "$DIR/../lib/common.sh" "$T2/scripts/govern/lib/common.sh"
+cp "$DIR/../../doctor.sh" "$T2/scripts/doctor.sh"
+cp "$DIR/../../lib/hub-resolve.sh" "$T2/scripts/lib/hub-resolve.sh" 2>/dev/null || true
+( cd "$T2" && git init -q -b main && git config user.email t@t && git config user.name t \
+  && printf '# Tickets\n' > queue/tickets.md && git add -A && git commit -qm init ) >/dev/null 2>&1
+out="$( cd "$T2" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
+assert_eq "$rc" "0" "2. a missing remote still exits 0 (warning, not a problem)"
+assert_contains "$out" "root has no remote" "2. the no-remote warning is printed"
+assert_contains "$out" "DISABLED" "2. and names what is disabled (CAS + ticket sync)"
+
+# ── 3. an over-budget CLAUDE.md is a FAIL, naming the budget and the candidates file ────────────
+python3 - "$T2/CLAUDE.md" <<'PY'
+import sys
+secs = "\n".join("## Section %d\n\n- rule %d: filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler filler" % (i, i) for i in range(60))
+open(sys.argv[1], "w").write("# Workspace rules\n\n" + secs + "\n")
+PY
+printf -- '- `candidate one`\n- `candidate two`\n' > "$T2/governor/claudemd-trim-proposals.md"
+out="$( cd "$T2" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
+assert_eq "$rc" "1" "3. over budget is a FAIL (exit 1)"
+assert_contains "$out" "over the 14000 budget" "3. the fail names the budget"
+assert_contains "$out" "compression candidate(s) pending" "3. and surfaces the pending candidates"
+assert_contains "$out" "/shiploop:compress" "3. and points at the operator playbook"
+
+# ── 4. the per-section cap is informational, never a fail ───────────────────────────────────────
+out="$( cd "$T2" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 GOVERN_LESSON_BUDGET_CHARS=100000 GOVERN_LESSON_MAX_CHARS=50 bash scripts/doctor.sh 2>&1 )"; rc=$?
+assert_eq "$rc" "1" "4. the oversized-section run still fails on the total budget (control)"
+assert_contains "$out" "section(s) exceed GOVERN_LESSON_MAX_CHARS=50" "4. the per-section cap is reported informationally"
+
+# ── 5. a required knob empty is a FAIL; a package.json script naming a missing file too ─────────
+T3="$(mktemp -d)"; mk_ws_stub "$T3"
+mkdir -p "$T3/queue" "$T3/governor" "$T3/scripts/lib" "$T3/scripts/govern" "$T3/alpha" "$T3/web"
+# strip the knobs mk_ws_stub's workspace.sh does not set and empty one deliberately
+printf 'GITHUB_ORG="acme"\nROOT_PM=npm\nMETA_NAME=doctor-health3\nwsp_repo_port() { :; }\n' >> "$T3/scripts/lib/workspace.sh"
+mkdir -p "$T3/scripts/worktree/lib" && cp "$DIR/../../worktree/lib/registry.sh" "$T3/scripts/worktree/lib/registry.sh"
+cp "$DIR/../../doctor.sh" "$T3/scripts/doctor.sh"
+cp "$DIR/../../lib/hub-resolve.sh" "$T3/scripts/lib/hub-resolve.sh" 2>/dev/null || true
+( cd "$T3" && git init -q -b main && git config user.email t@t && git config user.name t \
+  && git remote add origin "https://github.com/acme/x.git" \
+  && printf '# Tickets\n' > queue/tickets.md && git add -A && git commit -qm init ) >/dev/null 2>&1
+jq -n '{scripts:{"doctor":"bash scripts/doctor.sh","vf":"bash scripts/govern/verify-filter.sh","govern:trim":"bash scripts/govern/claudemd-trim.sh"}}' > "$T3/package.json"
+out="$( cd "$T3" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 GOVERN_LESSON_BUDGET_CHARS=100000 bash scripts/doctor.sh 2>&1 )"; rc=$?
+assert_eq "$rc" "1" "5. a named-but-missing script is a FAIL"
+assert_contains "$out" "does not exist on disk" "5. the fail names the missing path"
+
+# ── 6. open escalations awaiting an answer are counted ──────────────────────────────────────────
+cat > "$T2/governor/escalations.md" <<'EOF'
+# Escalations
+
+## Open
+
+### #77 — park or proceed?
+
+- **Opened:** 2026-12-15
+- **Reason:** the ticket's premise is stale.
+- **Question:** park it or proceed?
+- **Options:** park; proceed
+- **Answer:** _(operator)_
+- **Disposition:** _(operator)_
+
+## Resolved
+EOF
+out="$( cd "$T2" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 GOVERN_LESSON_BUDGET_CHARS=100000 bash scripts/doctor.sh 2>&1 )"
+assert_contains "$out" "1 open escalation(s) awaiting an operator answer" "6. the escalations count is reported"
+
+# ── 7. the SessionStart digest no longer prints the CLAUDE.md budget line ────────────────────────
+DIGEST=""
+for c in "$DIR/../../hooks/learnings-digest.sh"; do
+  [[ -f "$c" ]] && { DIGEST="$c"; break; }
+done
+[[ -n "$DIGEST" ]] || { echo "SKIP: learnings-digest.sh not present"; exit 0; }
+out="$(bash "$DIGEST" "$T2/learnings.md" "$T2/CLAUDE.md" 2>&1)"
+assert_not_contains "$out" "CLAUDE.md over budget" "7. the digest prints no CLAUDE.md budget line"
+
+assert_done

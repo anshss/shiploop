@@ -762,5 +762,34 @@ _rnote="${_rnote# }"
 [[ -n "$_rnote" ]] || _rnote="$(jq -r '.pr.url // ""' <<<"$report" 2>/dev/null || true)"
 rt_record_history resolved "$_rnote"
 
+# ── 5c. Post-landing state cleanup: the per-ticket runtime records this resolve just consumed.
+#    Everything here is gitignored, per-machine state whose owning ticket has now LANDED, so it
+#    is dead weight the moment the booking commits — and it never was: reports/<N>.json and
+#    agents/<N>/ piled up per ticket forever. Best-effort and silent about absence: a --no-merge
+#    re-run, or a workspace that never captured a report, simply has nothing to remove. ─────────
+rt_state_cleanup() { # <ticket-number>...
+  local t aid f
+  for t in "$@"; do
+    [[ "$t" =~ ^[0-9]+$ ]] || continue
+    rm -f "$GOVERNOR_DIR/reports/$t.json" 2>/dev/null || true
+    if [[ -d "$GOVERNOR_DIR/agents/$t" ]]; then
+      # The ticket's background-task ledger entries are keyed by the agent ids that ran it
+      # (governor/agents/<t>/<agent-id>.json); their wait guards are done once the ticket lands.
+      for f in "$GOVERNOR_DIR/agents/$t"/*.json; do
+        [ -f "$f" ] || continue
+        aid="$(basename "$f" .json)"
+        rm -f "$GOVERNOR_DIR/.bg-ledger/$aid.tsv" 2>/dev/null || true
+      done
+      rm -rf "$GOVERNOR_DIR/agents/$t" 2>/dev/null || true
+    fi
+  done
+  return 0
+}
+if [[ "$_is_group" -eq 1 ]]; then
+  rt_state_cleanup $N $(jq -r '[.tickets[] | select(type == "object" and .status == "resolved") | .ticket] | join(" ")' <<<"$report" 2>/dev/null || true)
+else
+  rt_state_cleanup "$N"
+fi
+
 echo "resolve-ticket #$N: landed${_rnote:+ — PRs: $_rnote}" >&2
 exit 0

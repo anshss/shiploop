@@ -20,7 +20,6 @@ mk_ws_stub "$T"
 mkdir -p "$T/bin"
 
 # Source common.sh in this shell so we can call the wrappers directly.
-export GOVERN_TICKETS_FILE=/dev/null
 source "$COMMON"
 
 # ── fake gh on PATH ──────────────────────────────────────────────────────────

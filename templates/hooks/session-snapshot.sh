@@ -4,7 +4,7 @@
 # from prior-session residue (commits ahead of origin/main or dirty trees a
 # previous session left behind). Generic — repo list from scripts/lib/workspace.sh.
 #
-# Writes "${TMPDIR}/metarepo-ticket-sweep-baseline-<session_id>" exactly once per
+# Writes "$TMPDIR/shiploop-<session_id>/ticket-sweep-baseline" exactly once per
 # session. SessionStart also fires on resume/compact/clear with the SAME
 # session_id — we must keep the ORIGINAL (startup) baseline, never overwrite it
 # with mid-session state, or work would silently rebase into the baseline and the
@@ -26,7 +26,7 @@ cwd="$(get cwd)"
 [ -n "$session_id" ] || session_id="nosession"
 [ -n "$cwd" ] || cwd="$PWD"
 
-baseline="${TMPDIR:-/tmp}/metarepo-ticket-sweep-baseline-${session_id}"
+baseline="$(session_state_dir "$session_id" 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}")/ticket-sweep-baseline"
 # Already snapshotted this session (resume/compact/clear) → keep the original.
 [ -e "$baseline" ] && exit 0
 

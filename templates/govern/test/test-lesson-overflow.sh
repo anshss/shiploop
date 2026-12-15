@@ -11,11 +11,13 @@ source "$DIR/assert.sh"
 BK="$DIR/../lesson-route.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 mk_ws_stub "$T"
-export GOVERN_QUEUE_DIR="$T"
 mkdir -p "$T/governor"
 
-mk_tickets() { cat > "$T/tickets.md" <<'EOF'
+mk_tickets() { cat > "$T/queue/tickets.md" <<'EOF'
 # Tickets
 
 ## #9 — some fixed bug
@@ -47,7 +49,7 @@ printf '# <workspace>\n\nsome existing root content.\n' > "$T/CLAUDE.md"
 rm -f "$T/CLAUDE-APPENDIX.md"
 ( cd "$T" && git add -A && git commit -q -m reset1 >/dev/null 2>&1 || true )
 printf '%s' "$rpt_short" \
-  | GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" GOVERN_LESSON_MAX_CHARS=600 bash "$BK" 9 --title "some fixed bug" >/dev/null 2>&1
+  | GOVERN_NO_PUSH=1 GOVERN_LESSON_MAX_CHARS=600 bash "$BK" 9 --title "some fixed bug" >/dev/null 2>&1
 assert_contains "$(cat "$T/CLAUDE.md")" "$short_text" "under-threshold: full text inserted into CLAUDE.md verbatim"
 assert_eq "$(test -f "$T/CLAUDE-APPENDIX.md" && echo y || echo n)" "n" "under-threshold: CLAUDE-APPENDIX.md not created"
 
@@ -57,7 +59,7 @@ printf '# <workspace>\n\nsome existing root content.\n' > "$T/CLAUDE.md"
 printf '# Appendix\n' > "$T/CLAUDE-APPENDIX.md"
 ( cd "$T" && git add -A && git commit -q -m reset2 >/dev/null 2>&1 || true )
 printf '%s' "$rpt_long" \
-  | GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" GOVERN_LESSON_MAX_CHARS=50 bash "$BK" 9 --title "some fixed bug" >/dev/null 2>&1
+  | GOVERN_NO_PUSH=1 GOVERN_LESSON_MAX_CHARS=50 bash "$BK" 9 --title "some fixed bug" >/dev/null 2>&1
 assert_contains "$(cat "$T/CLAUDE.md")" "$long_lead" "overflow+appendix-present: lead rule kept in CLAUDE.md"
 assert_not_contains "$(cat "$T/CLAUDE.md")" "$long_rest" "overflow+appendix-present: full continuation NOT duplicated into CLAUDE.md"
 assert_contains "$(cat "$T/CLAUDE.md")" "CLAUDE-APPENDIX.md" "overflow+appendix-present: CLAUDE.md carries a pointer to the appendix"
@@ -72,7 +74,7 @@ printf '# <workspace>\n\nsome existing root content.\n' > "$T/CLAUDE.md"
 rm -f "$T/CLAUDE-APPENDIX.md"
 ( cd "$T" && git add -A && git commit -q -m reset3 >/dev/null 2>&1 || true )
 printf '%s' "$rpt_long" \
-  | GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" GOVERN_LESSON_MAX_CHARS=50 bash "$BK" 9 --title "some fixed bug" >/dev/null 2>&1
+  | GOVERN_NO_PUSH=1 GOVERN_LESSON_MAX_CHARS=50 bash "$BK" 9 --title "some fixed bug" >/dev/null 2>&1
 assert_contains "$(cat "$T/CLAUDE.md")" "$long_rest" "overflow+no-appendix: falls back to full text in CLAUDE.md (never loses the lesson)"
 assert_eq "$(test -f "$T/CLAUDE-APPENDIX.md" && echo y || echo n)" "n" "overflow+no-appendix: no CLAUDE-APPENDIX.md conjured up"
 

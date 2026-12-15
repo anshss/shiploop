@@ -201,6 +201,15 @@ payload="$(cat 2>/dev/null || true)"
 [ -n "$payload" ] || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0   # parser needed; degrade silently
 
+# Per-session state dirs (lib/session-state.sh): every counter below lives inside
+# "$TMPDIR/shiploop-<safe_session_id>/", which the SessionEnd hook removes whole.
+# shellcheck source=../lib/session-state.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/lib/session-state.sh" 2>/dev/null \
+  || source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/session-state.sh" 2>/dev/null \
+  || true
+declare -f session_state_dir >/dev/null 2>&1 \
+  || session_state_dir() { printf '%s' "${TMPDIR:-/tmp}/shiploop-$1"; }
+
 # Parse the fields we need with one python3 pass (robust vs. nested tool_input).
 # Emits ONE FIELD PER LINE (newlines within values flattened to spaces) so empty
 # fields survive and we can read them portably (macOS system bash is 3.2, no
@@ -579,7 +588,8 @@ ${dp_blocks}"
     if [ "${GOVERN_WORKER_FANOUT_NUDGE:-1}" != "0" ]; then
       fanout_sid="$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9._-' '_')"
       [ -n "$fanout_sid" ] || fanout_sid="nosession"
-      fanout_counter="${TMPDIR:-/tmp}/metarepo-router-posture-worker-fanout-${fanout_sid}"
+      fanout_counter="$(session_state_dir "$fanout_sid")/router-posture-worker-fanout"
+      mkdir -p "${fanout_counter%/*}" 2>/dev/null || true
       fanout_count=0
       [ -f "$fanout_counter" ] && fanout_count="$(cat "$fanout_counter" 2>/dev/null || echo 0)"
       case "$fanout_count" in (*[!0-9]*) fanout_count=0 ;; esac
@@ -910,7 +920,8 @@ fi
 # trust it: keep only filename-safe chars so it can't path-traverse).
 session_id="$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9._-' '_')"
 [ -n "$session_id" ] || session_id="nosession"
-counter="${TMPDIR:-/tmp}/metarepo-router-posture-guard-${session_id}"
+counter="$(session_state_dir "$session_id")/router-posture-guard"
+mkdir -p "${counter%/*}" 2>/dev/null || true
 count=0
 [ -f "$counter" ] && count="$(cat "$counter" 2>/dev/null || echo 0)"
 case "$count" in (*[!0-9]*) count=0 ;; esac

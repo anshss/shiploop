@@ -14,8 +14,9 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+
 mk_ws_stub "$T"
-export GOVERN_QUEUE_DIR="$T/queue"
 mkdir -p "$T/queue" "$T/governor"
 source "$DIR/../lib/common.sh"
 TF="$T/queue/tickets.md"
@@ -56,7 +57,7 @@ assert_eq "$(govern::next_ticket_number "$TF")" "83" "3b. mid-subject references
 NG="$(mktemp -d)"
 printf '# Tickets\n\n## #7 - seven\n\n**Severity:** Low\n\nb\n\n---\n' > "$NG/tickets.md"
 assert_eq "$(govern::ticket_logmax "$NG/tickets.md")" "0" "4. a tickets file outside any git repo contributes 0"
-assert_eq "$(GOVERN_TICKET_SEQ_FILE="$NG/seq" govern::next_ticket_number "$NG/tickets.md")" "8" "4. ...so the allocator still works off the file alone"
+assert_eq "$(govern::next_ticket_number "$NG/tickets.md" 0 "$NG/governor/.ticket-seq")" "8" "4. ...so the allocator still works off the file alone"
 rm -rf "$NG"
 
 # ── 5. peek reads the history and never writes the seq ───────────────────────────────────────────

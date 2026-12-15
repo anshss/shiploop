@@ -74,17 +74,17 @@ dirty_count() { git -C "$1" status --porcelain 2>/dev/null | grep -c . | tr -d '
 file_ticket() { # clone title  -> prints allocated number ; commits + CAS-pushes
   local lc="$1" t="$2"
   printf 'Where: x\nObserved: y\nDone when: z\n' \
-    | GOVERN_WS_ROOT="$lc" GOVERN_TICKETS_FILE="$lc/tickets.md" bash "$FILE_TICKET" "$t" Low 2>/dev/null
+    | GOVERN_WS_ROOT="$lc" bash "$FILE_TICKET" "$t" Low 2>/dev/null
 }
 bookkeep_push() {   # clone N  -> delete #N, commit, push to origin
   local lc="$1" n="$2"
   jq -nc --argjson n "$n" '{status:"resolved",pr:{repo:"web",number:$n,url:"u"},newTickets:[]}' \
-    | GOVERN_WS_ROOT="$lc" GOVERN_TICKETS_FILE="$lc/tickets.md" bash "$BK" "$n" >/dev/null 2>&1
+    | GOVERN_WS_ROOT="$lc" bash "$BK" "$n" >/dev/null 2>&1
 }
 bookkeep_local() {  # clone N  -> delete #N, commit LOCALLY only (a hook publishes it later)
   local lc="$1" n="$2"
   jq -nc --argjson n "$n" '{status:"resolved",pr:{repo:"web",number:$n,url:"u"},newTickets:[]}' \
-    | GOVERN_WS_ROOT="$lc" GOVERN_TICKETS_FILE="$lc/tickets.md" GOVERN_NO_PUSH=1 bash "$BK" "$n" >/dev/null 2>&1
+    | GOVERN_WS_ROOT="$lc" GOVERN_NO_PUSH=1 bash "$BK" "$n" >/dev/null 2>&1
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -151,9 +151,9 @@ assert_eq "$(dirty_count "$LF3")" "0" "S3: default filing leaves NO uncommitted 
 assert_contains "$(origin_tickets "$O3")" "## #100 — lonely filing" "S3: default filing pushed to origin"
 
 # Opt-out: GOVERN_FILE_TICKET_NO_COMMIT=1 keeps the legacy append-only behavior (uncommitted).
-num4="$(printf 'b\n' | GOVERN_FILE_TICKET_NO_COMMIT=1 GOVERN_WS_ROOT="$LF3" GOVERN_TICKETS_FILE="$LF3/tickets.md" bash "$FILE_TICKET" "composed filing" Low 2>/dev/null)"
+num4="$(printf 'b\n' | GOVERN_FILE_TICKET_NO_COMMIT=1 GOVERN_WS_ROOT="$LF3" bash "$FILE_TICKET" "composed filing" Low 2>/dev/null)"
 assert_eq "$num4" "101" "S3: opt-out filing allocated #101 (numbering still collision-safe)"
-assert_contains "$(cat "$LF3/tickets.md")" "## #101 — composed filing" "S3: opt-out appended the block to the working tree"
+assert_contains "$(cat "$LF3/queue/tickets.md")" "## #101 — composed filing" "S3: opt-out appended the block to the working tree"
 gt0=$(dirty_count "$LF3"); [[ "$gt0" -ge 1 ]] && f=1 || f=0
 assert_eq "$f" "1" "S3: opt-out left the append UNCOMMITTED for the caller to stage (legacy contract)"
 

@@ -21,7 +21,7 @@ set -uo pipefail
 # or interactive top level (not from within another script), which under `set -u`
 # (above) would abort with "BASH_SOURCE[0]: parameter not set". Fall back to $PWD —
 # the workspace root in every path that sources this file directly (setup's hook
-# propagation, config-check, ad-hoc `source scripts/lib/workspace.sh`).
+# propagation, doctor, ad-hoc `source scripts/lib/workspace.sh`).
 if [ -n "${BASH_SOURCE[0]:-}" ]; then
   META_ROOT="${META_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 else

@@ -113,8 +113,6 @@ chmod +x "$1"; }
 run_posture() { # <s>
   local s="$1" H="$s/harness" T="$s/templates"
   GOVERN_WS_ROOT="$H" \
-  GOVERN_TICKETS_FILE="$H/queue/tickets.md" \
-  GOVERN_ESCALATIONS_FILE="$H/governor/escalations.md" \
   GOVERN_DIR="$H/scripts/govern" \
   GOVERN_SYNC_MARKER="$H/scripts/govern/.templates-synced-at" \
   GOVERN_TEMPLATE_DIR="$T/templates/govern" \

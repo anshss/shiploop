@@ -19,7 +19,6 @@ BK="$DIR/../land-resolution.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"
-export GOVERN_QUEUE_DIR="$T/queue"
 export GOVERN_NO_PUSH=1
 export GOVERN_QUEUE_STALE_GUARD=1
 mkdir -p "$T/queue" "$T/governor" "$T/scripts/govern/lib" "$T/scripts/hooks"

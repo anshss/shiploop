@@ -30,6 +30,9 @@ HOOK="$GOVERN_HOOKS_DIR/worker-report-capture.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 mk_ws_stub "$T"
 source "$DIR/../lib/common.sh"
 set +e   # common.sh re-arms set -e; a test asserts on failing commands
@@ -138,7 +141,6 @@ assert_eq "$(ls "$A/804" 2>/dev/null)" "" "6. GOVERN_REPORT_CAPTURE=0 records no
 # ── 7. resolve-ticket.sh: the history row of an in-session worker ────────────────────────────
 # Sandboxed like test-resolve-ticket-group.sh: stubbed land-resolution.sh / merge-pr.sh /
 # await-ci.sh / gh, no network, no real push.
-export GOVERN_QUEUE_DIR="$T/queue"
 mkdir -p "$T/bin/lib" "$T/queue"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 cp "$RT" "$T/bin/resolve-ticket.sh"
@@ -172,7 +174,7 @@ mkdir -p "$A/42"
 jq -cn --arg tp "$U/agent-7a.jsonl" '{agent_id:"a7a", agent_type:"worker", transcript:$tp, ts:100}' > "$A/42/a7a.json"
 jq -cn --arg tp "$U/agent-7b.jsonl" '{agent_id:"a7b", agent_type:"worker-retry", transcript:$tp, ts:200}' > "$A/42/a7b.json"
 ( cd "$T" && printf '%s' '{"status":"resolved","pr":{"repo":"alpha","number":7},"newTickets":[],"lessonPatch":null,"validation":null}' \
-    | GOVERN_HISTORY_FILE="$HIST" bash "$T/bin/resolve-ticket.sh" 42 >/dev/null 2>&1 )
+    | bash "$T/bin/resolve-ticket.sh" 42 >/dev/null 2>&1 )
 row="$(grep '"ticket":42' "$HIST" | tail -1)"
 assert_eq "$(jq -c '.tokens' <<<"$row")" '{"input":3000,"output":30,"cacheRead":0,"cacheCreation":0,"total":3030}' \
   "7. the history row sums both agents' transcripts"
@@ -187,7 +189,7 @@ assert_eq "$(jq -r '.status' <<<"$row")" "resolved" "7. the row's status and the
 # ── 8. a ticket with no recorded agent reads exactly as before ───────────────────────────────
 rm -rf "$A/42"; : > "$HIST"
 ( cd "$T" && printf '%s' '{"status":"resolved","pr":{"repo":"alpha","number":8},"newTickets":[],"lessonPatch":null,"validation":null}' \
-    | GOVERN_HISTORY_FILE="$HIST" bash "$T/bin/resolve-ticket.sh" 42 >/dev/null 2>&1 )
+    | bash "$T/bin/resolve-ticket.sh" 42 >/dev/null 2>&1 )
 row="$(grep '"ticket":42' "$HIST" | tail -1)"
 assert_eq "$(jq -c '[.tokens, .costUsd, .model, .usageSource]' <<<"$row")" '[null,null,null,"none"]' \
   "8. no recorded agent and no stream: tokens, cost, model and usageSource as before"
@@ -199,7 +201,7 @@ mkdir -p "$T/logs/govern/ticket-42"
 printf '%s\n' '{"type":"result","usage":{"input_tokens":50,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0},"total_cost_usd":0.5}' \
   > "$T/logs/govern/ticket-42/worker.jsonl"
 ( cd "$T" && printf '%s' '{"status":"resolved","pr":{"repo":"alpha","number":9},"newTickets":[],"lessonPatch":null,"validation":null}' \
-    | GOVERN_HISTORY_FILE="$HIST" GOVERN_LOG_ROOT="$T/logs/govern" bash "$T/bin/resolve-ticket.sh" 42 >/dev/null 2>&1 )
+    | bash "$T/bin/resolve-ticket.sh" 42 >/dev/null 2>&1 )
 row="$(grep '"ticket":42' "$HIST" | tail -1)"
 assert_eq "$(jq -c '[.tokens.total, .costUsd, .usageSource]' <<<"$row")" '[55,0.5,"result"]' \
   "9. with a stream of its own the worker's row comes from the stream alone"

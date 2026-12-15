@@ -72,8 +72,6 @@ setup_case() { # -> sets CASE_T, CASE_LOG; alpha is a real repo with a real bare
   CASE_T="$(mktemp -d)"
   local t="$CASE_T"
   mk_ws_stub "$t" "alpha"
-  export GOVERN_QUEUE_DIR="$t/queue"
-  export GOVERN_VIS_CACHE="$t/.vis"
   mkdir -p "$t/queue" "$t/governor"
   CASE_LOG="$t/gh-prs.json"
   mk_gh_stub "$t/bin" "$CASE_LOG"
@@ -228,8 +226,9 @@ rm -rf "$CASE_T"
 # 5. PR hygiene: a PUBLIC repo's branch is the neutral sl-<hex> scheme, no ticket id on the PR
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 setup_case
-# alpha is PUBLIC: seed the visibility cache (the knob override is gone; GOVERN_VIS_CACHE is the seam).
-printf "alpha public\n" > "$GOVERN_VIS_CACHE"
+# alpha is PUBLIC: seed the repo-visibility cache at its derived location (governor/).
+mkdir -p "$CASE_T/governor"
+printf "alpha public\n" > "$CASE_T/governor/.repo-visibility"
 echo "retry = 3" > "$CASE_T/alpha/retry.conf"
 run_ship 7; rc5=$SHIP_RC
 assert_eq "$rc5" "0" "5. a public-repo ship still exits 0"
@@ -239,7 +238,7 @@ else assert_eq "$pushed_branch5" "sl-<12hex>" "5. a PUBLIC repo pushes the neutr
 case "$pushed_branch5" in *ticket*|*-7*) assert_eq leak no-leak "5. the branch hides the ticket number";; *) assert_eq ok ok "5. the branch hides the ticket number";; esac
 title5="$(jq -r '.[0].title' "$CASE_LOG")"
 case "$title5" in *"#7"*) assert_eq leak no-leak "5. a PUBLIC repo's PR title carries no ticket id";; *) assert_eq ok ok "5. a PUBLIC repo's PR title carries no ticket id";; esac
-rm -f "$GOVERN_VIS_CACHE"
+rm -f "$CASE_T/governor/.repo-visibility"
 rm -rf "$CASE_T"
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════

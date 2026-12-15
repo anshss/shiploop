@@ -59,21 +59,16 @@ wsp_repo_localdir() { printf '%s/%s' "\$META_ROOT" "\$1"; }
 EOF
 }
 mk_ext_ws_stub "$TMP"
-
-export GOVERN_TICKETS_FILE="$TMP/tickets.md"
-export GOVERN_EXTERNALIZED_FILE="$TMP/externalized.md"
-export GOVERN_EXTERNALIZE_REVIEW_FILE="$TMP/review.md"
-export GOVERN_ESCALATIONS_FILE="$TMP/escalations.md"
 export GOVERN_EXTERNALIZE_REPO="acme/foo"
 export GOVERN_EXTERNALIZE_SUBREPO="foo"
 export GOVERN_EXTERNALIZE_LANE="1"
 export GOVERN_NO_PUSH="1"
 export PATH="$TMP/bin:$PATH"
 
-seed_escalations() { printf '# Escalations\n\n## Open\n\n## Resolved\n' > "$TMP/escalations.md"; }
+seed_escalations() { printf '# Escalations\n\n## Open\n\n## Resolved\n' > "$TMP/governor/escalations.md"; }
 
 write_fixture() {
-  cat > "$TMP/tickets.md" <<'EOF'
+  cat > "$TMP/queue/tickets.md" <<'EOF'
 ## #1 — low foo thing
 
 **Severity:** Low — minor.
@@ -105,19 +100,19 @@ write_fixture() {
 
 ---
 EOF
-  rm -f "$TMP/externalized.md" "$TMP/review.md"
+  rm -f "$TMP/queue/externalized.md" "$TMP/queue/tickets-externalize-review.md"
   seed_escalations
   : > "$GH_CALLS"; : > "$GH_COUNT"
 }
 
-cands_of() { GOVERN_TICKETS_FILE="$1" bash -c 'source "'"$COMMON"'"; govern::externalize_candidates "'"$1"'"'; }
+cands_of() { bash -c 'source "'"$COMMON"'"; govern::externalize_candidates "'"$1"'"'; }
 
 # ── 1. Eligibility: ONLY #1 (Low + foo). #2 sibling trap, #3 Medium, #4 no Where.
 write_fixture
-assert_eq "$(cands_of "$TMP/tickets.md")" "1" "candidates = Low+foo only (excludes sibling trap, Medium, no-Where)"
+assert_eq "$(cands_of "$TMP/queue/tickets.md")" "1" "candidates = Low+foo only (excludes sibling trap, Medium, no-Where)"
 
 # ── 1b. NEW: `Externalize: never` opt-out excludes an otherwise-eligible ticket.
-cat > "$TMP/tickets.md" <<'EOF'
+cat > "$TMP/queue/tickets.md" <<'EOF'
 ## #1 — low foo thing
 **Externalize:** never  <!-- operator move-back -->
 
@@ -126,31 +121,31 @@ cat > "$TMP/tickets.md" <<'EOF'
 
 ---
 EOF
-assert_eq "$(cands_of "$TMP/tickets.md")" "" "a ticket flagged 'Externalize: never' is NOT a candidate (permanent opt-out)"
+assert_eq "$(cands_of "$TMP/queue/tickets.md")" "" "a ticket flagged 'Externalize: never' is NOT a candidate (permanent opt-out)"
 
 # ── 2. Dry STAGE: no move, no questionnaire, no gh, tickets.md byte-identical.
 write_fixture
-before="$(cat "$TMP/tickets.md")"
+before="$(cat "$TMP/queue/tickets.md")"
 "$SCRIPT" --dry >/dev/null 2>&1
-assert_eq "$(cat "$TMP/tickets.md")" "$before" "dry stage leaves tickets.md byte-identical"
-assert_eq "$([[ -f "$TMP/review.md" ]] && echo yes || echo no)" "no" "dry stage creates no review queue"
-assert_eq "$(grep -cF '**Kind:** externalize-review' "$TMP/escalations.md")" "0" "dry stage files no questionnaire"
+assert_eq "$(cat "$TMP/queue/tickets.md")" "$before" "dry stage leaves tickets.md byte-identical"
+assert_eq "$([[ -f "$TMP/queue/tickets-externalize-review.md" ]] && echo yes || echo no)" "no" "dry stage creates no review queue"
+assert_eq "$(grep -cF '**Kind:** externalize-review' "$TMP/governor/escalations.md")" "0" "dry stage files no questionnaire"
 assert_eq "$(wc -l < "$GH_COUNT" | tr -d ' ')" "0" "dry stage makes no gh call"
 
 # ── 3. STAGE: #1 MOVED out of tickets.md into the review queue; ONE Kind-tagged questionnaire; no gh.
 write_fixture
 "$SCRIPT" >/dev/null 2>&1
-assert_eq "$(grep -cE '^## #1 ' "$TMP/tickets.md")" "0" "stage removes #1 from tickets.md"
-assert_eq "$(grep -cE '^## #1 ' "$TMP/review.md")" "1" "stage moves #1 into the review queue"
-assert_contains "$(cat "$TMP/review.md")" "**Where:**" "the moved block keeps its body"
-assert_eq "$(grep -cF '**Kind:** externalize-review' "$TMP/escalations.md")" "1" "stage files ONE questionnaire carrying the Kind tag (dedupe + dispatch key)"
-assert_contains "$(cat "$TMP/escalations.md")" "approve-all | decide-later | move-back" "questionnaire Disposition hint lists the review-gate options"
-assert_contains "$(cat "$TMP/escalations.md")" "#1 — low foo thing" "questionnaire lists the staged ticket"
+assert_eq "$(grep -cE '^## #1 ' "$TMP/queue/tickets.md")" "0" "stage removes #1 from tickets.md"
+assert_eq "$(grep -cE '^## #1 ' "$TMP/queue/tickets-externalize-review.md")" "1" "stage moves #1 into the review queue"
+assert_contains "$(cat "$TMP/queue/tickets-externalize-review.md")" "**Where:**" "the moved block keeps its body"
+assert_eq "$(grep -cF '**Kind:** externalize-review' "$TMP/governor/escalations.md")" "1" "stage files ONE questionnaire carrying the Kind tag (dedupe + dispatch key)"
+assert_contains "$(cat "$TMP/governor/escalations.md")" "approve-all | decide-later | move-back" "questionnaire Disposition hint lists the review-gate options"
+assert_contains "$(cat "$TMP/governor/escalations.md")" "#1 — low foo thing" "questionnaire lists the staged ticket"
 assert_eq "$(wc -l < "$GH_COUNT" | tr -d ' ')" "0" "stage files NO public issue (never auto-publishes)"
 
 # ── 4. DEDUPE: a second stage with the questionnaire still open does NOT file a duplicate.
 "$SCRIPT" >/dev/null 2>&1
-assert_eq "$(grep -cF '**Kind:** externalize-review' "$TMP/escalations.md")" "1" "second stage does NOT file a duplicate questionnaire (deduped by Kind)"
+assert_eq "$(grep -cF '**Kind:** externalize-review' "$TMP/governor/escalations.md")" "1" "second stage does NOT file a duplicate questionnaire (deduped by Kind)"
 
 # ── 5. APPROVE: file every staged ticket via gh, remove it from the review queue, ledger it.
 #    (#1 is staged from case 3.)
@@ -158,8 +153,8 @@ assert_eq "$(grep -cF '**Kind:** externalize-review' "$TMP/escalations.md")" "1"
 assert_eq "$(wc -l < "$GH_COUNT" | tr -d ' ')" "1" "approve makes exactly one gh issue create call"
 assert_contains "$(cat "$GH_CALLS")" "issue create --repo acme/foo" "approve targeted the OSS repo"
 assert_contains "$(cat "$GH_CALLS")" "low foo thing" "issue title came from the ticket heading"
-assert_eq "$(grep -cE '^## #1 ' "$TMP/review.md")" "0" "approve removes the filed ticket from the review queue"
-assert_contains "$(cat "$TMP/externalized.md")" "#1 — low foo thing" "approve records the ledger entry"
+assert_eq "$(grep -cE '^## #1 ' "$TMP/queue/tickets-externalize-review.md")" "0" "approve removes the filed ticket from the review queue"
+assert_contains "$(cat "$TMP/queue/externalized.md")" "#1 — low foo thing" "approve records the ledger entry"
 assert_contains "$(cat "$GH_CALLS")" "label good first issue" "approve auto-applies 'good first issue'"
 assert_eq "$(printf '%s' "$(cat "$GH_CALLS")" | grep -c '## #1')" "0" "issue body omits the internal ## #1 heading"
 
@@ -167,14 +162,14 @@ assert_eq "$(printf '%s' "$(cat "$GH_CALLS")" | grep -c '## #1')" "0" "issue bod
 #    removed from the review queue and gh is never called.
 write_fixture
 "$SCRIPT" >/dev/null 2>&1                                   # stage #1
-printf -- '- #1 — low foo thing — https://x/issues/1 (2026-06-27)\n' >> "$TMP/externalized.md"
+printf -- '- #1 — low foo thing — https://x/issues/1 (2026-06-27)\n' >> "$TMP/queue/externalized.md"
 : > "$GH_CALLS"; : > "$GH_COUNT"
 "$SCRIPT" --approve >/dev/null 2>&1
 assert_eq "$(wc -l < "$GH_COUNT" | tr -d ' ')" "0" "already-ledgered #1 is not re-filed (heal, no gh)"
-assert_eq "$(grep -cE '^## #1 ' "$TMP/review.md")" "0" "heal removes the lingering staged block"
+assert_eq "$(grep -cE '^## #1 ' "$TMP/queue/tickets-externalize-review.md")" "0" "heal removes the lingering staged block"
 
 # ── 7. APPROVE leak guard: a staged Low+foo ticket referencing another ticket / commit is NOT filed.
-cat > "$TMP/tickets.md" <<'EOF'
+cat > "$TMP/queue/tickets.md" <<'EOF'
 ## #7 — low foo, follow-up to internal #11
 
 **Severity:** Low — minor.
@@ -184,11 +179,11 @@ cat > "$TMP/tickets.md" <<'EOF'
 
 ---
 EOF
-rm -f "$TMP/review.md" "$TMP/externalized.md"; seed_escalations; : > "$GH_CALLS"; : > "$GH_COUNT"
+rm -f "$TMP/queue/tickets-externalize-review.md" "$TMP/queue/externalized.md"; seed_escalations; : > "$GH_CALLS"; : > "$GH_COUNT"
 "$SCRIPT" >/dev/null 2>&1                                   # stage #7
 "$SCRIPT" --approve >/dev/null 2>&1
 assert_eq "$(wc -l < "$GH_COUNT" | tr -d ' ')" "0" "internally-cross-referenced #7 is NOT filed (leak guard)"
-assert_eq "$(grep -cE '^## #7 ' "$TMP/review.md")" "1" "leak-guarded #7 stays STAGED for manual sanitizing"
+assert_eq "$(grep -cE '^## #7 ' "$TMP/queue/tickets-externalize-review.md")" "1" "leak-guarded #7 stays STAGED for manual sanitizing"
 
 # ── 8. APPROVE label-permission rejection: gh files the issue but the label step is rejected.
 write_fixture
@@ -197,31 +192,31 @@ write_fixture
 warn_out="$(GH_LABEL_REJECT=1 "$SCRIPT" --approve 2>&1 >/dev/null)"
 assert_contains "$warn_out" "LABELS REJECTED" "label rejection surfaces a distinct WARN (not silent filed)"
 assert_contains "$warn_out" "Triage" "the WARN names the actionable fix"
-assert_eq "$(grep -cE '^## #1 ' "$TMP/review.md")" "0" "label-rejected #1 still de-staged (issue exists)"
-assert_contains "$(cat "$TMP/externalized.md")" "#1 — low foo thing" "label-rejected #1 still ledgered"
+assert_eq "$(grep -cE '^## #1 ' "$TMP/queue/tickets-externalize-review.md")" "0" "label-rejected #1 still de-staged (issue exists)"
+assert_contains "$(cat "$TMP/queue/externalized.md")" "#1 — low foo thing" "label-rejected #1 still ledgered"
 
 # ── 9. MOVE-BACK: return a staged ticket to tickets.md flagged `Externalize: never`; de-stage it.
 write_fixture
 "$SCRIPT" >/dev/null 2>&1                                   # stage #1
 "$SCRIPT" --move-back "1" >/dev/null 2>&1
-assert_eq "$(grep -cE '^## #1 ' "$TMP/tickets.md")" "1" "move-back returns #1 to tickets.md"
-assert_contains "$(cat "$TMP/tickets.md")" "**Externalize:** never" "move-back stamps the never-externalize flag"
-assert_eq "$(grep -cE '^## #1 ' "$TMP/review.md")" "0" "move-back removes #1 from the review queue"
+assert_eq "$(grep -cE '^## #1 ' "$TMP/queue/tickets.md")" "1" "move-back returns #1 to tickets.md"
+assert_contains "$(cat "$TMP/queue/tickets.md")" "**Externalize:** never" "move-back stamps the never-externalize flag"
+assert_eq "$(grep -cE '^## #1 ' "$TMP/queue/tickets-externalize-review.md")" "0" "move-back removes #1 from the review queue"
 # ...and the flag STICKS: a re-stage must NOT re-stage #1.
 "$SCRIPT" >/dev/null 2>&1
-assert_eq "$(grep -cE '^## #1 ' "$TMP/tickets.md")" "1" "moved-back #1 is NOT re-staged (Externalize: never honored)"
-assert_eq "$(grep -cE '^## #1 ' "$TMP/review.md")" "0" "moved-back #1 stays out of the review queue on re-stage"
+assert_eq "$(grep -cE '^## #1 ' "$TMP/queue/tickets.md")" "1" "moved-back #1 is NOT re-staged (Externalize: never honored)"
+assert_eq "$(grep -cE '^## #1 ' "$TMP/queue/tickets-externalize-review.md")" "0" "moved-back #1 stays out of the review queue on re-stage"
 
 # ── 10. Unset GOVERN_EXTERNALIZE_REPO: the lane skips cleanly (opt-in gate). No crash under set -u.
 write_fixture
-before_u="$(cat "$TMP/tickets.md")"
+before_u="$(cat "$TMP/queue/tickets.md")"
 out_u="$(env -u GOVERN_EXTERNALIZE_REPO GOVERN_EXTERNALIZE_LANE=1 GOVERN_WS_ROOT="$TMP" "$SCRIPT" 2>&1)" && rc_u=0 || rc_u=$?
 assert_eq "$rc_u" "0" "unset GOVERN_EXTERNALIZE_REPO exits 0 (opt-in gate — no set -u crash)"
 assert_contains "$out_u" "no GOVERN_EXTERNALIZE_REPO configured" "logs a clear skip reason"
-assert_eq "$(cat "$TMP/tickets.md")" "$before_u" "leaves tickets.md byte-identical when skipping"
+assert_eq "$(cat "$TMP/queue/tickets.md")" "$before_u" "leaves tickets.md byte-identical when skipping"
 
 # ── 11. Eligibility EXCLUDES harness-scope + validation/decision tickets, unchanged.
-cat > "$TMP/tickets.md" <<'EOF'
+cat > "$TMP/queue/tickets.md" <<'EOF'
 ## #50 — genuine foo product bug
 **Severity:** Low
 **Where:** `foo` sub-repo — `foo/cli/cmd_x.py`
@@ -239,7 +234,7 @@ cat > "$TMP/tickets.md" <<'EOF'
 **Where:** `foo` sub-repo — `foo/core/output_cap.py`
 ---
 EOF
-assert_eq "$(cands_of "$TMP/tickets.md")" "50" "only genuine product bug #50 eligible; harness/validation/decide excluded"
+assert_eq "$(cands_of "$TMP/queue/tickets.md")" "50" "only genuine product bug #50 eligible; harness/validation/decide excluded"
 
 # ── 12. Label-apply-rejected helper precision (kept from the original coverage).
 assert_eq "$(bash -c 'source "'"$COMMON"'"; govern::label_apply_rejected "GraphQL: ... (addLabelsToLabelable)" && echo yes || echo no')" "yes" "helper flags an addLabelsToLabelable rejection"

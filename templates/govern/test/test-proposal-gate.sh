@@ -30,9 +30,10 @@ PDC="$DIR/../pre-dispatch-check.sh"
 [[ -f "$PDC" ]] || { echo "SKIP: pre-dispatch-check.sh not found"; exit 77; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+
 mk_ws_stub "$T"
 mkdir -p "$T/queue"
-export GOVERN_QUEUE_DIR="$T/queue"   # TICKETS_FILE is $GOVERN_QUEUE_DIR/tickets.md
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 
 cat > "$T/queue/tickets.md" <<'TIX'
@@ -88,7 +89,7 @@ A second paragraph of detail: the current cap lives in retry.sh:40, change the l
 TIX
 
 # ── 1. no proposal at all -> refuse ────────────────────────────────────────────────────────────
-out="$(GOVERN_PROPOSAL_GATE=1 "$PDC" 60)"
+out="$(GOVERN_WS_ROOT="$T" GOVERN_PROPOSAL_GATE=1 "$PDC" 60)"
 assert_eq "$out" "refuse: no proposed solution - the driver must specify before dispatch" \
   "1. a ticket with no Proposed solution section refuses to dispatch"
 
@@ -154,13 +155,15 @@ Done when: PR opens.
 ---
 TIX
 ( cd "$T" && git add -A && git commit -q -m tix && git worktree add -q --detach "$T/wtree" )
+mk_ws_stub "$T/wtree"          # the caller-copy fixture needs its own workspace stub
+export GOVERN_WS_ROOT="$T"     # restore the outer fixture root for the remaining cases
 grep -v 'Flip the stale guard' "$T/queue/tickets.md" | grep -v '^\*\*Precision:\*\* open' > "$T/wtree/queue/tickets.md"
 
-out="$(GOVERN_QUEUE_DIR="$T/wtree/queue" GOVERN_PROPOSAL_GATE=1 "$PDC" 60)"
+out="$(GOVERN_WS_ROOT="$T/wtree" GOVERN_PROPOSAL_GATE=1 "$PDC" 60)"
 assert_eq "$out" "refuse: no proposed solution - the driver must specify before dispatch" \
   "7a. a ticket absent in BOTH copies still refuses with the plain reason, no stale probe"
 
-out="$(GOVERN_QUEUE_DIR="$T/wtree/queue" GOVERN_PROPOSAL_GATE=1 "$PDC" 64)"
+out="$(GOVERN_WS_ROOT="$T/wtree" GOVERN_PROPOSAL_GATE=1 "$PDC" 64)"
 assert_contains "$out" "STALE" "7b. a proposal present on MAIN but missing in the caller copy refuses naming the staleness"
 assert_not_contains "$out" "no proposed solution" \
   "7b. the stale refusal never reads as 'no proposed solution'"

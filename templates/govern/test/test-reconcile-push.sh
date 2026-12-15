@@ -90,8 +90,6 @@ EOF
 tool_env() { # <sandbox>
   local s="$1" H="$s/harness" T="$s/templates"
   export GOVERN_WS_ROOT="$H"
-  export GOVERN_TICKETS_FILE="$H/queue/tickets.md"
-  export GOVERN_ESCALATIONS_FILE="$H/governor/escalations.md"
   export GOVERN_DIR="$H/scripts/govern"
   export GOVERN_SYNC_MARKER="$H/scripts/govern/.templates-synced-at"
   export GOVERN_TEMPLATE_DIR="$T/templates/govern"

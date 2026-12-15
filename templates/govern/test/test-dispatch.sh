@@ -90,7 +90,6 @@ EOF2
   git -C "$t/alpha" config user.email t@t; git -C "$t/alpha" config user.name t
   echo "retry = 5" > "$t/alpha/retry.conf"; git -C "$t/alpha" add -A; git -C "$t/alpha" commit -qm init >/dev/null
   export GOVERN_WS_ROOT="$t"
-  export GOVERN_QUEUE_DIR="$t/queue"
   export WORKTREE_ASSUME_YES=1 WORKTREE_FREE_GB_OVERRIDE=10 GOVERN_MIN_FREE_GB=0
 }
 run_ds() { ( cd "$CASE_T" && bash "$DS" "$@" ) 2>/dev/null; }

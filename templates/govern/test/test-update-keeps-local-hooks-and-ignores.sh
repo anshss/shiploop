@@ -150,18 +150,14 @@ printf '%s\n' "$pend_v" > "$Wg/scripts/lib/.harness-version"
 run_scaffold "$Wg" "$TEMPLATES" --component gitignore
 grep -qxF "$late" "$Wg/.gitignore" && r=readded || r=removed
 assert_eq "$r" "removed" "e. stamped exactly at the first release: offered before, left out"
-# The governor runtime caches config-check and the capability probes write outside a governor run
-# propagate to every workspace on update. The fixture's record also predates them, the way a
-# workspace last updated before the lines shipped looks.
+# The governor runtime cache the visibility lookups write outside a governor run propagates to
+# every workspace on update. The fixture's record also predates it, the way a workspace last
+# updated before the line shipped looks.
 Wh="$ROOT/wsh"; cp -R "$W" "$Wh"
-grep -vxE 'governor/\.repo-visibility|governor/\.claude-edp-support|governor/\.claude-tools-support' \
-  "$Wh/.gitignore" > "$ROOT/gi" && cp "$ROOT/gi" "$Wh/.gitignore"
-grep -vxE 'governor/\.repo-visibility|governor/\.claude-edp-support|governor/\.claude-tools-support' \
-  "$Wh/scripts/lib/.gitignore-applied" > "$ROOT/rec" && cp "$ROOT/rec" "$Wh/scripts/lib/.gitignore-applied"
+grep -vxE 'governor/\.repo-visibility' "$Wh/.gitignore" > "$ROOT/gi" && cp "$ROOT/gi" "$Wh/.gitignore"
+grep -vxE 'governor/\.repo-visibility' "$Wh/scripts/lib/.gitignore-applied" > "$ROOT/rec" && cp "$ROOT/rec" "$Wh/scripts/lib/.gitignore-applied"
 run_scaffold "$Wh" "$TEMPLATES" --component gitignore
-for p in 'governor/.repo-visibility' 'governor/.claude-edp-support' 'governor/.claude-tools-support'; do
-  assert_eq "$(grep -cxF "$p" "$Wh/.gitignore")" "1" "e. $p lands on update"
-done
+assert_eq "$(grep -cxF 'governor/.repo-visibility' "$Wh/.gitignore")" "1" "e. governor/.repo-visibility lands on update"
 # And an existing record keeps holding them out when the workspace deletes one (record branch untouched).
 Wi="$ROOT/wsi"; cp -R "$W" "$Wi"
 grep -vxF 'governor/.repo-visibility' "$Wi/.gitignore" > "$ROOT/gi" && cp "$ROOT/gi" "$Wi/.gitignore"

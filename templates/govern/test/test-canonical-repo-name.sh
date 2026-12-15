@@ -18,7 +18,6 @@ mk_ws_stub "$T" "alpha,api"
   && git remote add origin https://github.com/acme/harness.git )
 # harness_repo_slugs reads the META ROOT's origin; the meta root is the tickets file's git toplevel.
 mkdir -p "$T/queue"; printf '# Tickets\n' > "$T/queue/tickets.md"
-export GOVERN_TICKETS_FILE="$T/queue/tickets.md"
 source "$DIR/../lib/common.sh"
 set +e   # common.sh re-armed -e; refusals (rc 1) are the behavior under test
 mkdir -p "$T/bin"

@@ -35,26 +35,10 @@ set -uo pipefail
 MAX_ENTRIES="${SHIPLOOP_LEARNINGS_MAX_ENTRIES:-3}"   # newest N entries
 MAX_LINES="${SHIPLOOP_LEARNINGS_MAX_LINES:-40}"      # hard ceiling on injected lines
 
-
-# --- free size-trigger: root CLAUDE.md over budget --------------------------
-# Pure `wc -c`, no model invocation — costs nothing when the file is healthy. Runs
-# unconditionally (before any of the learnings-entry logic/early-exits below) so it fires
-# regardless of whether learnings.md has entries. CLAUDE.md is re-sent every turn, so letting
-# it grow unbounded is a permanent per-turn tax; this just flags the budget breach so a session
-# re-triages it (move topic-local narrative to CLAUDE-APPENDIX.md, delete anything the code/
-# tests/git history already record) rather than silently accreting forever.
-CLAUDE_MAX_CHARS="${SHIPLOOP_CLAUDEMD_MAX_CHARS:-14000}"
-CLAUDE_FILE="${2:-}"
-if [ -z "$CLAUDE_FILE" ]; then
-  _claude_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)" || _claude_root=""
-  [ -n "$_claude_root" ] && CLAUDE_FILE="$_claude_root/CLAUDE.md"
-fi
-if [ -n "$CLAUDE_FILE" ] && [ -f "$CLAUDE_FILE" ]; then
-  claude_size="$(wc -c < "$CLAUDE_FILE" 2>/dev/null | tr -d '[:space:]')"
-  if [ -n "$claude_size" ] && [ "$claude_size" -gt "$CLAUDE_MAX_CHARS" ] 2>/dev/null; then
-    printf '── CLAUDE.md over budget (%s chars, budget %s) — move narrative to CLAUDE-APPENDIX.md, drop what code/tests/git already record ──\n' "$claude_size" "$CLAUDE_MAX_CHARS"
-  fi
-fi
+# The root-CLAUDE.md over-budget line this slot used to print is gone: `npm run doctor`
+# reports the budget (and the pending compression candidates) where an operator can act on it,
+# and a SessionStart line that fired every session for a month without being acted on was noise,
+# not signal. The manifest check below stays — it measures a surface nothing else measured.
 
 # --- free size-trigger: plugin manifest description surface over budget ----
 # CLAUDE.md isn't the only always-on tax: the INSTALLED PLUGIN's own manifest metadata —
@@ -74,15 +58,19 @@ fi
 MANIFEST_MAX_CHARS="${SHIPLOOP_MANIFEST_MAX_CHARS:-1400}"
 PLUGIN_DIR="${3:-${CLAUDE_PLUGIN_ROOT:-}}"
 if [ -z "$PLUGIN_DIR" ]; then
-  for _cand in "$HOME/.claude/skills/shiploop" \
-               "$HOME/.claude/plugins/cache/claude-plugins-official/shiploop"; do
-    [ -f "$_cand/SKILL.md" ] && { PLUGIN_DIR="$_cand"; break; }
-  done
-fi
-if [ -z "$PLUGIN_DIR" ]; then
-  for _cand in "$HOME"/.claude/plugins/*/shiploop "$HOME"/.claude/plugins/*/*/shiploop; do
-    [ -f "$_cand/SKILL.md" ] 2>/dev/null && { PLUGIN_DIR="$_cand"; break; }
-  done
+  # Same candidate list doctor.sh uses, via the shared lib (one copy of the order);
+  # probed on SKILL.md, the file this check actually reads.
+  # shellcheck source=../lib/hub-resolve.sh
+  _hr_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)" || _hr_root=""
+  if [ -n "$_hr_root" ] && [ -f "$_hr_root/scripts/lib/hub-resolve.sh" ]; then
+    # shellcheck source=/dev/null
+    source "$_hr_root/scripts/lib/hub-resolve.sh" 2>/dev/null || true
+    PLUGIN_DIR="$(hub_resolve_dir SKILL.md 2>/dev/null || true)"
+  elif [ -n "$_hr_root" ] && [ -f "$_hr_root/lib/hub-resolve.sh" ]; then
+    # shellcheck source=/dev/null
+    source "$_hr_root/lib/hub-resolve.sh" 2>/dev/null || true
+    PLUGIN_DIR="$(hub_resolve_dir SKILL.md 2>/dev/null || true)"
+  fi
 fi
 if [ -n "$PLUGIN_DIR" ] && [ -f "$PLUGIN_DIR/SKILL.md" ]; then
   _manifest_files=("$PLUGIN_DIR/SKILL.md")

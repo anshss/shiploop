@@ -17,7 +17,7 @@ reachability resolution + safety guards + verification.
 3b. **Baseline the workspace's offline tests** (if it has any) BEFORE touching anything.
 4. **Component-by-component bump** via `scaffold.sh --component <name> --yes` — PRESERVES
    `scripts/lib/workspace.sh` (never overwritten without explicit ask).
-5. **Run no-auth verifiers** — `config-check.sh` + `bash -n` sweep + stale-relocations warning.
+5. **Run no-auth verifiers** — `npm run doctor` + `bash -n` sweep + stale-relocations warning.
    The bump itself also **purges retired files**: every writer run applies `templates/lib/purge.txt`,
    so files an older shiploop installed and no longer ships are deleted from this workspace. Report
    what went, since a purge can remove something the operator was still opening by habit.
@@ -262,7 +262,7 @@ bury them — warn and leave the marker for `/shiploop:push`.
 ## Phase 4 — Verify (no auth needed)
 
 ```bash
-bash scripts/govern/config-check.sh                                              # cheap no-auth smoke
+bash scripts/doctor.sh                                                            # cheap no-auth smoke
 bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component core-scripts --yes --verify # bash -n + stale-relocation check
 ```
 The govern test suite is hub-only (never installed into a workspace) — there is nothing to run here.
@@ -289,7 +289,7 @@ Mechanism:
   commands       bumped     (K files)
   workflows      in-sync
 Config (merge tier):
-  package.json   +govern:context-budgets
+  package.json   +govern:trim
   workspace.sh   +GOVERN_VERIFY_FILTER      ← review the default, it changes gate behavior
   settings.json  +1 hook, 1 stale command repaired
   seeds          CLAUDE.md left as-is (customized) · CLAUDE-APPENDIX.md upgraded (was unedited)
@@ -300,7 +300,7 @@ Tests:       <runner> before P pass / after Q pass, green->red: <names or "none"
 Preserved:   every operator-defined package.json script, every existing workspace.sh knob value,
              every hook pointing outside this workspace, every seed carrying local edits
 Purged:      <retired paths removed this run, or "none">
-Verifiers:   config-check ok · bash -n ok · relocations ok
+Verifiers:   doctor ok · bash -n ok · relocations ok
 Next:        review the diff, commit tooling paths explicitly:
              git add scripts .githooks governor package.json .claude/settings.json .claude/commands
              git commit -m "chore(harness): converge to shiploop v$HUB_V"

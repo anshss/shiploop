@@ -36,6 +36,9 @@ assert_no_file() { # <path> <label>
 }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 
 # ── Sandbox: a real meta-repo root (git, branch main) whose committed tree carries the
 # worktree scripts, so the linked worktree new.sh creates holds its own scripts/ copy —
@@ -50,13 +53,16 @@ cp "$DIR/../../worktree/lib/registry.sh" "$T/scripts/worktree/lib/registry.sh"
 cp "$DIR/../../worktree/lib/base-ref.sh" "$T/scripts/worktree/lib/base-ref.sh"
 cat > "$T/scripts/lib/workspace.sh" <<EOF
 ROOT_PM=npm
+META_NAME=t301-registry-guard
+GITHUB_ORG=acme
 WORKTREE_BASE="$T/.wt"
-REPOS=()
+REPOS=(alpha)
 REPO_PORTS=()
 SLOT_PORT_STEP=10
 wsp_repos_csv() { :; }
 wsp_repo_port() { :; }
 EOF
+mkdir -p "$T/alpha"          # doctor's govern-config section lints the REPOS entries
 git -C "$T" init -q -b main
 git -C "$T" config user.email t@t && git -C "$T" config user.name t
 echo root > "$T/root.txt"

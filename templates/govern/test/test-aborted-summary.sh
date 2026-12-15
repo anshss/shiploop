@@ -22,8 +22,10 @@ RT="$DIR/../resolve-ticket.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 mk_ws_stub "$T"
-export GOVERN_QUEUE_DIR="$T/queue"
 mkdir -p "$T/bin/lib" "$T/queue"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 
@@ -71,7 +73,7 @@ Done when: the migration is live.
 TIX
 ( cd "$T" && git add -A && git commit -qm init )
 
-HIST="$T/history.jsonl"
+HIST="$T/governor/ticket-history.jsonl"
 report='{"status":"resolved","pr":{"repo":"alpha","number":901,"url":"http://pr/1"},"prs":[],"lessonPatch":null,"newTickets":[],"migration":{"needed":true,"destructive":false,"name":"20260623_add_index","note":"CREATE INDEX"}}'
 
 # There is no GOVERN_MIGRATE_CMD anymore: any needed migration on a non-local-first repo refuses
@@ -79,8 +81,7 @@ report='{"status":"resolved","pr":{"repo":"alpha","number":901,"url":"http://pr/
 # though the PR itself was merged by the stub above.
 : > "$LANDED"
 out="$( cd "$T" && printf '%s' "$report" \
-  | GOVERN_HISTORY_FILE="$HIST" \
-    bash "$T/bin/resolve-ticket.sh" 1 2>&1 )"
+  | bash "$T/bin/resolve-ticket.sh" 1 2>&1 )"
 rc=$?
 
 assert_eq "$rc" "6" "a needed prod migration exits 6 (the ONE-refusal path)"

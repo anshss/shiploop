@@ -70,7 +70,7 @@ print(json.dumps(d))
 ' "$1" "$2" "$3" "${4:-}" "${5:-}"
 }
 
-clear_counter() { rm -f "${TMPDIR:-/tmp}/metarepo-router-posture-guard-$1" 2>/dev/null || true; }
+clear_counter() { rm -f "${TMPDIR:-/tmp}/shiploop-$1/router-posture-guard" 2>/dev/null || true; }
 
 # ── 1. bypassPermissions + simple + wrapper present → ALLOW, full tool_input preserved ──────
 vf_present

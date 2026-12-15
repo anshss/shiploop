@@ -161,7 +161,7 @@ else
 fi
 
 commit_dir="$(cd "$(dirname "$TICKETS_FILE")" && pwd)"
-SEQ_FILE="${GOVERN_TICKET_SEQ_FILE:-$GOVERNOR_DIR/.ticket-seq}"
+SEQ_FILE="$GOVERNOR_DIR/.ticket-seq"
 BK_LOCK="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
 
 # Outcome assertion, not a proxy: the append is only "filed" once the heading is READ BACK out of

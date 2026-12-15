@@ -16,6 +16,9 @@ SYNC="$DIR/../../sync.sh"
 [ -f "$SYNC" ] || SYNC="$DIR/../../sync.sh.missing"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 mk_ws_stub "$T/wsstub"
 export TMPDIR="$T/tmp"; mkdir -p "$TMPDIR"
 OPT="$T/optout"; mkdir -p "$OPT"

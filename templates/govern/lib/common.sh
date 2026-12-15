@@ -33,32 +33,36 @@ source "$WS_ROOT/scripts/lib/workspace.sh"
 [[ -f "$GOVERN_LIB_DIR/landed.sh" ]] && source "$GOVERN_LIB_DIR/landed.sh"
 
 GOVERNOR_DIR="$WS_ROOT/governor"
-PREFERENCES_FILE="${GOVERN_PREFERENCES_FILE:-$GOVERNOR_DIR/preferences.md}"
-ESCALATIONS_FILE="${GOVERN_ESCALATIONS_FILE:-$GOVERNOR_DIR/escalations.md}"
-WORKER_PROMPT_FILE="${GOVERN_WORKER_PROMPT_FILE:-$GOVERNOR_DIR/worker-prompt.md}"
-# The live + parked queues live in one folder at the meta-repo root: queue/. Override QUEUE_DIR to
-# relocate the whole folder; the individual GOVERN_*_FILE overrides still win per-file (the tests
-# point them at temp dirs).
-QUEUE_DIR="${GOVERN_QUEUE_DIR:-$WS_ROOT/queue}"
-TICKETS_FILE="${GOVERN_TICKETS_FILE:-$QUEUE_DIR/tickets.md}"
+# Every workspace-relative path below DERIVES from WS_ROOT (= GOVERN_WS_ROOT, the one seam tests
+# and callers point at a fixture). No per-file env override exists any more: a test that wants a
+# different layout points GOVERN_WS_ROOT at a fixture root laid out the standard way. Internal
+# seams that cannot derive from a workspace root (GOVERN_PROMPTS_DIR / GOVERN_HOOKS_DIR for
+# hub-tree lookups, GOVERN_RUN_DIR for run scoping, GOVERN_EVIDENCE_ROOT / GOVERN_REPORT_PATH as
+# deliberate handoffs) stay documented in CONFIGURATION.md.
+PREFERENCES_FILE="$GOVERNOR_DIR/preferences.md"
+ESCALATIONS_FILE="$GOVERNOR_DIR/escalations.md"
+WORKER_PROMPT_FILE="$GOVERNOR_DIR/worker-prompt.md"
+# The live + parked queues live in one folder at the meta-repo root: queue/.
+QUEUE_DIR="$WS_ROOT/queue"
+TICKETS_FILE="$QUEUE_DIR/tickets.md"
 # Local ledger for the externalization lane (Low tickets filed as public issues). Only written when the
 # lane runs; read at run-start by tickets_already_issues so a partially-healed filing (issue on GitHub
 # but ledger not yet updated) still de-dups its ticket. Under queue/ alongside tickets.md.
-EXTERNALIZED_FILE="${GOVERN_EXTERNALIZED_FILE:-$QUEUE_DIR/externalized.md}"
+EXTERNALIZED_FILE="$QUEUE_DIR/externalized.md"
 # Staging queue for the externalization REVIEW gate: eligible Low tickets are MOVED here (out of the
 # live tickets.md) and held for one operator approval before any public issue is filed — the governor
 # never auto-publishes. Same block format as tickets.md; the governor never SELECTS work from it.
-EXTERNALIZE_REVIEW_FILE="${GOVERN_EXTERNALIZE_REVIEW_FILE:-$QUEUE_DIR/tickets-externalize-review.md}"
+EXTERNALIZE_REVIEW_FILE="$QUEUE_DIR/tickets-externalize-review.md"
 # Manual-only defer queue the governor NEVER selects from (a terminal-disposition escalation
 # answer auto-migrates a ticket here so tickets.md stays the live govern-workable set).
-TICKETS_PARKED_FILE="${GOVERN_TICKETS_PARKED_FILE:-$QUEUE_DIR/tickets-parked.md}"
+TICKETS_PARKED_FILE="$QUEUE_DIR/tickets-parked.md"
 # Driver→relay escalation hand-off — regenerated every run-end, gitignored runtime state.
-PENDING_FILE="${GOVERN_PENDING_FILE:-$GOVERNOR_DIR/pending-escalations.json}"
+PENDING_FILE="$GOVERNOR_DIR/pending-escalations.json"
 # Cross-run per-ticket outcome ledger, one JSON object per attempt. Per-machine runtime state
 # (gitignored). Defined here (not just for one caller) because pre-dispatch-check.sh's
 # failure-streak breaker and resolve-ticket.sh both read/write the SAME file.
-TICKET_HISTORY_FILE="${GOVERN_HISTORY_FILE:-$GOVERNOR_DIR/ticket-history.jsonl}"
-LOG_ROOT="${GOVERN_LOG_ROOT:-$WS_ROOT/logs/govern}"
+TICKET_HISTORY_FILE="$GOVERNOR_DIR/ticket-history.jsonl"
+LOG_ROOT="$WS_ROOT/logs/govern"
 
 # Per-ticket worker-log directory. RUN-SCOPED when a caller exports GOVERN_RUN_DIR
 # (= $LOG_ROOT/run-<ts>), so a re-run of ticket N writes to a fresh run-<ts>/ticket-N/ and can
@@ -648,8 +652,8 @@ govern::ticket_logmax() { # [tickets-file] -> N (0 if none)
 # does) sets GOVERN_BOOKKEEP_LOCK_HELD=1 to skip re-acquiring (the mkdir mutex is NOT reentrant — a
 # second acquire from the same process would spin to timeout). Prints the allocated number to stdout.
 #
-# GOVERN_SEQ_PEEK=1: READ-ONLY mode (the config-check health-probe fix). Compute and print the
-# same number WITHOUT bumping .ticket-seq. config-check.sh's smoke probe used to call this function
+# GOVERN_SEQ_PEEK=1: READ-ONLY mode (the doctor health-probe contract). Compute and print the
+# same number WITHOUT bumping .ticket-seq. doctor.sh's govern-config probe calls this function
 # for real, so every health check silently advanced the high-water mark in the operator's git tree.
 # Peek still takes the lock (a consistent read against a concurrent real allocation), it just skips
 # the write. Every real caller (file-ticket.sh, land-resolution.sh, sync-port.sh) leaves
@@ -662,10 +666,12 @@ govern::ticket_logmax() { # [tickets-file] -> N (0 if none)
 # seq file was lost), every source misses N and the helper would hand N right back, reusing a
 # number this same run just resolved. The floor applies before the seq bump, so the persisted
 # high-water mark climbs past N too and the next allocation in the same run cannot collide.
-govern::next_ticket_number() { # [tickets-file] [floor] -> N
+govern::next_ticket_number() { # [tickets-file] [floor] [seq-file] -> N
   local tickets_file="${1:-$TICKETS_FILE}"
   local floor="${2:-0}"
-  local seq_file="${GOVERN_TICKET_SEQ_FILE:-$GOVERNOR_DIR/.ticket-seq}"
+  # The seq high-water mark lives at the workspace's governor/.ticket-seq; arg 3 overrides it
+  # explicitly (a caller operating on another workspace's file), never an env knob.
+  local seq_file="${3:-$GOVERNOR_DIR/.ticket-seq}"
   local lock="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
   local got_lock=0
   if [[ "${GOVERN_BOOKKEEP_LOCK_HELD:-0}" != "1" ]]; then
@@ -1756,7 +1762,7 @@ govern::neutral_branch() { # <N> -> stdout: sl-<12hex>
 # FAIL-SAFE: any gh failure / unrecognized value ⇒ treated as PRIVATE (rc 1) = current behavior, so an
 # API hiccup never flips a repo's branch mechanics; it only risks NOT scrubbing a leak (cosmetic), which
 # the unconditional title/body scrub backstops anyway. Logged once per repo on the unknown path.
-_GOVERN_VIS_CACHE="${GOVERN_VIS_CACHE:-${GOVERN_RUN_DIR:-$GOVERNOR_DIR}/.repo-visibility}"
+_GOVERN_VIS_CACHE="${GOVERN_RUN_DIR:-$GOVERNOR_DIR}/.repo-visibility"
 govern::repo_is_public() { # <repo-short-name> -> rc 0 public, 1 private/internal/unknown
   local repo="$1" v slug raw
   [[ -n "$repo" ]] || return 1
@@ -2753,6 +2759,12 @@ govern::ticket_merged_pr() { # <N> [tickets-file]
 # un-stashed work is never discarded. Never force-pushes. Call from anywhere (uses `git -C`).
 govern::pull_rebase_autostash() { # <repo-dir> -> 0 synced/recovered | 1 genuine-conflict-or-unsafe
   local d="$1" pre_stash post_stash unmerged
+  # Repo-wide view, never the caller's cwd: the caller passes a SUBDIRECTORY (land-resolution's
+  # queue/ folder) and `git ls-files` lists paths relative to it, so a pop conflict on a file
+  # OUTSIDE that subtree was invisible here — the rc-0-but-unmerged wedge shipped undetected.
+  local top
+  top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$d")"
+  d="$top"
   pre_stash="$(git -C "$d" rev-parse -q --verify refs/stash 2>/dev/null || true)"
   if ! git -C "$d" -c rebase.autoStash=true pull --rebase origin main >/dev/null 2>&1; then
     # rc ≠ 0 → the rebase itself failed (genuine content conflict, left in progress). Fail closed

@@ -40,7 +40,6 @@ setup_case() {
   CASE_T="$(mktemp -d)"
   local t="$CASE_T"
   mk_ws_stub "$t"
-  export GOVERN_QUEUE_DIR="$t/queue"
   mkdir -p "$t/bin/lib" "$t/queue" "$t/governor"
   ( cd "$t" && git init -q && git checkout -q -b main \
       && git config user.email t@t && git config user.name t )
@@ -61,7 +60,7 @@ setup_case() {
 }
 run_rt() { # <root> <ticket> <report-json> -> combined stdout+stderr, use $? for rc
   local t="$1" n="$2" report="$3"
-  ( cd "$t" && GOVERN_INDEX=0 printf '%s' "$report" | GOVERN_INDEX=0 bash "$t/bin/resolve-ticket.sh" "$n" 2>&1 )
+  ( cd "$t" && printf '%s' "$report" | bash "$t/bin/resolve-ticket.sh" "$n" 2>&1 )
 }
 block_present() { command grep -qE '^##[[:space:]]+#9([^0-9]|$)' "$1/queue/tickets.md"; }
 

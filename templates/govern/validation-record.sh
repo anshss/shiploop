@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Standalone validation-evidence sink writer (generalized). From context-budgets.sh:7:
+# Standalone validation-evidence sink writer (generalized). Split out of the former context-budgets script:
 # "Budgets are a property of the FILES, not of the run." Generalized: recording a validated
 # ticket's evidence is a property of the WORKSPACE, not of a governor resolve. This block used to be
 # INLINED in govern-bookkeep.sh (since split; the resolve path now lives in land-resolution.sh),

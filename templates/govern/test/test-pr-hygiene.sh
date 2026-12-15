@@ -12,7 +12,6 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"
 
 # Source common.sh in this shell so we can call the helpers directly.
-export GOVERN_TICKETS_FILE=/dev/null
 source "$COMMON"
 
 # ── _strip_ticket_ref: covers the leaked shapes worker prompts sometimes emit.
