@@ -64,7 +64,7 @@ How a named ticket actually ships, in one pass:
 
 ## Dispatch flow
 
-You name the tickets, and the coordination happens almost entirely outside Claude. A small check runs before anything starts, and another step waits for CI, merges, and completes the ticket. A model session runs only for the actual work in between. Every dispatch checks the same gates: claim lock, dependencies, staleness, base CI, upstream changes, and recent failures.
+You name the tickets, and the coordination happens almost entirely outside Claude. A small check runs before anything starts, and another step waits for CI, merges, and completes the ticket. A model session runs only for the actual work in between. Every dispatch checks the same gates: dependencies, base CI, upstream changes, and recent failures.
 
 <p align="center">
   <picture>
@@ -98,7 +98,6 @@ agents". In shiploop they mean exactly this:
 |---|---|
 | `/shiploop:setup` | Scaffold or upgrade a workspace: wrap-in-place inside an existing repo, or from a parent folder of repos |
 | *(say "work on \<tickets\>")* | Ship the tickets you name: natural language onto the session lane (`pre-dispatch-check.sh` → a worker → `resolve-ticket.sh`), end to end, one ticket at a time |
-| `/shiploop:flows` | Inventory (`extract`), inspect (`list`), and validate (`file`) your product's user-facing paths |
 | `/shiploop:compress` | Compress this workspace's `CLAUDE.md` by moving mechanically-triggered rules into just-in-time rule packs, deleting none of them (operator-triggered, never automatic) |
 | `/shiploop:update` | Pull the latest hub templates into this workspace (`workspace.sh` is never overwritten) |
 | `/shiploop:push` | Port local mechanism improvements back to the hub as a human-reviewed PR (never auto-merges) |
@@ -108,22 +107,11 @@ agents". In shiploop they mean exactly this:
 
 ### Fleet visibility
 
-A worker is a subagent the session runs to completion, and structured state is written only when
-it finishes, so while one or more are in flight at once *nothing on disk says "running"* on its
-own, which is why no surface could ever show them without instrumentation.
-
-`GOVERN_EVENTS=1` fixes that with one append-only log, `governor/events.jsonl`, and three readers
-fold it. The emitter can never abort a dispatch: a failed append is swallowed silently, by construction.
-
-```
-$ npm run govern:status
-fleet: 2 active · 3 resolved · 1 parked · 0 failed · 1 escalated
-run:   gov-20260901T101500Z-4242 (running, mode=live, up 41m)
-  #94    opus     22m    pid 44112  effort=high
-  #97    sonnet   4m     pid 44530  effort=medium
-```
-
-The model column is the Claude alias with no model profile, and the family's model id under one.
+A worker is an in-session subagent with no pid of its own, so while one runs there is no process to
+poll. `npm run govern:status` answers what is running by reading the newest session's subagent
+transcripts: who is live, when it last called a tool, what background task it waits on, and what
+state its branch's PR is in. The plugin monitor (`tools/fleet-monitor.sh`) raises the stuck-worker
+alerts (silent or repeating the same failing command) as in-session notifications.
 
 ## Configuration
 

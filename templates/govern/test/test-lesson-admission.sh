@@ -19,7 +19,6 @@
 #   - GOVERN_LESSON_SINK=appendix: unclaimed lesson -> appendix ONLY (nothing in CLAUDE.md)
 #   - GOVERN_LESSON_SINK=appendix: a complete always-on claim (alwaysOn+frequency+reversibility)
 #     still takes the CLAUDE.md slot; a PARTIAL claim does not
-#   - GOVERN_LESSON_LADDER=1: rung must be "always-on" AND carry rungWhyNot
 #   - GOVERN_LESSON_EVICT=1 (explicit) under budget: no eviction demanded
 #   - GOVERN_LESSON_EVICT=1 (explicit) at budget WITHOUT .evicts -> appendix, incumbent untouched
 #   - GOVERN_LESSON_EVICT=1 (explicit) at budget WITH a matching .evicts -> incumbent REMOVED,
@@ -149,21 +148,6 @@ reset_ws yes
 run "$(rpt '{"alwaysOn":true,"reversibility":"silent failure"}')" GOVERN_LESSON_SINK=appendix
 assert_contains     "$(cat "$T/CLAUDE-APPENDIX.md")" "$LESSON" "sink=appendix + partial claim (no .frequency): demoted to the appendix"
 assert_not_contains "$(cat "$T/CLAUDE.md")"          "$LESSON" "sink=appendix + partial claim: kept out of CLAUDE.md"
-
-# ── 3. LADDER: guard > lint/test > appendix > always-on ──────────────────────
-reset_ws yes
-run "$(rpt '{"rung":"lint"}')" GOVERN_LESSON_LADDER=1
-assert_contains     "$(cat "$T/CLAUDE-APPENDIX.md")" "$LESSON" "ladder: rung=lint routes to the appendix, not always-on"
-assert_not_contains "$(cat "$T/CLAUDE.md")"          "$LESSON" "ladder: a lower rung never takes the always-on slot"
-
-reset_ws yes
-run "$(rpt '{"rung":"always-on"}')" GOVERN_LESSON_LADDER=1
-assert_contains "$(cat "$T/CLAUDE-APPENDIX.md")" "$LESSON" "ladder: rung=always-on WITHOUT rungWhyNot is still demoted"
-
-reset_ws yes
-run "$(rpt '{"rung":"always-on","rungWhyNot":"no lint can see a GraphQL call that exits 0"}')" GOVERN_LESSON_LADDER=1
-assert_contains     "$(cat "$T/CLAUDE.md")"          "$LESSON" "ladder: declared top rung + justification takes the always-on slot"
-assert_not_contains "$(cat "$T/CLAUDE-APPENDIX.md")" "$LESSON" "ladder: satisfied gate does not also write the appendix"
 
 # ── 4. FORCED EVICTION ───────────────────────────────────────────────────────
 # 4a. UNDER budget: no eviction demanded, unchanged behaviour.

@@ -139,11 +139,13 @@ pr_json "acme" "sl-0123456789ab" "acme" "acme"
 run_merge
 assert_eq "$rc" "5" "H: neutral sl-<hex> branch is blocked on a private repo"
 assert_contains "$out" "external-pr-blocked (bad-branch)" "H: reason token is bad-branch"
-GOVERN_PUBLIC_REPOS=alpha run_merge
+# alpha is PUBLIC: seed the visibility cache (the knob override is gone; GOVERN_VIS_CACHE is the seam).
+printf 'alpha public\n' > "$T/.repo-visibility"
+GOVERN_VIS_CACHE="$T/.repo-visibility" run_merge
 assert_eq "$rc" "0" "I: neutral sl-<hex> branch is ALLOWED on a public repo"
 assert_eq "$(wc -l < "$T/merge-invocations.log" | tr -d ' ')" "1" "I: gh pr merge WAS invoked once"
 pr_json "acme" "ticket-42" "acme" "acme"
-GOVERN_PUBLIC_REPOS=alpha run_merge
+GOVERN_VIS_CACHE="$T/.repo-visibility" run_merge
 assert_eq "$rc" "0" "J: ticket-<N> branch is ALLOWED on a public repo"
 
 assert_done

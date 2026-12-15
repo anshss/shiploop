@@ -26,10 +26,8 @@ test-purge-removed
 test-reconcile-update
 test-scaffold-verify-standalone
 test-scaffold-teammate-idle-hook
-test-scaffold-worker-event-hook
 test-detect-inputs
 test-greenfield
-test-events-monitor
 test-vocab-agent-worker
 test-worktree-base-permissions
 test-scaffold-bg-wait-settings
@@ -40,7 +38,6 @@ test-mechanism-local-edits
 test-update-keeps-local-hooks-and-ignores
 test-update-run-probe
 test-pipefail-shape-guard
-test-resolve-labs-select
 test-model-router
 test-model-family-line
 test-child-usage-line

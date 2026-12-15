@@ -90,15 +90,14 @@ unrelated="$(printf 'Where: x\nObserved: totally different area\nDone when: z\n'
   | GOVERN_WS_ROOT="$L" GOVERN_TICKETS_FILE="$L/queue/tickets.md" bash "$FILE_TICKET" "unrelated layout regression in a panel" Low 2>&1)"
 assert_not_contains "$unrelated" "possible duplicate" "an unrelated title files clean over the same ledger"
 
-# 8. Bullet de-normalization: a body filed with `- **Proposed solution:**` / `* **Precision:**`
-#    stores the canonical line-anchored form, so govern::ticket_proposal / ticket_precision read
-#    it back (before this, the marker was invisible to both and the proposal gate refused a fully
-#    specified ticket). A bullet list item WITHOUT the field-marker colon placement is untouched.
+# 8. Bullet de-normalization: a body filed with `- **Proposed solution:**` stores the canonical
+#    line-anchored form, so govern::ticket_proposal reads it back (before this, the marker was
+#    invisible and the proposal gate refused a fully specified ticket). A bullet list item WITHOUT
+#    the field-marker colon placement is untouched.
 source "$DIR/../lib/common.sh"
 n8="$(printf '%s\n' \
   '- Where: x' \
   '* **Proposed solution:** De-bullet the marker at file time.' \
-  '- **Precision:** stated' \
   '- **a bold list item with no colon stays** a list item' \
   | GOVERN_WS_ROOT="$L" GOVERN_TICKETS_FILE="$L/queue/tickets.md" bash "$FILE_TICKET" "bullet-prefixed field markers normalize at file time" Low)"
 blk8="$(block_of "$n8" "$L/queue/tickets.md")"
@@ -110,9 +109,7 @@ assert_eq "$plain_item" "1" "a bold list item without the colon placement is NOT
 prose_bullet="$(printf '%s\n' "$blk8" | grep -cE '^- Where: x' || true)"
 assert_eq "$prose_bullet" "1" "a plain prose bullet stays a bullet"
 prop8="$(govern::ticket_proposal "$n8" "$L/queue/tickets.md")"
-assert_eq "$prop8" "De-bullet the marker at file time." "the de-bulleted proposal reads back through govern::ticket_proposal"
-prec8="$(govern::ticket_precision "$n8" "$L/queue/tickets.md")"
-assert_eq "$prec8" "stated" "the de-bulleted precision reads back through govern::ticket_precision"
+assert_contains "$prop8" "De-bullet the marker at file time." "the de-bulleted proposal reads back through govern::ticket_proposal"
 sev8="$(printf '%s\n' "$blk8" | grep -cE '^[[:space:]]*(-[[:space:]]+)?\*\*Severity' || true)"
 assert_eq "$sev8" "1" "exactly one Severity field survives (the emitter's)"
 
@@ -160,11 +157,21 @@ assert_contains "$err10" "unknown flag '--title'" "the error names the offending
 assert_contains "$err10" '"Short title" [Severity] < body.md' "the error names the positional usage"
 assert_contains "$err10" "no --body-file" "the error names the near-miss --body-file"
 
-# 11. Control: --model is still accepted-and-ignored with its degradation log, and files cleanly.
-err11="$(printf 'Where: x\nObserved: y\nDone when: z\n' \
-  | GOVERN_WS_ROOT="$T" GOVERN_TICKETS_FILE="$T/tickets.md" bash "$FILE_TICKET" --model haiku "flag swallow control" Low 2>&1 >/dev/null)"
-assert_contains "$err11" "not a filing-time input" "--model still degrades with its log line"
-assert_not_contains "$(block_of "$(grep -cE '^## ' "$T/tickets.md")" "$T/tickets.md")" "**Model:**" "the swallowed --model emits no Model: field"
+# 11. --model/--effort are NOT accepted any more: like any unknown flag they exit non-zero and
+#     file nothing (model choice belongs at dispatch, not filing).
+before11="$(grep -cE '^## ' "$T/tickets.md")"
+rc11=0
+err11="$(printf 'body\n' | GOVERN_WS_ROOT="$T" GOVERN_TICKETS_FILE="$T/tickets.md" \
+  bash "$FILE_TICKET" --model haiku "flag swallow control" Low 2>&1 >/dev/null || true)"
+printf 'body\n' | GOVERN_WS_ROOT="$T" GOVERN_TICKETS_FILE="$T/tickets.md" \
+  bash "$FILE_TICKET" --model haiku "flag swallow control" Low >/dev/null 2>/dev/null || rc11=$?
+if [[ "$rc11" -eq 0 ]]; then
+  echo "FAIL - a --model filing exited 0"; ASSERT_FAILS=$((ASSERT_FAILS+1))
+else
+  echo "ok   - a --model filing exits non-zero (got rc $rc11)"
+fi
+assert_eq "$(grep -cE '^## ' "$T/tickets.md")" "$before11" "a --model filing appended nothing"
+assert_contains "$err11" "unknown flag '--model'" "the error names the offending flag"
 
 # 12. A body carrying its own labelled Proposed solution files with NO proposal placeholder
 #     (the placeholder would sit beside a real proposal in one block, and the pre-dispatch gate
@@ -175,7 +182,7 @@ n12="$(printf 'Where: x\n**Proposed solution (verified on the fixture):** keep t
 blk12="$(block_of "$n12" "$T/tickets.md")"
 assert_contains "$blk12" "**Proposed solution (verified on the fixture):** keep this exact line." "the body's own labelled proposal survives verbatim"
 assert_not_contains "$blk12" "(advisor: fill in before dispatch" "no proposal placeholder beside a real proposal"
-assert_contains "$blk12" "**Precision:** _(advisor: stated | scoped | open" "the Precision placeholder is still appended"
+assert_not_contains "$blk12" "**Precision:**" "no Precision placeholder is appended (field retired)"
 assert_contains "$(<"$T/err12")" "body carries its own Proposed solution; placeholder not appended" "the skip is logged"
 
 # 13. A body carrying its own Proposed solution AND Precision lines files with neither placeholder.
@@ -191,6 +198,6 @@ n14="$(printf 'Where: x\nObserved: plain body with no fields\nDone when: z\n' \
   | GOVERN_WS_ROOT="$T" GOVERN_TICKETS_FILE="$T/tickets.md" bash "$FILE_TICKET" "placeholder control body" Low)"
 blk14="$(block_of "$n14" "$T/tickets.md")"
 assert_contains "$blk14" "**Proposed solution:** _(advisor: fill in before dispatch" "a plain body still gets the proposal placeholder"
-assert_contains "$blk14" "**Precision:** _(advisor: stated | scoped | open" "a plain body still gets the Precision placeholder"
+assert_not_contains "$blk14" "**Precision:**" "a plain body gets no Precision placeholder (field retired)"
 
 assert_done

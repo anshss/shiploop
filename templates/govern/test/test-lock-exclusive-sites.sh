@@ -28,15 +28,12 @@ wsp_repo_localdir() { printf '%s/%s' "\$META_ROOT" "\$1"; }
 EOF
 source "$DIR/../lib/common.sh"
 
-# lib/install-semaphore.sh and worktree/lib/registry.sh: templates (template layout) | scripts (workspace).
-SEM=""; REGSRC=""
-for _cand in "$DIR/../../lib/install-semaphore.sh" "$DIR/../../../lib/install-semaphore.sh"; do
-  [ -f "$_cand" ] && { SEM="$(cd "$(dirname "$_cand")" && pwd)/install-semaphore.sh"; break; }
-done
+# worktree/lib/registry.sh: templates (template layout) | scripts (workspace).
+REGSRC=""
 for _cand in "$DIR/../../worktree/lib/registry.sh" "$DIR/../../../worktree/lib/registry.sh"; do
   [ -f "$_cand" ] && { REGSRC="$(cd "$(dirname "$_cand")" && pwd)/registry.sh"; break; }
 done
-[ -n "$SEM" ] && [ -n "$REGSRC" ] || { echo "cannot locate install-semaphore.sh / registry.sh from $DIR" >&2; exit 1; }
+[ -n "$REGSRC" ] || { echo "cannot locate registry.sh from $DIR" >&2; exit 1; }
 
 # registry.sh derives WT_ROOT from its own location, so run it from a throwaway root.
 command mkdir -p "$T/scripts/worktree/lib"
@@ -48,8 +45,6 @@ export -f log
 mkdir() { command mkdir -p "$@"; return 0; }
 
 source "$T/scripts/worktree/lib/registry.sh"
-ROOT="$T/semroot"; command mkdir -p "$ROOT/logs"
-source "$SEM"
 
 count_wins() { find "$T/wins" -type f 2>/dev/null | wc -l | tr -d ' '; }
 race() { # <claim-fn> <lockdir>: 12 concurrent claimers, prints how many won
@@ -60,7 +55,6 @@ race() { # <claim-fn> <lockdir>: 12 concurrent claimers, prints how many won
   count_wins
 }
 assert_eq "$(race govern::_lock_claim "$T/l1")" "1" "govern::_lock_claim: one winner among 12 racers on a non-exclusive mkdir"
-assert_eq "$(race sem_claim "$T/l2")" "1" "sem_claim: one winner among 12 racers on a non-exclusive mkdir"
 assert_eq "$(race wt_lock_claim "$T/l3")" "1" "wt_lock_claim: one winner among 12 racers on a non-exclusive mkdir"
 
 # Peak concurrent holders from a +/- event log.
@@ -144,20 +138,4 @@ dead_lock "$RL"; echo "$$" > "$RL/holder"
 wt_lock_reclaim "$RL" 30 && rc=0 || rc=$?
 assert_eq "$rc" "1" "registry: a stale lock whose holder is alive is never reclaimed"
 
-# Semaphore reclaim: every slot dead-held. A live .reclaim blocks reclaiming (acquire degrades to
-# uncapped after the wait); an old one is cleared, the slots are reclaimed, and the next pass takes one.
-sem_case() { # <backdate-reclaim 0|1> -> prints yes if a slot was acquired under the cap
-  (
-    export WORKTREE_INSTALL_PARALLEL=2 WORKTREE_INSTALL_WAIT_TIMEOUT=4
-    ROOT="$T/semcase"; command rm -rf "$ROOT"; command mkdir -p "$ROOT/logs"
-    source "$SEM"
-    for i in 1 2; do command mkdir -p "$INSTALL_SEM_DIR/$i"; echo 999999 > "$INSTALL_SEM_DIR/$i/holder"; done
-    sem_claim "$INSTALL_SEM_DIR/.reclaim" && [ -f "$INSTALL_SEM_DIR/.reclaim/holder" ] || { echo setup-failed; return 0; }
-    [ "$1" = 1 ] && touch -t 200001010000 "$INSTALL_SEM_DIR/.reclaim"
-    sem_acquire "r"
-    [ -n "$INSTALL_SEM_HELD" ] && echo yes || echo no
-  )
-}
-assert_eq "$(sem_case 0)" "no" "semaphore: a held .reclaim claim blocks slot reclaim"
-assert_eq "$(sem_case 1)" "yes" "semaphore: a .reclaim older than 60s is cleared and a dead slot is reclaimed"
 assert_done

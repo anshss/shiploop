@@ -14,7 +14,7 @@
 # when clean. Wire into the Stop hook (scripts/hooks/ticket-sweep-reminder).
 #
 # ALSO runs a NON-BLOCKING warning pass: prose dependency phrases ("depends on #N", "blocked
-# by #N", "blocks #N") that lack a canonical bold `**Depends on:**`/`**Blocks:**` marker — a
+# by #N") that lack a canonical bold `**Depends on:**` marker — a
 # prose-only edge the pre-spawn dependency gate can't see (prose phrasing has slipped past it
 # undetected before). Warnings go to stderr and NEVER change the exit code; only a duplicate
 # heading fails the lint.
@@ -28,9 +28,9 @@ file="${1:-$TICKETS_FILE}"
 # ── Non-blocking pass: prose deps without a bold marker. Advisory only — stderr, exit
 # untouched — so a prose-only dependency surfaces for canonicalization without failing the lint.
 if warns="$(govern::prose_dep_warnings "$file")" && [[ -n "$warns" ]]; then
-  printf 'WARN: prose dependency phrase without a **Depends on:**/**Blocks:** marker in %s:\n' "$file" >&2
+  printf 'WARN: prose dependency phrase without a **Depends on:** marker in %s:\n' "$file" >&2
   printf '%s\n' "$warns" | sed 's/^/  - /' >&2
-  printf '  → canonicalize to a bold **Depends on:** / **Blocks:** marker so the dependency gate sees it.\n' >&2
+  printf '  → canonicalize to a bold **Depends on:** marker so the dependency gate sees it.\n' >&2
 fi
 
 # ── Non-blocking pass: a dependency on a ticket that no longer exists. Advisory only, like the

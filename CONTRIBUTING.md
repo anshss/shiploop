@@ -5,7 +5,7 @@ Thanks for looking. This repo is unusual: it is the template source for an auton
 ## What lives where
 
 - `scaffold.sh` — deterministic scaffolder. Every mechanical file operation is here. Idempotent, non-interactive with `--yes`, component-scoped with `--component <name>`.
-- `commands/*.md` — the slash commands (`setup`, `update`, `flows`, `push`). Judgment only; mechanical work belongs in `scaffold.sh` or a template script.
+- `commands/*.md` — the slash commands (`setup`, `update`, `push`). Judgment only; mechanical work belongs in `scaffold.sh` or a template script.
 - `templates/lib/workspace.sh` — the one config file every mechanism script sources. Mechanism scripts are byte-identical across installs; per-workspace values live here.
 - `templates/lib/mechanism-hashes.txt`: every shipped version of every mechanism script; `bash tools/gen-mechanism-hashes.sh > templates/lib/mechanism-hashes.txt` after changing one (the `mechanism-hashes-current` check fails otherwise).
 - `templates/govern/` — governor driver, ticket selector, merge-PR, escalations.
@@ -107,7 +107,7 @@ Every Claude session on a machine runs the same plugin monitor and hook scripts,
 
 ### Never treat `mkdir`'s exit status as a lock
 
-Some coreutils builds (observed: uutils on ubuntu-26.04 runners) let two racing `mkdir` calls both succeed, so a bare `mkdir lockdir` claims nothing. Claim through the existing helpers: `govern::_lock_claim` (`templates/govern/lib/common.sh`), `sem_claim` (`templates/lib/install-semaphore.sh`), `wt_lock_claim` (`templates/worktree/lib/registry.sh`). Each follows `mkdir` with an `O_EXCL` noclobber create of a holder file. A new lock uses one of them or the same idiom.
+Some coreutils builds (observed: uutils on ubuntu-26.04 runners) let two racing `mkdir` calls both succeed, so a bare `mkdir lockdir` claims nothing. Claim through the existing helpers: `govern::_lock_claim` (`templates/govern/lib/common.sh`) and `wt_lock_claim` (`templates/worktree/lib/registry.sh`). Each follows `mkdir` with an `O_EXCL` noclobber create of a holder file. A new lock uses one of them or the same idiom.
 
 ## Porting discipline (for changes coming FROM a production fleet)
 

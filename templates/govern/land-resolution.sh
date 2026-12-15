@@ -54,20 +54,15 @@ declare -a patched_files=()   # every extra file (beyond TICKETS_FILE/SEQ_FILE/v
 # exactly three fixes: be right, supersede in place, delete. None of them is a move. COROLLARY: if
 # something cannot be made self-correcting and does not clear the bar, DELETE it rather than demote it.
 #
-# The three gates below add admission + eviction. GOVERN_LESSON_SINK and GOVERN_LESSON_LADDER SHIP
-# INERT (default is byte-for-byte the old behaviour); GOVERN_LESSON_EVICT ships ON by default (the
-# ratchet is the point). Each is reverted by a single env var:
+# The two gates below add admission + eviction. GOVERN_LESSON_SINK SHIPS INERT (default is
+# byte-for-byte the old behaviour); GOVERN_LESSON_EVICT ships ON by default (the ratchet is the
+# point). Each is reverted by a single env var:
 #
 #   GOVERN_LESSON_SINK=claude-md|appendix        (default claude-md = today)
 #       `appendix` inverts the default sink: CLAUDE-APPENDIX.md becomes the DEFAULT target and an
 #       always-on CLAUDE.md slot becomes opt-in, requiring an explicit CLAIM in the patch —
 #       `lessonPatch.alwaysOn: true` plus a non-empty `.frequency` (how often this fires) and a
 #       non-empty `.reversibility` (what it costs when missed). Both halves of frequency x severity.
-#
-#   GOVERN_LESSON_LADDER=0|1                     (default 0 = off)
-#       Documented precedence, cheapest rung first:
-#         guard (make it impossible) > lint/test (make it caught) > appendix (make it retrievable)
-#         > always-on (make it re-sent every turn, forever).
 #       A lesson may claim the always-on rung only if it DECLARES `lessonPatch.rung: "always-on"` AND
 #       says why the cheaper rungs cannot cover it (`lessonPatch.rungWhyNot`). This is a gate on the
 #       SHAPE of what was submitted — no model call, no judgement, no new `claude` invocation.
@@ -108,18 +103,6 @@ govern_bk::claims_always_on() { # <report-json>
   freq="$(printf '%s' "$rpt" | jq -r '.lessonPatch.frequency // ""' 2>/dev/null || true)"
   rev="$(printf '%s' "$rpt" | jq -r '.lessonPatch.reversibility // ""' 2>/dev/null || true)"
   if [[ "$ao" == "true" && -n "$freq" && -n "$rev" ]]; then return 0; fi
-  return 1
-}
-
-# Ladder check: the patch must claim the TOP rung explicitly and justify skipping the cheaper ones.
-# An absent/lower `rung` is not a failure of the lesson — it is a statement that a guard, a lint, or
-# the appendix already covers it, which is precisely where it should go.
-govern_bk::ladder_ok() { # <report-json>
-  local rpt="$1"
-  local rung why
-  rung="$(printf '%s' "$rpt" | jq -r '.lessonPatch.rung // ""' 2>/dev/null || true)"
-  why="$(printf '%s' "$rpt" | jq -r '.lessonPatch.rungWhyNot // ""' 2>/dev/null || true)"
-  if [[ "$rung" == "always-on" && -n "$why" ]]; then return 0; fi
   return 1
 }
 
@@ -229,19 +212,6 @@ fi
 # Portable sed (BSD/macOS awk lacks 3-arg match capture groups): strip the `## #N — ` prefix.
 ticket_title="$(grep -m1 -E "^##[[:space:]]+#$N([^0-9]|\$)" "$TICKETS_FILE" 2>/dev/null \
   | sed -E "s/^##[[:space:]]+#$N[[:space:]]*(—|-)?[[:space:]]*//" || true)"
-
-# 0c. Capture the ticket's `Flow:` field BEFORE the block is deleted (mirrors the title pre-capture) —
-# a flow-registry validation stamps .claude/shiploop/validation/flows.md on resolve, and the flow ids live in the block
-# that step 1 deletes. Empty for a non-flow ticket (the stamp step then no-ops). Guarded on the parser.
-ticket_flow=""
-ticket_flow_op="validate"
-if command -v govern::ticket_flow_ids >/dev/null 2>&1; then
-  ticket_flow="$(govern::ticket_flow_ids "$N" "$TICKETS_FILE" 2>/dev/null || true)"
-  # A KILL removal ticket (Flow-op: remove) TOMBSTONES its flow(s) on resolve instead of stamping a
-  # verdict — captured now, before step 1 deletes the block. Default "validate" for a normal flow ticket.
-  command -v govern::ticket_flow_op >/dev/null 2>&1 \
-    && ticket_flow_op="$(govern::ticket_flow_op "$N" "$TICKETS_FILE" 2>/dev/null || echo validate)"
-fi
 
 # 1. Delete the ## #N block via the shared parser (govern::ticket_block_delete): boundary is
 # the next `^##[[:space:]]+#<digits>` heading (or EOF), consuming the block's trailing `---`
@@ -415,9 +385,6 @@ if [[ -n "$lp_file" && "$lp_file" != */* ]]; then   # root-level file only (no s
         if [[ "$sink_mode" == "appendix" ]] && ! govern_bk::claims_always_on "$report"; then
           lesson_route="appendix"
           route_reason="GOVERN_LESSON_SINK=appendix and this patch made no always-on claim: an always-on slot needs lessonPatch.alwaysOn=true PLUS a non-empty .frequency and .reversibility"
-        elif [[ "${GOVERN_LESSON_LADDER:-0}" == "1" ]] && ! govern_bk::ladder_ok "$report"; then
-          lesson_route="appendix"
-          route_reason="ladder gate (guard > lint/test > appendix > always-on): the patch did not declare lessonPatch.rung=\"always-on\" together with a lessonPatch.rungWhyNot explaining why a guard or a lint cannot cover it"
         elif [[ "${GOVERN_LESSON_EVICT:-1}" == "1" ]]; then
           lesson_budget="${GOVERN_LESSON_BUDGET_CHARS:-${SHIPLOOP_CLAUDEMD_MAX_CHARS:-14000}}"
           lesson_cur_size="$(wc -c < "$target" 2>/dev/null | tr -d '[:space:]')"
@@ -605,27 +572,6 @@ pr="$(printf '%s' "$report" | jq -r '
     fi
   fi
 )
-
-# 5b. STAMP THE FLOW REGISTRY on resolve (validations Phase 2). A flow-registry validation ticket
-# (carried a `Flow:` field, pre-captured in step 0c) records its verdict into .claude/shiploop/validation/flows.md:
-# Status per Kind (correctness→PASS, effectiveness→EFFECTIVE/MEASURING), reachable SHA pins, Env,
-# measured, PR-URL linkage, and a promoted evidence summary — all via govern::cas_edit under the
-# bookkeep lock we already hold (GOVERN_BOOKKEEP_LOCK_HELD=1, since the mkdir mutex is not reentrant).
-# No-op for a non-flow ticket. A PII hit in the promoted summary returns 2 (logged; the resolve
-# itself already committed — the operator scrubs + re-stamps). Guarded on the parser + a jq report.
-if [[ -n "$ticket_flow" ]] && command -v govern::flows_stamp_from_report >/dev/null 2>&1; then
-  if [[ "$ticket_flow_op" == "remove" ]]; then
-    # KILL loop completion (validations Phase 5): the removal ticket's PR deletes the feature; on resolve
-    # we TOMBSTONE the flow (Status TOMBSTONED, history preserved) rather than stamping a fresh verdict.
-    if command -v govern::flows_tombstone >/dev/null 2>&1; then
-      GOVERN_BOOKKEEP_LOCK_HELD=1 govern::flows_tombstone "$ticket_flow" "$(govern::meta_root)" \
-        || govern::log "bookkeep #$N: flow-registry tombstone returned non-zero (flows: $ticket_flow)"
-    fi
-  else
-    GOVERN_BOOKKEEP_LOCK_HELD=1 govern::flows_stamp_from_report "$report" resolve "$ticket_flow" "$(govern::meta_root)" \
-      || govern::log "bookkeep #$N: flow-registry stamp returned non-zero (flows: $ticket_flow) — check for a PII-park or unreachable-SHA warning above"
-  fi
-fi
 
 # 6. POINTER ON RESOLVE. The ticket block is now gone; reconstructing the evidence path from
 # the slug later is fragile. Persist an explicit, greppable pointer to the cross-run history file

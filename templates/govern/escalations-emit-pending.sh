@@ -4,7 +4,7 @@
 # (Answer field is the `_(operator)_` placeholder). The operator's Claude session reads this file, presents ALL entries in a single batched AskUserQuestion (≤4 per
 # prompt, chunk if >4, never one prompt per ticket), and writes the chosen Answer +
 # Disposition back into escalations.md — closing the write-only gap where parked decisions sat
-# unanswered indefinitely. Also fires the configured notification channel (GOVERN_NOTIFY_CMD)
+# unanswered indefinitely.
 # when pending escalations exist and no session is watching.
 #
 # Usage:  escalations-emit-pending.sh [run-id]
@@ -52,14 +52,4 @@ else
   govern::log "no pending escalations → $OUT (count 0)"
 fi
 
-# Notification channel: a run with no session watching would
-# otherwise leave the decisions silent. Fire GOVERN_NOTIFY_CMD when an escalation needs an answer
-# (best-effort, never fatal). Default unset → pending-escalations.json is the signal.
-if [[ -n "${GOVERN_NOTIFY_CMD:-}" ]] && [[ "$count" -gt 0 ]]; then
-  msg="governor:"
-  [[ "$count" -gt 0 ]] && msg="$msg $count escalation(s) need your answer (tickets: $(printf '%s' "$pending" | jq -r 'map(.ticket)|join(", ")'))."
-  msg="$msg See governor/pending-escalations.json"
-  printf '%s\n' "$msg" | eval "${GOVERN_NOTIFY_CMD}" >/dev/null 2>&1 \
-    || govern::log "GOVERN_NOTIFY_CMD failed (non-fatal)"
-fi
 echo "$count"

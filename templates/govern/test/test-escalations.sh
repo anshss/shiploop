@@ -119,18 +119,13 @@ tickets_in_json="$(jq -r '.escalations | map(.ticket|tostring) | join(",")' "$T/
 assert_eq "$tickets_in_json" "8" "pending.json lists exactly #8 (answered #5/#7/#9 excluded)"
 assert_contains "$(jq -r '.escalations[0].question' "$T/pending.json")" "which approach" "pending entry carries the question for AskUserQuestion"
 
-# notification fires when pending exist
-noteflag="$T/notified"
-env "${env_common[@]}" GOVERN_NOTIFY_CMD="cat > $noteflag" bash "$EMIT" run-test >/dev/null 2>&1
-nf=no; [ -s "$noteflag" ] && nf=yes
-assert_eq "$nf" "yes" "GOVERN_NOTIFY_CMD fires when pending escalations exist"
 
 # ── apply-answers: act on the recorded answers ───────────────────────────────────────────
 # The scripts under test refuse a queue file with uncommitted changes, so fixtures are committed first.
 commit_fixtures() { ( cd "$1" && git add -A >/dev/null 2>&1 && git commit -qm fixtures >/dev/null 2>&1 ) || true; }
 commit_fixtures "$T"
 out="$(env "${env_common[@]}" bash "$APPLY" 2>/dev/null)"
-assert_contains "$out" "un-parked 1, deferred 1, mitigated 1, killed 0, rules added 1" "apply summary: 1 un-park (#7), 1 defer (#5), 1 mitigated (#6), 1 rule (#7)"
+assert_contains "$out" "un-parked 1, deferred 1, mitigated 1, rules added 1" "apply summary: 1 un-park (#7), 1 defer (#5), 1 mitigated (#6), 1 rule (#7)"
 
 # #7 do-the-work → escalation Resolved, ticket STILL in tickets.md (selectable again)
 assert_contains "$(grep -A50 '^## Resolved' "$T/escalations.md")" "#7" "#7 escalation moved under ## Resolved"

@@ -10,15 +10,12 @@ set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
 
-# lib/install-semaphore.sh and worktree/lib/registry.sh: templates (template layout) | scripts (workspace).
-SEM=""; REGSRC=""
-for _cand in "$DIR/../../lib/install-semaphore.sh" "$DIR/../../../lib/install-semaphore.sh"; do
-  [ -f "$_cand" ] && { SEM="$(cd "$(dirname "$_cand")" && pwd)/install-semaphore.sh"; break; }
-done
+# worktree/lib/registry.sh: templates (template layout) | scripts (workspace).
+REGSRC=""
 for _cand in "$DIR/../../worktree/lib/registry.sh" "$DIR/../../../worktree/lib/registry.sh"; do
   [ -f "$_cand" ] && { REGSRC="$(cd "$(dirname "$_cand")" && pwd)/registry.sh"; break; }
 done
-[ -n "$SEM" ] && [ -n "$REGSRC" ] || { echo "cannot locate install-semaphore scripts from $DIR" >&2; exit 1; }
+[ -n "$REGSRC" ] || { echo "cannot locate registry.sh from $DIR" >&2; exit 1; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export GOVERN_WS_ROOT="$T"
@@ -47,7 +44,6 @@ cp "$REGSRC" "$T/scripts/worktree/lib/registry.sh"
 
 source "$DIR/../lib/common.sh"
 source "$T/scripts/worktree/lib/registry.sh"
-source "$SEM"
 
 # Wait until a path exists AND is non-empty, so a just-forked subshell's claim is observed without
 # a fixed sleep. Non-empty, not mere existence: the claim creates the holder file, then writes the
@@ -63,7 +59,7 @@ await() { # path
 # The hold must run as a DIRECT background job of this shell: a background job started inside a
 # command substitution is killed when the substitution's subshell exits, so the captured pid would
 # be dead before the first assertion ran.
-for _fn in govern::_lock_claim sem_claim wt_lock_claim; do
+for _fn in govern::_lock_claim wt_lock_claim; do
   L="$T/h-$_fn"; command rm -rf "$L"
   ( "$_fn" "$L" && sleep 30 ) &
   bg=$!
@@ -98,18 +94,6 @@ wait "$bg" 2>/dev/null || true
 touch -m -t 202001010000 "$L"
 assert_eq "$(wt_lock_reclaim "$L" 0 && echo reclaimed || echo kept)" "reclaimed" \
   "wt_lock_reclaim removes a lock whose subshell holder is dead"
-
-# Install semaphore: the only slot is held by a dead pid, a new acquirer must reclaim it.
-EV="$T/sem.events"; : > "$EV"
-( export WORKTREE_INSTALL_PARALLEL=1 WORKTREE_INSTALL_WAIT_TIMEOUT=60
-  source "$SEM"
-  command mkdir -p "$INSTALL_SEM_DIR/1"
-  echo 99999999 > "$INSTALL_SEM_DIR/1/holder"
-  sem_acquire "r"; echo "+" >> "$EV"; sem_release; echo "-" >> "$EV" ) &
-semwait=$!
-bg_reap "$semwait"
-wait "$semwait" || true
-assert_eq "$(cat "$EV")" "$(printf '+\n-')" "sem_acquire reclaims a slot whose holder pid is dead"
 
 # ── negative control: a claim taken and released in the same parent is unaffected ──
 P="$T/parent"; command rm -rf "$P"

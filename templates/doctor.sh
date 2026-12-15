@@ -259,22 +259,6 @@ if [ -f "$ROOT/scripts/lib/doctor-extra.sh" ]; then
   source "$ROOT/scripts/lib/doctor-extra.sh"
 fi
 
-# ── Flow registry — validation-flow status counts (validations feature) ──
-# One line per the design's doctor row: PASS-fresh / STALE / UNTESTED / … / pending-disposition. A
-# read-only count of .claude/shiploop/validation/flows.md (no sweep, no network). Silent when the workspace carries no
-# registry (adopter scaffolded before the feature, or nothing registered yet).
-if [ -f "$ROOT/.claude/shiploop/validation/flows.md" ] && [ -f "$ROOT/scripts/govern/lib/flows.sh" ]; then
-  section "flows"
-  # flows.sh references WS_ROOT at source time; the summary itself takes an explicit meta arg and uses
-  # only the pure awk/grep parser (no govern:: deps), so a bare flows.sh source is enough here.
-  WS_ROOT="$ROOT"
-  # shellcheck source=/dev/null
-  if source "$ROOT/scripts/govern/lib/flows.sh" 2>/dev/null && command -v govern::flows_status_summary >/dev/null 2>&1; then
-    _fsum="$(govern::flows_status_summary "$ROOT" 2>/dev/null || true)"
-    if [ -n "$_fsum" ]; then ok "$_fsum"; else warn "flows registry present but no parseable entries"; fi
-  fi
-fi
-
 # ── Base branch CI: is main red before this session builds on it? ──
 # Advisory only: reuses preflight-base-ci.sh (the governor's own run-start gate) so a plain
 # session learns it is about to build on a red base without needing to know the dispatch path
@@ -315,9 +299,6 @@ if [ -f "$ROOT/CLAUDE.md" ]; then
     fi
   else
     ok "CLAUDE.md $_cb_size/$_cb_budget chars"
-  fi
-  if [ -f "$ROOT/learnings.md" ] && [ "${SHIPLOOP_LEARNINGS_TTL:-0}" = "1" ]; then
-    ok "learnings TTL enforcement is on (SHIPLOOP_LEARNINGS_TTL=1) — 'govern:context-budgets' archives entries past the window"
   fi
 fi
 

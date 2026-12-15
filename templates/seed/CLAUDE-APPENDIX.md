@@ -38,7 +38,6 @@ self-correcting and does not clear the bar, **delete it rather than demote it**.
 | `npm run worktree:new -- <slug>` | Allocate a slot; create isolated worktrees on branch `<slug>` |
 | `npm run worktree:rm -- <slug>` | Clean up + remove a worktree, free its slot |
 | `npm run worktree:status` | List allocated worktree slots |
-| `npm run worktree:exec -- <slug> [-- <cmd>]` | Run a command with that slot's env |
 | `npm run worktree` | Worktree dispatcher (`new` / `rm` / `status` / `exec`) |
 | *(say "work on 42 51")* | `npm run govern:pre-dispatch -- <N>` gates it, a `worker` subagent runs it, one ticket at a time |
 | `npm run govern:health` | Governor health audit |
@@ -188,37 +187,12 @@ Rules that are both rare and mechanically caught belong here.
 
 ## Fleet visibility — seeing what the governor is actually doing
 
-A worker is an in-session subagent, not a separate OS process with a pid of its own. `SubagentStart`
-and `SubagentStop` hooks (`worker-event-emit.sh`) write `worker_spawned`/`worker_done` for it, keyed
-on its `agent_id`; `npm run govern:status` and the statusline segment below fold that into "running
-right now" without ever needing to poll a process. Claude's own subagent panel cannot substitute for
-this: it renders Task-tool children of *this* session, and there is no way to inject a row into it
-from outside.
-
-`GOVERN_EVENTS=1` turns on one append-only log, `governor/events.jsonl`, and everything else folds
-it. Off by default; nothing about a run changes when you enable it, and a failed append is swallowed
-rather than aborting the run.
-
-| Want | Run |
-|---|---|
-| A snapshot, right now | `npm run govern:status` (add `--json` for machines) |
-| It in the statusline | `/shiploop:statusline` — opt-in, and it **wraps** your existing statusline rather than replacing it |
-| Live notifications in-session | Nothing: the shiploop plugin's monitor already tails the log and reports state transitions |
-
-Three things worth knowing before you go looking for a bug in it:
-
-- **A "live" worker in the log is a claim, not a fact.** A worker is an in-session subagent with no
-  pid of its own, so a killed session or an OOM leaves a `worker_spawned` with no matching
-  `worker_done` forever. Every reader arbitrates by AGE (`GOVERN_WORKER_STALE_S`, 2h by default):
-  `govern:status` additionally appends a synthetic `status:"stale"` row past that bound so the log
-  self-heals. A `driver_spawned` row names an OS process with a pid and is arbitrated with `kill -0`
-  instead, though no launcher emits one today.
-- **The fold is last-event-wins per (run_id, agent_id)** for a worker, not spawned-minus-done. A
-  retry is spawn → done → spawn, and a subtraction would call that worker idle.
-- **The monitor is deliberately stingy.** Every line it prints becomes a notification in the driver's
-  context — the exact resource shiploop exists to conserve. It emits transitions only, dedupes, caps
-  at `GOVERN_MONITOR_MAX_PER_MIN` (6) per minute, and never replays history. If you want the raw
-  stream, `tail -f governor/events.jsonl` yourself; do not make the monitor chattier.
+A worker is an in-session subagent with no pid of its own, so there is no process to poll while it
+runs. `npm run govern:status` answers what is running by reading the newest session's subagent
+transcripts: who is live, when it last called a tool, what background task it waits on, and what
+state its branch's PR is in. The plugin monitor (`tools/fleet-monitor.sh`) raises the stuck-worker
+alerts (silent or repeating the same failing command) as in-session notifications. A worker silent
+past `GOVERN_WORKER_STALE_S` (2h by default) stops being listed as live.
 
 ---
 
@@ -349,7 +323,7 @@ surfaces every match for the worker to read as its own first step, before it tou
 sub-repo's own `CLAUDE.md` is never auto-loaded by a worker (its cwd at session start is the
 meta-repo worktree root), so this is the only channel that reaches it at all. Match is dir-boundary,
 either direction, same rule the flow-staleness
-heads-up already uses for `**Paths:**` in `.claude/shiploop/validation/flows.md` — one convention,
+heads-up already uses for `**Paths:**` entries — one convention,
 three consumers. An entry with no `**Paths:**` line is invisible to this mechanism and costs nothing;
 it still reaches a session only the way it does today (read the file, or the root `learnings.md`
 recency digest). Knobs: `GOVERN_GOTCHA_INJECT=0` (off), `GOVERN_GOTCHA_MAX` (entries per file, default
@@ -384,7 +358,6 @@ Recognized Disposition tokens (case-insensitive, tolerant of common synonyms and
 - `defer`: migrates the ticket's block from `tickets.md` to `tickets-parked.md`, still TODO, just off the live queue.
 - `mitigated`: removes the ticket's block from `tickets.md` entirely, closed as accepted-current-state, not parked.
 - `keep-open` (or left blank): no action, the entry stays open.
-- `kill`: acted on only when the ticket carries a `Flow:` id (the validations kill loop), files a removal ticket for that flow and closes the escalation.
 - `approve-all` / `move-back` / `decide-later`: acted on only when the entry also carries a `- **Kind:** externalize-review` line, ignored on any other entry.
 
 `- **Make this a rule?:**` answered with non-empty, non-negative text is appended to `preferences.md`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Non-blocking prose-dependency lint. Proves:
-#   (A) govern::prose_dep_warnings flags a ticket that states a dep in PROSE ("Blocks #306",
+#   (A) govern::prose_dep_warnings flags a ticket that states a dep in PROSE ("depends on #306",
 #       "blocked by #N", "depends on #N") with NO bold **Depends on:**/**Blocks:** marker.
 #   (B) a ticket carrying the canonical bold marker is SUPPRESSED (no warning), even if it also
 #       mentions the dep in prose.
@@ -25,11 +25,13 @@ assert_absent() { # haystack needle message
 }
 
 # ── (A)+(B) helper-layer: prose flagged, marker suppressed ──
+# NB: a prose "Blocks #N" is no longer a dependency phrase (the **Blocks:** field is retired),
+# so only "depends on"/"blocked by" prose edges are flagged.
 cat > "$ROOT/tickets.md" <<'EOF'
 # Tickets
 ---
 ## #308 — the fix, prose-only edge (the #309 motivating case)
-**Severity:** Low — Blocks #306, #307 in prose only, no marker.
+**Severity:** Low — this depends on #306 and #307 in prose only, no marker.
 body
 ---
 ## #320 — blocked-by prose, no marker
@@ -47,7 +49,7 @@ body
 EOF
 
 warns="$(govern::prose_dep_warnings "$ROOT/tickets.md")"
-assert_contains "$warns" "#308: prose dependency" "A: prose 'Blocks #306' on #308 is flagged"
+assert_contains "$warns" "#308: prose dependency" "A: prose 'depends on #306' on #308 is flagged"
 assert_contains "$warns" "#320: prose dependency" "A: prose 'blocked by #300' on #320 is flagged"
 assert_absent "$warns" "#400" "B: #400 (has **Depends on:** marker) is NOT flagged despite prose"
 assert_absent "$warns" "#401" "B: #401 (no dep language) is NOT flagged"
@@ -65,7 +67,7 @@ cat > "$ROOT/dups.md" <<'EOF'
 # Tickets
 ---
 ## #500 — first
-**Severity:** Low — this ticket blocks #501 in prose.
+**Severity:** Low — this ticket depends on #501 in prose.
 body
 ---
 ## #500 — collided duplicate number

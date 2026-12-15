@@ -141,41 +141,6 @@ lint's own output rather than guessing a remedy: ${other_flat}."
   fi
 fi
 
-# --- validation-lint backstop: lint-validation-refs.sh guards TWO independent things — a dangling
-# `.claude/shiploop/validation/*.md` reference (a founder-os layout migration can DELETE a
-# summary while `features.md`/`direction.md`/`CLAUDE.md` still cite it as proof) AND the `validation/`
-# flow-registry lint matrix (govern::flows_lint — glob/Evidence-ref/logs-path/PII checks). Surface it
-# at session end: blocking, and UNgated by the once-per-session marker below, so it nags until fixed.
-# Run as a subprocess so the lint's set flags can't leak into this hook.
-#
-# This used to wrap EVERY failure in the dangling-ref framing + founder-os remediation
-# ("git show <migration>^:<path>"), which misdiagnosed a FLOWS LINT FAIL (wrong path — this workspace
-# uses validation/, not .claude/shiploop/validation/ — wrong cause, wrong fix). Branch on the lint's
-# own output shape instead of guessing: only the dangling-ref case gets that framing; anything else
-# (flows-lint glob/PII/logs-ref failures, or a future lint addition) surfaces the lint's real message
-# verbatim under a neutral wrapper.
-vlint="$SELF_ROOT/scripts/govern/lint-validation-refs.sh"
-[ -x "$vlint" ] || vlint="$SELF_ROOT/govern/lint-validation-refs.sh"
-if [ -x "$vlint" ]; then
-  if ! lint_out="$("$vlint" "$MAIN" 2>&1)" && [ -n "${lint_out:-}" ]; then
-    lint_flat="$(printf '%s' "$lint_out" | tr '\n' ' ')"
-    case "$lint_out" in
-      *'DANGLING .claude/shiploop/validation'*)
-        reason="A .claude/shiploop/validation/*.md evidence summary is MISSING but still cited: \
-${lint_flat} Restore it (git show <migration>^:<path>) or fix the reference, commit, then stop. \
-Likely a migration orphaned it. Only blocker."
-        ;;
-      *)
-        reason="validation lint failed at session end: ${lint_flat} Fix it, commit, then stop. \
-Only blocker."
-        ;;
-    esac
-    esc=$(printf '%s' "$reason" | sed 's/\\/\\\\/g; s/"/\\"/g')
-    printf '{"decision":"block","reason":"%s"}\n' "$esc"
-    exit 0
-  fi
-fi
-
 # --- BLOCKING: a validation-shaped ticket resolved by hand, without a validation record (shiploop
 # 1.19.2, the loop purge — B2b). Read this comment before touching the logic below: the OBVIOUS
 # implementation ("any open validation-shaped ticket with no evidence file blocks") is wrong — that
@@ -220,7 +185,7 @@ if [ "${GOVERN_VALIDATION_GATE:-1}" != "0" ] && [ -f "$MAIN/queue/tickets.md" ];
       # Still present in the working tree → not something this session removed.
       grep -qE "^##[[:space:]]+#${n}([^0-9]|\$)" "$MAIN/queue/tickets.md" 2>/dev/null && continue
       block="$(govern::ticket_block "$n" "$base_tmp" 2>/dev/null || true)"
-      # Structured fields only (heading marker, **Type:**), not the broader prose-inclusive
+      # Structured fields only (the heading marker), not the broader prose-inclusive
       # recognizer the advisory nudge further below still uses: BLOCKING a session's stop on a
       # phrase the advisor happened to write in Observed/Done-when text is exactly the kind of
       # guessed intent this file's other levers were pulled back from -- the nudge is the right
@@ -302,30 +267,6 @@ fi
 # Fire once: drop the marker, then block with the reconcile reason.
 : > "$marker" 2>/dev/null || true
 
-# --- flow-registry staleness advisory (validations Phase 3): a SOFT, never-blocking note folded into
-# the reconcile reason. Report-only dry scan (no writes, no network — rides the origin/main refs the
-# session already has) of which currently-validated flows this session's landed code moved past their
-# validated SHA. Run in a subshell so common.sh's `set -e` / any error can't leak into this hook
-# (which deliberately runs without -e); empty on any failure, so the advisory simply degrades to
-# silence. The governor's persisting sweep records the actual STALE degrade later.
-flows_note=""
-if [ -f "$MAIN/.claude/shiploop/validation/flows.md" ]; then
-  staled_ids="$(
-    GOVERN_WS_ROOT="$MAIN" GOVERN_TICKETS_FILE="$MAIN/queue/tickets.md"
-    export GOVERN_WS_ROOT GOVERN_TICKETS_FILE
-    source "$SELF_ROOT/scripts/govern/lib/common.sh" 2>/dev/null \
-      || source "$SELF_ROOT/govern/lib/common.sh" 2>/dev/null || exit 0
-    command -v govern::flows_sweep_scan >/dev/null 2>&1 || exit 0
-    govern::flows_sweep_scan "$MAIN" 2>/dev/null | tr '\n' ' '
-  )"
-  staled_ids="$(printf '%s' "${staled_ids:-}" | sed -E 's/ +$//; s/^ +//')"
-  if [ -n "$staled_ids" ]; then
-    n_staled="$(printf '%s' "$staled_ids" | wc -w | tr -d ' ')"
-    flows_note="FLOW STALENESS (advisory): landed code appears to STALE ${n_staled} flow(s) — \
-${staled_ids}. Governor's staleness sweep records it next pass (or run /shiploop:flows). "
-  fi
-fi
-
 # --- queue-isolation advisory: a SOFT, never-blocking note folded into the reconcile reason.
 # The queue admits exactly two scopes — this workspace's own sub-repos and the harness itself. A
 # ticket whose **Where:** line references NEITHER is likely about an EXTERNAL tool/skill/product that
@@ -378,7 +319,7 @@ If you live-tested one this session, run /validated <N> to record the evidence d
   fi
 fi
 
-reason="${outscope_note}${flows_note}${validation_note}Reconcile tickets.md before ending. \
+reason="${outscope_note}${validation_note}Reconcile tickets.md before ending. \
 (1) NEW: for each bug/gap/follow-up from this session not already tracked, first look for an OPEN \
 ticket to fold it into (rewriting its body is fine); mint a new ## #N (Severity/Where/Observed/Fix \
 direction/Done when/Ref) only when independently dispatchable — a different area, or shippable \

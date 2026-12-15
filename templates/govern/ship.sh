@@ -129,7 +129,7 @@ COMMIT_BODY="$(scrub_commit_text "$BODY")"
 
 # ── resolve every --add path to the dir (repo short name, or ROOT_KEY for the worktree root) it
 # falls under. Bash 3.2 (macOS's own /bin/bash, and this codebase's floor) has no associative arrays, so the map is "key\trelpath" lines,
-# looked up by grep, the same idiom flows-extract-merge.sh uses for the same reason. ─────────────
+# looked up by grep. ─────────────
 ROOT_KEY='@root'
 ADD_LINES=""
 resolve_add_path() { # <path> -> "<repo-or-ROOT_KEY>\t<dir-relative-path>"

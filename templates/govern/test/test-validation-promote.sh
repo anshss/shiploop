@@ -1,18 +1,15 @@
 #!/usr/bin/env bash
 # Regression: an autonomous validation's evidence must be promoted into the git-tracked sink
-# + a greppable pointer, and a dangling ref must fail a check. Hermetic + generic (org acme). Proves:
+# + a greppable pointer. Hermetic + generic (org acme). Proves:
 #   (1) bookkeep on a PASS (validation.ranLiveTest=true + evidence) WRITES + commits
 #       .claude/shiploop/validation/ticket-<N>-<slug>.md and records a pointer in ticket-history.jsonl;
 #   (2) bookkeep does NOT promote when ranLiveTest!=true or evidence is empty (ordinary tickets);
 #   (3) bookkeep NEVER clobbers a pre-existing (hand-authored) summary, but still records the pointer;
-#   (4) lint-validation-refs.sh exits 0 when every ref resolves, 1 (naming the file) when one dangles,
-#       and IGNORES doc globs/placeholders (`ticket-<N>-*.md`);
-#   (5) wiring: the Stop hook runs lint-validation-refs.sh; bookkeep routes the promotion.
+#   (4) wiring: bookkeep routes the promotion into the committed validation sink.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
 BK="$DIR/../land-resolution.sh"
-VLINT="$DIR/../lint-validation-refs.sh"
 # Stop hook lives at templates/hooks/ (template) or <root>/scripts/ (scaffolded workspace).
 # Use assert.sh's GOVERN_HOOKS_DIR resolver so this test is layout-agnostic.
 SWEEP="$GOVERN_HOOKS_DIR/ticket-sweep-reminder.sh"
@@ -86,28 +83,7 @@ GOVERN_NO_PUSH=1 GOVERN_HISTORY_FILE="$HIST" GOVERN_TICKETS_FILE="$T/tickets.md"
 assert_eq "$(cat "$hand")" "HAND-AUTHORED — do not overwrite" "no-clobber: existing summary left untouched"
 assert_contains "$(grep '"validationDoc"' "$HIST" 2>/dev/null || true)" "ticket-40-validation-does-cross-provider-restore-round-trip.md" "no-clobber: pointer still recorded for the existing summary"
 
-# ── 4. lint-validation-refs.sh: clean / dangling / glob-ignored ──
-L="$(mktemp -d)"; mkdir -p "$L/.claude/shiploop/validation"
-cat > "$L/CLAUDE.md" <<'EOF'
-- Evidence: `.claude/shiploop/validation/ticket-11-x.md`
-- Glob placeholder must NOT match: `.claude/shiploop/validation/ticket-<N>-*.md`
-EOF
-echo ok > "$L/.claude/shiploop/validation/ticket-11-x.md"
-bash "$VLINT" "$L" >/dev/null 2>&1 && rc=0 || rc=1
-assert_eq "$rc" "0" "lint: all refs resolve (and glob placeholder ignored) → exit 0"
-# now add a dangling ref (founder-os context tree is a citation source even though the sink moved)
-mkdir -p "$L/.claude/context"
-cat > "$L/.claude/context/features.md" <<'EOF'
-- Validation evidence: `.claude/shiploop/validation/ticket-99-gone.md`
-EOF
-out="$(bash "$VLINT" "$L" 2>&1)" && rc=0 || rc=1
-assert_eq "$rc" "1" "lint: a dangling ref → exit 1"
-assert_contains "$out" "ticket-99-gone.md" "lint: names the missing summary"
-assert_contains "$out" "features.md" "lint: names the citing source file"
-rm -rf "$L"
-
 # ── 5. wiring ──
-assert_contains "$(cat "$SWEEP")" "lint-validation-refs.sh" "Stop hook runs the dangling-validation-ref lint"
 assert_contains "$(cat "$BK")" ".claude/shiploop/validation" "bookkeep promotes into the committed validation sink"
 assert_contains "$(cat "$BK")" "validationDoc" "bookkeep records the greppable evidence pointer"
 

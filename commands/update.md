@@ -146,7 +146,7 @@ Every one is additive and idempotent: a second run is a byte-level no-op. What e
 
 | Component | Converges | Never does |
 |---|---|---|
-| `package-json-merge` | adds harness script keys the hub ships and this `package.json` lacks (`govern:validations`, `govern:dry-run`, …) plus `dev:<repo>` per sub-repo | overwrite a key you defined, remove a key, reorder yours |
+| `package-json-merge` | adds harness script keys the hub ships and this `package.json` lacks plus `dev:<repo>` per sub-repo | overwrite a key you defined, remove a key, reorder yours |
 | `workspace-sh-merge` | appends `GOVERN_*` knobs added to the hub seed since you scaffolded, each with its doc comment | touch an existing knob, your values, or the identity fields (`REPOS`, `GITHUB_ORG`, `ROOT_PM`, …) |
 | `settings-merge` | adds missing harness hooks **and repairs** a harness hook whose command string or timeout drifted from canonical | touch a hook whose command points outside this workspace (yours) |
 | `seeds` | fills an absent seed; upgrades one that is **byte-identical to a version shiploop shipped** (proof it was never edited) | modify a seed with even one byte of local content |
@@ -188,12 +188,9 @@ hub-only test suite) is removed from an old workspace by the Phase-3 loop above.
 BEFORE running the governor:
 
 ```bash
-[ -e validation/flows.md ] && { mkdir -p .claude/shiploop/validation; git mv validation/flows.md .claude/shiploop/validation/flows.md; }
 [ -e validation/evidence ] && git mv validation/evidence .claude/shiploop/validation/evidence
 [ -d .claude/context/validation ] && { mkdir -p .claude/shiploop/validation; git mv .claude/context/validation/* .claude/shiploop/validation/ 2>/dev/null; rmdir .claude/context/validation 2>/dev/null; }
 ```
-Refs citing `.claude/context/validation/*.md` will flag as dangling via `lint-validation-refs.sh`
-(Stop hook) until repointed.
 
 **Never run the WHOLE-FILE writer for these without the operator's explicit ask** — they carry
 per-workspace customization, and the full component regenerates rather than merges. The merge-tier
@@ -270,10 +267,6 @@ bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component core-scripts --yes --verif
 ```
 The govern test suite is hub-only (never installed into a workspace) — there is nothing to run here.
 
-**`dry-run.sh` no longer spawns a worker** (a trim, single-ticket session). It previews what a
-resolution would do to a ticket's open PRs and to `tickets.md`, so it needs `gh` auth but no worker
-auth, and it is safe to run from anywhere.
-
 ## Phase 4b — Re-run the offline tests
 
 Run the same offline runner as Phase 2b and compare per test. Report EVERY test that went green to red
@@ -296,8 +289,8 @@ Mechanism:
   commands       bumped     (K files)
   workflows      in-sync
 Config (merge tier):
-  package.json   +govern:validations, +govern:dry-run
-  workspace.sh   +GOVERN_STALENESS_GATE     ← review the default, it changes dispatch behavior
+  package.json   +govern:context-budgets
+  workspace.sh   +GOVERN_VERIFY_FILTER      ← review the default, it changes gate behavior
   settings.json  +1 hook, 1 stale command repaired
   seeds          CLAUDE.md left as-is (customized) · CLAUDE-APPENDIX.md upgraded (was unedited)
   .gitignore     +2 lines

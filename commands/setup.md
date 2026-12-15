@@ -459,10 +459,10 @@ Build a `component | status` table (`present (current)` / `present (outdated)` /
 | Component | Probe |
 |---|---|
 | config | `scripts/lib/workspace.sh` has all current vars (`GOVERN_MERGE_REPOS`, `WORKTREE_BASE`, `wsp_repo_port`) |
-| core-scripts | `scripts/{doctor,dev,sync,tail}.sh` |
-| worktrees | `scripts/worktree/{new,rm,status,exec,main,session-end-cleanup}.sh` + `lib/registry.sh` |
+| core-scripts | `scripts/{doctor,dev,sync}.sh` |
+| worktrees | `scripts/worktree/{new,rm,status,session-end-cleanup}.sh` + `lib/registry.sh` |
 | tickets | `queue/tickets.md` present (old workspaces: root-level `tickets.md` — migrate) |
-| commands | `.claude/commands/flows.md` present |
+| commands | `.claude/commands/validated.md` present |
 | agents | `.claude/agents/{worker,lookup,investigator}.md` present (tracked by `--diff-only`) |
 | workflows | `.claude/workflows/*.js` + bundled `.claude/skills/*/SKILL.md` (tracked by `--diff-only`) |
 | govern | `scripts/govern/` + `governor/` present |
@@ -548,10 +548,6 @@ bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component core-scripts --yes --verif
 The govern test suite is hub-only — it is not installed into a workspace and there is nothing to run
 here. Harness regressions are caught by the hub's own CI, which scaffolds a throwaway workspace.
 
-**`dry-run.sh` no longer spawns a worker.** It previews what a resolution would do to a ticket's
-open PRs and to `tickets.md`, so it needs `gh` auth but no worker auth, and it is safe to run from
-anywhere.
-
 Commit refreshed tooling to the default branch, staging tooling paths explicitly (never `git add .`):
 
 ```bash
@@ -574,13 +570,12 @@ EOF
 ── meta-repo workspace ready ──
 Mode:        <fresh | wrapped | bumped>
 Sub-repos:   <name (port)> …
-Installed:   core scripts · worktrees · tickets · governor · /flows command · hooks · README
+Installed:   core scripts · worktrees · tickets · governor · hooks · README
 Decisions:   autonomy=<rung> · allowlist=<repos|none> · remote=<created|skipped> ·
              starter ticket=<filed #N|proposed below|none> · externalization=<on|off>
              (everything above came from the single interview — one recap, no re-asks)
 Try:
   <ROOT_PM> run worktree:new -- try-it && cd <worktree-base>/try-it
-  <ROOT_PM> run govern:dry-run -- <N>   # or just say "dry-run ticket <N>"
 Still needs you:
   - per-sub-repo .env files (see <repo>/.env.example)
   - enable optional hooks: write scripts/lib/{worktree-bootstrap,session-cleanup,doctor-extra}.sh

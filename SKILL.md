@@ -55,20 +55,14 @@ Examples use `npm run` (default `ROOT_PM`); substitute `pnpm <script>` / `yarn <
 | `npm run worktree:new -- <slug>` | Allocate a slot; create isolated worktrees on branch `<slug>` |
 | `npm run worktree:rm -- <slug>` | Clean up + remove a worktree, free its slot |
 | `npm run worktree:status` | Slot table (`-- --gc` prunes orphans) |
-| `npm run worktree:exec -- <slug> [-- <cmd>]` | Run a command with that slot's env |
-| `npm run worktree` | Worktree dispatcher (`new` / `rm` / `status` / `exec`) |
 | `npm run govern:pre-dispatch -- <N>` | Every pre-spawn gate for ticket N, one verdict line: `proceed` / `skip: <reason>` / `refuse: <reason>` |
 | `npm run govern:dispatch -- <N>[,<N>...] [--model <model> \| --role <worker\|worker-retry>]` | Runs the gates, records what the worker runs on in the dispatch packet (the role under a model profile, plus the model when `--model` names one), prints the verdict, the ticket and the exact `Agent` call |
 | `npm run govern:status` | What is running now: active workers, their age and pending background tasks |
 | *(say "work on \<tickets\>")* | Dispatch a `worker` subagent for ticket N and pipe its JSON report onward (see Dispatch below) |
 | `npm run govern:resolve -- <N>` | Reads the worker's report from `governor/reports/<N>.json` (or JSON on stdin): awaits CI, merges, lands the resolution and deletes the queue block |
-| `npm run govern:health` | Governor health audit |
-| `npm run govern:dry-run -- <N>` | Rehearse one ticket end to end, nothing merged or committed |
-| `npm run govern:context-budgets` | Report context budgets (lesson-cap and total-budget overage, learnings TTL archiving) outside a dispatch; never edits `CLAUDE.md` |
+| `npm run govern:context-budgets` | Report context budgets (lesson-cap and total-budget overage) outside a dispatch; never edits `CLAUDE.md` |
 | `npm run govern:trim` | Evidence-based CLAUDE.md compression detector alone: classifies every over-budget block, never edits the file |
 | `npm run govern:externalize` | File open low-severity tickets as public good-first-issues and drop them from the queue (no-op until `GOVERN_EXTERNALIZE_REPO` is set) |
-| `npm run govern:validations` | Run the governor validation suite |
-| `/shiploop:flows extract` | Inventory every user-facing path that might break (staged, no billing) |
 | `/shiploop:compress` | Move mechanically-triggered `CLAUDE.md` rules into just-in-time rule packs (no rule is deleted) |
 
 **Pass args/flags after the script with `--`** — npm/pnpm need it or they swallow the flags; yarn
@@ -161,7 +155,7 @@ every gate on. There is no backlog sweep and no grind-until-empty loop.
 |---|---|
 | "work on 414" | `pre-dispatch-check.sh 414` → dispatch a `worker` subagent → pipe its report into `resolve-ticket.sh 414` |
 | "work on 414 156 234 235" | the same three steps, once per ticket, in severity order, sequential, there is no fan-out |
-| "dry-run 414" | `scripts/govern/dry-run.sh 414`, previews the merge decision and the queue-bookkeeping diff, nothing committed |
+| "dry-run 414" | (retired: the dry-run command is gone; say "work on 414" instead) |
 
 These differ **only in selection and count**, there is no concurrency knob left to reach for.
 **Do not re-implement the pipeline in-context**, driving a worker by hand instead of through the

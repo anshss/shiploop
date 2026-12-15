@@ -22,8 +22,8 @@
 #      re-arms a repeat episode
 #  11. no session id, no workspace marker, GOVERN_WORKER_ALERTS=0 -> nothing
 # Through the monitor:
-#  12. the line reaches stdout once across polls, beside a relayed event, and the three silent
-#      conditions above print nothing while event relaying still works
+#  12. the line reaches stdout once across polls, and the three silent conditions above print
+#      nothing through the monitor
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -241,10 +241,9 @@ assert_eq "$(check GOVERN_WORKER_ALERTS=0)" "" "11. GOVERN_WORKER_ALERTS=0 -> no
 assert_eq "$(CHK_CWD="$WS/governor" check | grep -c . | tr -d ' ')" "1" "11. a subdirectory of the workspace still counts"
 
 # ── 12. through the monitor ─────────────────────────────────────────────────────────────────────
-EV="$WS/governor/events.jsonl"; : > "$EV"
 run_mon() { # <log> <cwd> [env assignments...] ; leaves the pid in MPID
   local log="$1" cwd="$2"; shift 2
-  ( cd "$cwd" && exec env -u GOVERN_EVENTS_FILE -u CLAUDE_PROJECT_DIR \
+  ( cd "$cwd" && exec env -u CLAUDE_PROJECT_DIR \
       CLAUDE_CONFIG_DIR="$CFG" CLAUDE_CODE_SESSION_ID="$SID" \
       GOVERN_MONITOR_POLL_S=1 GOVERN_MONITOR_DEDUPE_S=120 GOVERN_MONITOR_MAX_PER_MIN=6 \
       GOVERN_WORKER_SILENCE_S=60 GOVERN_WORKER_SILENCE_GRACE_S=30 \
@@ -257,21 +256,15 @@ new_agent m1 "Monitor visible"
 tool_use t1 Bash '{"command":"npm run slow-suite","timeout":60000}' $((NOW-200)); settime "$F" $((NOW-200))
 run_mon "$T/mon1.log" "$WS"
 sleep 3
-printf '{"ts":%s,"run_id":"r1","type":"ticket_parked","ticket":412,"note":"x"}\n' "$NOW" >> "$EV"
-sleep 3
 out="$(cat "$T/mon1.log")"
 assert_contains "$out" "Monitor visible" "12. the monitor prints the stuck-worker line"
-assert_contains "$out" "PARKED" "12. ...and still relays an event beside it"
 assert_eq "$(grep -c 'Monitor visible' "$T/mon1.log" | tr -d ' ')" "1" "12. the line appears once across several polls"
 kill "$MPID" 2>/dev/null; wait "$MPID" 2>/dev/null
 
 run_mon "$T/mon2.log" "$WS" CLAUDE_CODE_SESSION_ID=
 sleep 2
-printf '{"ts":%s,"run_id":"r1","type":"ticket_parked","ticket":413,"note":"x"}\n' "$NOW" >> "$EV"
-sleep 3
 out="$(cat "$T/mon2.log")"
 assert_not_contains "$out" "Monitor visible" "12. no session id: no alert from the monitor"
-assert_contains "$out" "#413" "12. ...and event relaying works as before"
 kill "$MPID" 2>/dev/null; wait "$MPID" 2>/dev/null
 
 run_mon "$T/mon3.log" "$NOWS"

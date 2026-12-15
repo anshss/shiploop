@@ -38,13 +38,16 @@ echo
 
 for seed in $SEEDS; do
   printf '# -- %s --\n' "$seed"
-  git log --format='%H' --all --follow -- "templates/seed/$seed" 2>/dev/null \
-  | while IFS= read -r sha; do
-      [ -n "$sha" ] || continue
-      git cat-file -e "$sha:templates/seed/$seed" 2>/dev/null || continue
-      printf '%s  %s\n' \
-        "$(git cat-file blob "$sha:templates/seed/$seed" | shasum -a 256 | cut -d' ' -f1)" \
-        "$seed"
-    done | sort -u
+  {
+    git log --format='%H' --all --follow -- "templates/seed/$seed" 2>/dev/null \
+    | while IFS= read -r sha; do
+        [ -n "$sha" ] || continue
+        git cat-file -e "$sha:templates/seed/$seed" 2>/dev/null || continue
+        printf '%s\n' "$(git cat-file blob "$sha:templates/seed/$seed" | shasum -a 256 | cut -d' ' -f1)"
+      done
+    # The working-tree copy too, so the manifest is right before the seed change is committed
+    # (the mechanism generator does the same for mechanism scripts).
+    [ -f "templates/seed/$seed" ] && shasum -a 256 "templates/seed/$seed" | cut -d' ' -f1
+  } | sort -u | while IFS= read -r h; do printf '%s  %s\n' "$h" "$seed"; done
   echo
 done

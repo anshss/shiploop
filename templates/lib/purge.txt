@@ -124,3 +124,32 @@ scripts/govern/deterministic-apply.sh
 
 # govern::model_family had no caller; its test goes with it.
 scripts/govern/test/test-model-family.sh
+
+# #298 (2026-12-15): delete what nothing uses — validation jobs and the flows registry,
+# the fleet event log and statusline, the codebase index, the staleness gate, and the
+# never-invoked commands (tail, worktree exec/dispatcher, govern:health, govern:dry-run).
+# Each was measured unused across every workspace that ever enabled it (see the ticket).
+scripts/govern/run-validation.sh
+scripts/govern/govern-validations.sh
+scripts/govern/validations-pending-apply.sh
+scripts/govern/lint-validation-refs.sh
+scripts/govern/flows-extract-merge.sh
+scripts/govern/flows-file.sh
+scripts/govern/flows-list.sh
+scripts/govern/lib/flows.sh
+scripts/govern/lib/valjob.sh
+scripts/govern/lib/valpending.sh
+scripts/validations-pending-hook.sh
+scripts/worker-event-emit.sh
+scripts/govern/statusline-segment.sh
+scripts/govern/statusline-chain.sh
+scripts/govern/statusline-install.sh
+scripts/govern/codebase-index.sh
+scripts/govern/staleness-gate.sh
+scripts/govern/govern-health.sh
+scripts/govern/dry-run.sh
+scripts/lib/install-semaphore.sh
+scripts/tail.sh
+scripts/worktree/exec.sh
+scripts/worktree/main.sh
+.claude/commands/flows.md

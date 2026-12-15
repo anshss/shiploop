@@ -34,7 +34,7 @@ source "$DIR/assert.sh"
 # hub-context-only and runs from the checkout in its own CI job.
 HUB_ROOT="$(cd "$DIR/../../.." && pwd)"
 ALLOWLIST="$DIR/pipefail-shape-allowlist.txt"
-if [[ ! -f "$HUB_ROOT/templates/tail.sh" ]]; then
+if [[ ! -f "$HUB_ROOT/templates/doctor.sh" ]]; then
   echo "not a hub checkout (no templates/ tree) - SKIP"
   exit 77
 fi

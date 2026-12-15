@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ticket-proposal.sh <N> [tickets-file] — print ticket N's **Proposed solution:** / **Precision:**
+# ticket-proposal.sh <N> [tickets-file] — print ticket N's **Proposed solution:**
 # fields, or nothing if the ticket carries
 # neither yet (absent, or still the filing-time placeholder — filing is not specifying).
 #
@@ -45,8 +45,5 @@ if [[ "$rc" -eq 3 ]]; then
   exit 4
 fi
 [[ -n "${prop//[[:space:]]/}" ]] || exit 0
-prec="$(govern::ticket_precision "$N" "$FILE" || true)"
-[[ -n "$prec" ]] || prec="scoped (default — no explicit or recognised **Precision:** field)"
-
-printf '## Proposed solution for #%s (advisor-authored — implement it, report if you believe it is wrong)\n%s\n\n**Precision:** %s\n' \
-  "$N" "$prop" "$prec"
+printf '## Proposed solution for #%s (advisor-authored — implement it, report if you believe it is wrong)\n%s\n' \
+  "$N" "$prop"

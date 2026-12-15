@@ -37,7 +37,7 @@
 # Scope note: this file implements the upstream-drift half of the pre-gate ONLY. Codemod
 # auto-detection is deliberately NOT implemented — see the PR description for the rationale.
 
-# Resolve deps lazily (like lib/valjob.sh) so sourcing order never matters and sourcing this
+# Resolve deps lazily so sourcing order never matters and sourcing this
 # file can't abort the caller.
 GOVERN_PREGATE_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

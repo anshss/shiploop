@@ -28,7 +28,7 @@ check_match() { # <line> <want: 1|0> <label>
 
 # Exempt on purpose: Severity's reader tolerates the bullet (GOVERN_SEVERITY_FIELD_RE), and Paths'
 # reader parses `### ` sections of a non-ticket file.
-EXEMPT=" Severity Paths "
+EXEMPT=" Severity Paths Precision "
 
 scan="$(grep -ohE '\^\\\*\\\*[A-Za-z][A-Za-z -]*' "$DIR"/../*.sh "$DIR"/../lib/*.sh 2>/dev/null \
   | sed -E 's/^\^\\\*\\\*//; s/[[:space:]]+$//' | sort -u)"
@@ -44,14 +44,15 @@ while IFS= read -r label; do
   check_match "- **$label:** x" 1 "bullet form of strict reader label '$label' is caught"
 done <<<"$scan"
 
-# 2. Loose-anchor readers the scan cannot see (common.sh depends/blocks/Fix-Files-Contain,
-#    flows.sh Flow/Flow-op).
-for label in "Fix-Files-Contain" "Flow" "flow" "Flow-op" "Depends on" "depends on" "Blocks" "blocks"; do
+# 2. Loose-anchor readers the scan cannot see (common.sh depends-on).
+for label in "Depends on" "depends on"; do
   check_match "- **$label:** x" 1 "bullet form of loose-anchor reader label '$label' is caught"
 done
 
-# Both colon placements and both list markers.
-check_match "* **Precision**: stated" 1 "the \`**Label**:\` placement under a \`*\` marker is caught"
+# Both colon placements and both list markers. Precision is EXEMPT below: its reader survives only
+# until the advisor-consult budget consumer is removed (a later ticket), and the field itself is
+# retired — its bullet form is no longer normalized.
+check_match "* **Where**: x" 1 "the \`**Label**:\` placement under a \`*\` marker is caught"
 # A reader that accepts a trailing qualifier keeps accepting it in bullet form.
 check_match "- **Proposed solution (v2):** x" 1 "a qualified Proposed solution label is caught"
 

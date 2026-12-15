@@ -23,12 +23,7 @@ source "$WS_ROOT/scripts/lib/workspace.sh"
 # shellcheck source=../../lib/run-probe.sh
 [[ -f "$WS_ROOT/scripts/lib/run-probe.sh" ]] && source "$WS_ROOT/scripts/lib/run-probe.sh"
 
-# Flow-registry substrate (validations feature). Sourced here so every govern:: consumer
-# (land-resolution, file-ticket, lint) inherits the flow parser + cas_edit + lint helpers.
-# Guarded on existence so a workspace scaffolded before this module shipped simply runs without it.
-[[ -f "$GOVERN_LIB_DIR/flows.sh" ]] && source "$GOVERN_LIB_DIR/flows.sh"
-
-# Deterministic pre-dispatch gate (upstream-drift detection). Same existence guard as flows.sh
+# Deterministic pre-dispatch gate (upstream-drift detection). Same existence guard pattern
 # so a workspace scaffolded before this module shipped simply runs without the gate: pre-dispatch-check.sh
 # probes for the function before calling it, so absence degrades to today's always-spawn path.
 [[ -f "$GOVERN_LIB_DIR/pregate.sh" ]] && source "$GOVERN_LIB_DIR/pregate.sh"
@@ -65,149 +60,6 @@ PENDING_FILE="${GOVERN_PENDING_FILE:-$GOVERNOR_DIR/pending-escalations.json}"
 TICKET_HISTORY_FILE="${GOVERN_HISTORY_FILE:-$GOVERNOR_DIR/ticket-history.jsonl}"
 LOG_ROOT="${GOVERN_LOG_ROOT:-$WS_ROOT/logs/govern}"
 
-# ── Fleet event log (govern::event) ─────────────────────────────────────────────────────────────
-# Folded in from the former lib/events.sh (deleted with the dispatch loop, 1.19.2). The emitter is
-# NOT loop machinery: status.sh, statusline-segment.sh and the plugin monitor all read it (status.sh
-# also writes a synthetic staleness row), and every one of them survives the loop purge. A dispatched
-# governed run has no dedicated launcher writing `driver_spawned`/`driver_reaped`/
-# `worker_model_clamped`/`worker_respec_requested` any more, so those rows do not accumulate; a
-# worker's own `worker_spawned`/`worker_done` come instead from `templates/hooks/worker-event-emit.sh`
-# (SubagentStart/PreToolUse/SubagentStop), keyed on the subagent's `agent_id` rather than a pid or a
-# ticket. It lives here now so there is one file to source and no existence guard to get wrong on an
-# old workspace.
-#
-# HARD CONTRACT — the emitter can NEVER abort a caller. Every govern:: caller runs under
-# `set -euo pipefail`. A broken emitter (unwritable governor/, full disk, a malformed key) that
-# returned non-zero would kill the caller, a catastrophic trade for a telemetry line. So the whole
-# body runs inside a `{ … } || true` group and the function ends with an explicit `return 0` (root
-# CLAUDE.md rule 11).
-#
-# OFF BY DEFAULT (rule 12). GOVERN_EVENTS=1 opts in. Nothing changes at 0 beyond a handful of
-# no-op function calls.
-# Opt-in switch and the log location. GOVERNOR_DIR comes from common.sh; the fallback keeps this
-# file sourceable standalone (the tests do exactly that).
-GOVERN_EVENTS="${GOVERN_EVENTS:-0}"
-GOVERN_EVENTS_FILE="${GOVERN_EVENTS_FILE:-${GOVERNOR_DIR:-.}/events.jsonl}"
-
-# Minimal JSON string escaper. Pure bash parameter expansion — no subprocess, so emitting an event
-# costs nothing measurable and cannot fail on a fork limit. Covers backslash, quote, and the three
-# whitespace control characters that actually appear in governor values (a ticket title, a park
-# reason, a retry-class sentence). Other C0 controls are deliberately NOT handled: nothing the
-# governor emits contains them, and a bracket-range strip is locale-collation dependent — a
-# portability trap worse than the case it would guard.
-govern::_event_jesc() { # <string> -> escaped, WITHOUT surrounding quotes
-  local s="${1-}"
-  s="${s//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  s="${s//$'\n'/\\n}"
-  s="${s//$'\r'/\\r}"
-  s="${s//$'\t'/\\t}"
-  printf '%s' "$s"
-  return 0
-}
-
-# The run identifier stamped on every line. Precedence:
-#   GOVERN_EVENT_RUN_ID  — explicit override (tests)
-#   TJ_RUN_ID            — an externally-set TokenJam run id; nothing in this repo exports it now
-#                          that the dispatch loop was deleted, so this only fires when an operator
-#                          or an outside wrapper sets it. When set, the same id tags every worker of
-#                          that run, so events join cleanly against OTel data
-#   GOVERN_RUN_DIR       : basename of the run dir, whenever a caller exports one (a dispatch run
-#                          scopes its own sessions to one, even a standalone invocation)
-#   adhoc-$$             — a manual invocation outside any run
-govern::_event_run_id() {
-  local rid="${GOVERN_EVENT_RUN_ID:-${TJ_RUN_ID:-}}"
-  if [[ -z "$rid" && -n "${GOVERN_RUN_DIR:-}" ]]; then rid="${GOVERN_RUN_DIR##*/}"; fi
-  if [[ -z "$rid" ]]; then rid="adhoc-$$"; fi
-  printf '%s' "$rid"
-  return 0
-}
-
-# govern::event <type> [key=value ...]
-#
-# Appends ONE JSON object per line to $GOVERN_EVENTS_FILE. Always-on fields, always in this order:
-#   {"ts":<epoch>,"run_id":"<id>","type":"<type>", …extras}
-# `ts` first and every later key preceded by a comma is load-bearing: the readers locate a field by
-# searching for `,"key":` (or `{"key":`), which an ESCAPED quote inside a string value can never
-# false-match. Values that look like an integer or a JSON literal are emitted bare (so `pid` and
-# `elapsed` are numbers a consumer can compare); everything else is a quoted string.
-#
-# The append is a single `printf >>`. On every platform the governor runs on, an O_APPEND write
-# below PIPE_BUF (4096 on macOS/Linux) is atomic, so two concurrent drivers can append to the same
-# log without interleaving a line. Event lines are far below that; a pathological long value is
-# truncated (see GOVERN_EVENT_MAX_LINE) rather than risking a torn line.
-govern::event() { # <type> [k=v ...]
-  {
-    [[ "${GOVERN_EVENTS:-0}" == "1" ]] || return 0
-    local file type line kv k v maxlen
-    file="${GOVERN_EVENTS_FILE:-${GOVERNOR_DIR:-.}/events.jsonl}"
-    type="${1:-unknown}"
-    shift 2>/dev/null || true
-    line="{\"ts\":$(date +%s),\"run_id\":\"$(govern::_event_jesc "$(govern::_event_run_id)")\",\"type\":\"$(govern::_event_jesc "$type")\""
-    for kv in "$@"; do
-      [[ "$kv" == *=* ]] || continue
-      k="${kv%%=*}"; v="${kv#*=}"
-      [[ -n "$k" ]] || continue
-      # Bare JSON scalar iff it is an integer or one of the three literals — everything else is a
-      # quoted string. An `=~` regex, not a `case` glob: the glob forms that approximate `^-?[0-9]+$`
-      # all admit something like `1-2`, which would emit a bare token and produce invalid JSON.
-      if [[ "$v" == "true" || "$v" == "false" || "$v" == "null" || "$v" =~ ^-?[0-9]+$ ]]; then
-        line+=",\"$(govern::_event_jesc "$k")\":$v"
-      else
-        line+=",\"$(govern::_event_jesc "$k")\":\"$(govern::_event_jesc "$v")\""
-      fi
-    done
-    line+="}"
-    maxlen="${GOVERN_EVENT_MAX_LINE:-3500}"
-    if [[ "${#line}" -gt "$maxlen" ]]; then line="${line:0:$((maxlen-2))}\"}"; fi
-    mkdir -p "$(dirname "$file")" 2>/dev/null || true
-    printf '%s\n' "$line" >> "$file" 2>/dev/null || true
-  } 2>/dev/null || true
-  return 0
-}
-
-# The awk field extractor every reader shares (status.sh, statusline-segment.sh, the plugin
-# monitor). Emitted as a text blob so each consumer can prepend it to its own awk program — bash
-# has no way to share an awk function otherwise, and three divergent copies of a JSON scanner is
-# exactly the drift this avoids.
-#
-# jget(line, key) returns the scalar value of `key`, or "" when absent. It anchors on `{"key":` /
-# `,"key":`, so a key name appearing INSIDE a string value (where every quote is backslash-escaped)
-# cannot false-match. Only valid on lines this emitter wrote: flat, one level deep, no nesting.
-govern::event_awk_lib() {
-  cat <<'AWKLIB'
-function jget(line, key,   pat, i, s, c, out, esc, n) {
-  pat = "\"" key "\":"
-  i = index(line, "{" pat)
-  if (i > 0) { i = i + 1 } else {
-    i = index(line, "," pat)
-    if (i == 0) return ""
-    i = i + 1
-  }
-  s = substr(line, i + length(pat))
-  if (substr(s, 1, 1) == "\"") {
-    s = substr(s, 2); out = ""; esc = 0; n = length(s)
-    for (i = 1; i <= n; i++) {
-      c = substr(s, i, 1)
-      if (esc) {
-        if (c == "n") out = out "\n"
-        else if (c == "t") out = out "\t"
-        else if (c == "r") out = out "\r"
-        else out = out c
-        esc = 0
-      } else if (c == "\\") { esc = 1 }
-      else if (c == "\"") { break }
-      else { out = out c }
-    }
-    return out
-  }
-  if (match(s, /^[^,}]*/)) return substr(s, 1, RLENGTH)
-  return ""
-}
-AWKLIB
-  return 0
-}
-
 # Per-ticket worker-log directory. RUN-SCOPED when a caller exports GOVERN_RUN_DIR
 # (= $LOG_ROOT/run-<ts>), so a re-run of ticket N writes to a fresh run-<ts>/ticket-N/ and can
 # NEVER read a PRIOR run's stale worker.jsonl. Falls back to the legacy flat $LOG_ROOT/ticket-N/
@@ -230,19 +82,17 @@ unset _r
 
 # repos that represent SELF-REFERENTIAL governor/harness work (the churn class — a run
 # where most of the tickets were "port into templates" / harness self-improvement with near-zero
-# PRODUCT value) rather than shipped product value. A resolved ticket whose PR(s) ALL target these
-# repos is scored as "self-referential churn" by the ROI health summary (govern-health.sh). By
-# DEFAULT this is the merge UNIVERSE (GOVERN_MERGE_REPOS) MINUS the product sub-repos ($REPOS) — i.e.
-# exactly the auto-merge repos that live OUTSIDE $REPOS (the meta-repo itself + any skill-template
-# repo on another owner). Everything in $REPOS is product work. Override
-# GOVERN_SELFREF_REPOS (space-separated) to curate the set explicitly.
+# PRODUCT value) rather than shipped product value. This is the merge UNIVERSE (GOVERN_MERGE_REPOS)
+# MINUS the product sub-repos ($REPOS) — i.e. exactly the auto-merge repos that live OUTSIDE $REPOS
+# (the meta-repo itself + any skill-template repo on another owner). Everything in $REPOS is product
+# work.
 _govern_selfref_default=""
 for _r in ${GOVERN_MERGE_REPOS:-}; do
   _in_repos=0
   for _x in "${REPOS[@]}"; do [[ "$_r" == "$_x" ]] && { _in_repos=1; break; }; done
   [[ "$_in_repos" == "1" ]] || _govern_selfref_default+="${_govern_selfref_default:+ }$_r"
 done
-GOVERN_SELFREF_REPOS="${GOVERN_SELFREF_REPOS:-$_govern_selfref_default}"
+GOVERN_SELFREF_REPOS="$_govern_selfref_default"
 unset _r _x _in_repos _govern_selfref_default
 govern::is_selfref_repo() { # repo -> 0 if self-referential (harness/templates), 1 otherwise
   local r="$1" x; for x in $GOVERN_SELFREF_REPOS; do [[ "$r" == "$x" ]] && return 0; done; return 1
@@ -288,14 +138,8 @@ govern::tickets_relpath() { # -> path relative to the meta-repo root
 #
 # Opt-in, not a rewrite of either file's existing prose: a `### <title>` entry (the same heading
 # shape learnings.md's own dated entries already use) becomes eligible the moment it carries a
-# `**Paths:**` line naming one or more space-separated globs — the same field name and
-# dir-boundary-prefix match govern::flows_matching_paths uses for its own flow-staleness heads-up
-# (that function currently has no caller), so there is one convention to learn, not two. An entry with no
-# `**Paths:**` line can never match: it costs nothing and behaves exactly as it does today.
-#
-# Deliberately does NOT call into flows.sh (no `source` dependency on it): this must work on a
-# workspace that never adopted the flow registry at all, so the ~6-line prefix-match is
-# reimplemented here rather than shared. See govern::flow_glob_prefix for the twin.
+# `**Paths:**` line naming one or more space-separated globs. An entry with no `**Paths:**` line
+# can never match: it costs nothing and behaves exactly as it does today.
 govern::gotchas_in_file() { # <file> <max-entries> <path> [path…] -> matched "### title\nbody" blocks, file order, capped
   local file="$1" max="$2"
   shift 2
@@ -525,7 +369,7 @@ govern::file_open_escalation() { # N title reason question options [kind] [disp-
   blk="$(mktemp)"
   kindline=""; [[ -n "$kind" ]] && kindline="- **Kind:** $kind"$'\n'
   [[ -n "$disphint" ]] || disphint="operator: do-the-work | defer | mitigated | keep-open"
-  # stamp `Opened` (date; run id if the caller exported one) so govern-health.sh can age it.
+  # stamp `Opened` (date; run id if the caller exported one) so staleness checks can age it.
   printf '\n### #%s — %s\n- **Opened:** %s%s\n%s- **Reason:** %s\n- **Question:** %s\n- **Options:** %s\n- **Answer:** _(operator)_\n- **Disposition:** _(%s)_\n- **Make this a rule?:** _(operator)_\n' \
     "$N" "$title" "$(date +%F)" "${TJ_RUN_ID:+ (run $TJ_RUN_ID)}" "$kindline" "$reason" "$question" "$options" "$disphint" > "$blk"
   if grep -q '^## Open' "$ESCALATIONS_FILE" 2>/dev/null; then
@@ -612,7 +456,7 @@ govern::norm_disposition() { # raw -> canonical|""
 # Only when the recorded holder pid is DEAD (crashed driver) or the pid file is missing do
 # we fall back to the mtime stale window as a backstop.
 # Portable mtime in epoch seconds. ONE hardened copy — the `stat -c %Y || stat -f %m` idiom was
-# open-coded in three places and one of them (valjob::_mtime) had neither guard below.
+# open-coded in three places, one of which had neither guard below.
 #
 # GNU stat first (Linux, CI), then BSD stat (macOS). Order matters, and BOTH guards are
 # load-bearing: on GNU stat, `stat -f %m file` treats `-f` as --file-system and prints multi-line
@@ -824,8 +668,8 @@ govern::ticket_logmax() { # [tickets-file] -> N (0 if none)
 # same number WITHOUT bumping .ticket-seq. config-check.sh's smoke probe used to call this function
 # for real, so every health check silently advanced the high-water mark in the operator's git tree.
 # Peek still takes the lock (a consistent read against a concurrent real allocation), it just skips
-# the write. Every real caller (file-ticket.sh, land-resolution.sh, sync-port.sh,
-# lib/valpending.sh) leaves GOVERN_SEQ_PEEK unset and keeps writing as before.
+# the write. Every real caller (file-ticket.sh, land-resolution.sh, sync-port.sh) leaves
+# GOVERN_SEQ_PEEK unset and keeps writing as before.
 #
 # FLOOR (arg 2): a caller that knows a number is already spent can force the allocation strictly
 # above it even when all three max sources miss it. land-resolution.sh passes the number being
@@ -929,8 +773,8 @@ GOVERN_SEVERITY_FIELD_RE='^[[:space:]]*(-[[:space:]]+)?[*][*]Severity([*][*]:|:[
 # for the awk -v reason below. Not listed on purpose: Severity and Files, whose readers tolerate the
 # bullet, and Paths, whose reader parses `### ` sections, not tickets. A new strict reader adds its
 # label here; test-bullet-field-labels.sh fails when a `^\*\*<Label>` reader has no entry.
-GOVERN_STRICT_FIELD_LABELS='Test|Where|Ref|Externalize|[Tt]ype|Fix-Files-Contain|[Ff]low|[Ff]low-op|[Dd]epends on|[Bb]locks'
-GOVERN_STRICT_FIELD_LABELS_SUFFIXED='Proposed solution|Precision'
+GOVERN_STRICT_FIELD_LABELS='Where|Ref|Externalize|[Dd]epends on'
+GOVERN_STRICT_FIELD_LABELS_SUFFIXED='Proposed solution'
 
 # The bullet-prefixed shape of a STRICT ticket field marker (`- **Proposed solution:**` /
 # `* **Precision**:`): what a caller hands file-ticket.sh that must be de-bulleted to the canonical
@@ -1089,8 +933,8 @@ govern::ticket_has_parts() { # <block>
 # the same section-bounded shape govern::gotchas_in_file already uses for a CLAUDE.md
 # entry: a marker line opens the section, capture continues until the NEXT bold `**Field:**` marker
 # (or the end of the ticket block), never a blank line — a real proposal is routinely more than one
-# paragraph, so bounding on blank lines the way a single-line field latch (Model:/Effort:/Flow:)
-# does would truncate it. Nothing else re-parses the ticket file for this.
+# paragraph, so bounding on blank lines the way a single-line field latch does would truncate it.
+# Nothing else re-parses the ticket file for this.
 #
 # A freshly filed ticket carries a placeholder (file-ticket.sh emits it, filing is not specifying),
 # and the placeholder must read as ABSENT, not as a proposal — otherwise the gate below would pass
@@ -1347,8 +1191,8 @@ govern::pr_spec_files() { # slug pr -> offending paths
 #   3. its Where does NOT target the HARNESS (scripts/ governor/ queue/ workspace.sh meta-repo harness) —
 #      a governor-internals ticket must never become a public "good first issue", even if its Where also
 #      names the OSS sub-repo (e.g. "meta-repo harness — scripts/govern/…; surfaced on <oss> ticket"), AND
-#   4. it is NOT a VALIDATION / SPIKE / decision ticket (heading contains VALIDATION|SPIKE, a
-#      `**Type:** … validation/spike` line, or `live-verif`) — those are internal product decisions with
+#   4. it is NOT a VALIDATION / SPIKE / decision ticket (heading contains VALIDATION|SPIKE, or
+#      `live-verif`) — those are internal product decisions with
 #      empirical-run deliverables, not contributor tasks, and can leak internal strategy.
 # Block-scoped — every field is read ONLY within ticket #N's own block (heading → its trailing `---`).
 #
@@ -1392,7 +1236,7 @@ govern::externalize_candidates() { # [tickets-file] -> eligible ticket numbers, 
         for (i=1;i<=nh;i++) if (HM[i]!="" && index(wl, HM[i])>0) harness=1   # (3) harness-scoped → exclude
       }
       # (4) body-based validation markers
-      if (low ~ /^\*\*type:\*\*.*(validation|spike)/ || low ~ /live-verif/) valid=1
+      if (low ~ /live-verif/) valid=1
     }
     END { flush() }
   ' "$f"
@@ -1606,7 +1450,7 @@ govern::validation_gate_action() { # report-json -> park-no-evidence | park-gate
 #
 # Deliberately fail-CLOSED: a false positive parks a ticket and asks a human (recoverable, noisy);
 # a false negative accepts an unproven "resolved" (silent, and exactly the bug). When in doubt, match.
-GOVERN_VALIDATION_TICKET_RE='^##[[:space:]]+#[0-9]+[[:space:]]*[—-]?.*(VALIDATION|SPIKE)|^\*\*Type:\*\*.*([Vv]alidation|[Ss]pike)|[Ll]ive-verif|[Aa]ctually work|PASS/FAIL'
+GOVERN_VALIDATION_TICKET_RE='^##[[:space:]]+#[0-9]+[[:space:]]*[—-]?.*(VALIDATION|SPIKE)|[Ll]ive-verif|[Aa]ctually work|PASS/FAIL'
 govern::is_validation_ticket() { # ticket-block -> rc 0 if it is a validation/spike ticket
   grep -qE "$GOVERN_VALIDATION_TICKET_RE" <<< "${1:-}" 2>/dev/null
 }
@@ -1617,13 +1461,13 @@ govern::is_validation_ticket() { # ticket-block -> rc 0 if it is a validation/sp
 # the same four tells, and the two must never drift. But a script deciding whether to BLOCK a
 # resolution is a different question: "Live-verif"/"actually work"/"PASS/FAIL" appearing anywhere
 # in a ticket's prose is the guard GUESSING the advisor's intent from wording, not a fact it can
-# check. The advisor writes the ticket and can mark it `**Type:** Validation` directly; a script
+# check. The advisor writes the ticket and can put VALIDATION in its heading directly; a script
 # should never park a ticket the advisor never asked to be gated, off a phrase that merely
 # happened to appear in the Observed/Done-when text. So the BLOCKING gate (resolve-ticket.sh,
 # ticket-sweep-reminder.sh) uses only tells 1-2; the prose tells stay live for the advisory-only
 # nudge (govern::tickets_missing_validation_doc), which costs nothing when wrong.
-GOVERN_VALIDATION_STRICT_RE='^##[[:space:]]+#[0-9]+[[:space:]]*[—-]?.*(VALIDATION|SPIKE)|^\*\*Type:\*\*.*([Vv]alidation|[Ss]pike)'
-govern::is_validation_ticket_strict() { # ticket-block -> rc 0 only on the heading/Type markers
+GOVERN_VALIDATION_STRICT_RE='^##[[:space:]]+#[0-9]+[[:space:]]*[—-]?.*(VALIDATION|SPIKE)'
+govern::is_validation_ticket_strict() { # ticket-block -> rc 0 only on the heading marker
   grep -qE "$GOVERN_VALIDATION_STRICT_RE" <<< "${1:-}" 2>/dev/null
 }
 
@@ -1991,17 +1835,15 @@ govern::neutral_branch() { # <N> -> stdout: sl-<12hex>
   printf 'sl-%s' "$h"
 }
 
-# Per-run, per-repo visibility. `GOVERN_PUBLIC_REPOS` (space-separated SHORT names) is the deterministic
-# override and WINS over detection; when a repo isn't listed there, auto-detect via `gh repo view`.
-# Result cached in a run-scoped file so a 100-PR pass calls `gh repo view` at most once per repo.
+# Per-run, per-repo visibility, auto-detected via `gh repo view`. Result cached in a run-scoped file
+# so a 100-PR pass calls `gh repo view` at most once per repo.
 # FAIL-SAFE: any gh failure / unrecognized value ⇒ treated as PRIVATE (rc 1) = current behavior, so an
 # API hiccup never flips a repo's branch mechanics; it only risks NOT scrubbing a leak (cosmetic), which
 # the unconditional title/body scrub backstops anyway. Logged once per repo on the unknown path.
 _GOVERN_VIS_CACHE="${GOVERN_VIS_CACHE:-${GOVERN_RUN_DIR:-$GOVERNOR_DIR}/.repo-visibility}"
 govern::repo_is_public() { # <repo-short-name> -> rc 0 public, 1 private/internal/unknown
-  local repo="$1" r v slug raw
+  local repo="$1" v slug raw
   [[ -n "$repo" ]] || return 1
-  for r in ${GOVERN_PUBLIC_REPOS:-}; do [[ "$r" == "$repo" ]] && return 0; done
   if [[ -f "$_GOVERN_VIS_CACHE" ]]; then
     v="$(awk -v k="$repo" '$1==k{print $2; exit}' "$_GOVERN_VIS_CACHE" 2>/dev/null || true)"
   fi
@@ -2012,7 +1854,7 @@ govern::repo_is_public() { # <repo-short-name> -> rc 0 public, 1 private/interna
     raw="$(gh repo view "$slug" --json visibility -q .visibility 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]' || true)"
     case "$raw" in
       public|private|internal) v="$raw" ;;
-      *) v="unknown"; govern::log "repo-visibility lookup for '$repo' failed (gh) — treating as PRIVATE (current behavior); set GOVERN_PUBLIC_REPOS to override" ;;
+      *) v="unknown"; govern::log "repo-visibility lookup for '$repo' failed (gh) — treating as PRIVATE (fail-safe)" ;;
     esac
     mkdir -p "$(dirname "$_GOVERN_VIS_CACHE")" 2>/dev/null || true
     printf '%s %s\n' "$repo" "$v" >> "$_GOVERN_VIS_CACHE" 2>/dev/null || true
@@ -2481,19 +2323,15 @@ govern::harness_pr_verify() { # repo number -> "repo\tnumber\turl"
 
 # Dependency numbers a ticket DECLARES via a body line like `**Depends on:** #K` (or `Depends on: #K,
 # #J`), PLUS implicit deps declared FROM THE OTHER SIDE: any OTHER ticket whose body carries a
-# `**Blocks:** #N, #M` line naming this ticket is treated as an implicit blocker (#N "blocks" this
-# ticket ⇒ this ticket "depends on" #N). This lets a single blocker declare the edge once instead of
-# every dependent having to add its own `**Depends on:**` marker. Prints one bare number per
-# dep (deduped order-preserving). The `**Depends on:**` scan reads #N's block only — bounded by the
-# next `## #` heading — so a later ticket's declared deps never leak in; the `**Blocks:**` scan reads
-# every OTHER block (that's the point) but only emits a blocker when its Blocks line names #N exactly
-# (numeric compare, so #12 never matches #1). Reads $2 (def TICKETS_FILE).
+# Reads #N's own `**Depends on:**` marker (branch A below) and prints one bare number per dep
+# (deduped order-preserving). The scan reads #N's block only — bounded by the next `## #` heading —
+# so a later ticket's declared deps never leak in. Reads $2 (def TICKETS_FILE).
 govern::ticket_deps() { # N [tickets-file] -> dep numbers, one per line
   local n="$1" f="${2:-$TICKETS_FILE}"
   [[ -f "$f" ]] || return 0
   awk -v n="$n" '
-    # Track the number of the ticket block currently being scanned, so a **Blocks:** line can be
-    # attributed to the blocker ticket that declares it. `cur == n` ⇔ we are inside #N own block.
+    # Track the number of the ticket block currently being scanned. `cur == n` ⇔ we are inside
+    # #N'"'"'s own block.
     match($0, /^##[[:space:]]+#[0-9]+/) {
       cur=substr($0, RSTART, RLENGTH); sub(/^##[[:space:]]+#/, "", cur)
       inblk=(cur==n); next
@@ -2518,33 +2356,11 @@ govern::ticket_deps() { # N [tickets-file] -> dep numbers, one per line
         }
       }
     }
-    # (B) implicit deps from a BLOCKER: another ticket #cur declaring a `**Blocks:** ... #N ...` line.
-    # Anchored to the START of the line, the same discipline branch (A) applies, bold optional and
-    # colon required (either wrap order): a marker occurrence ANYWHERE ELSE on a line is
-    # documentation, not a declaration. A backticked `**Blocks:**` example, a quoted one, or a
-    # bullet-list item never matches, so an unrelated ticket number later on that same line is never
-    # swept in as a false blocker (a prose line carrying a marker example once parked the dispatch
-    # gate on a ticket it had no relationship to). Matched on the word `blocks` plus its colon, NOT
-    # the bare word "blocks", which shows up in prose far more than "depends on" does (e.g. "this
-    # blocks the deploy flow") and would falsely link tickets. Only fires when the marker line names
-    # #N exactly. `cur != n` skips #N own `**Blocks:**` (that names its dependents, not its
-    # blockers); `cur != ""` guards the preamble before the first heading.
-    cur != n && cur != "" {
-      low=tolower($0)
-      if (low ~ /^[[:space:]]*\*?\*?blocks(:\*?\*?|\*?\*?:)/) {
-        s=$0; names_n=0
-        while (match(s,/#[0-9]+/)) {
-          if (substr(s,RSTART+1,RLENGTH-1)==n) names_n=1
-          s=substr(s,RSTART+RLENGTH)
-        }
-        if (names_n && !seen[cur]++) print cur
-      }
-    }
   ' "$f"
 }
 
 # Non-blocking lint: a ticket that states a dependency in PROSE ("depends on #N", "blocked by
-# #N", "blocks #N") but carries NO canonical bold marker (`**Depends on:**` / `**Blocks:**`) anywhere
+# #N") but carries NO canonical bold marker (`**Depends on:**`) anywhere
 # in its block. Such a prose-only edge is invisible to the pre-spawn dependency gate
 # (govern::ticket_deps), so the dependent stays freely selectable — the exact miss that
 # a supervisor had to flag by hand. Prints one warning line per offending ticket (empty when clean);
@@ -2557,7 +2373,7 @@ govern::prose_dep_warnings() { # [tickets-file] -> "#N: prose dependency '<phras
   awk '
     function flush() {
       if (cur != "" && prose != "" && !marker)
-        print "#" cur ": prose dependency \x27" prose "\x27 has no **Depends on:**/**Blocks:** marker"
+        print "#" cur ": prose dependency \x27" prose "\x27 has no **Depends on:** marker"
     }
     match($0, /^##[[:space:]]+#[0-9]+/) {
       flush()
@@ -2567,9 +2383,9 @@ govern::prose_dep_warnings() { # [tickets-file] -> "#N: prose dependency '<phras
     cur != "" {
       low=tolower($0)
       # a canonical bold marker anywhere in the block suppresses the warning for the whole block.
-      if (low ~ /\*\*depends on/ || low ~ /\*\*blocks/) { marker=1; next }
+      if (low ~ /\*\*depends on/) { marker=1; next }
       # informal phrase: a dep verb directly followed by whitespace + #N (records the first only).
-      if (prose=="" && match(low, /(depends on|blocked by|blocks)[ \t]+#[0-9]+/))
+      if (prose=="" && match(low, /(depends on|blocked by)[ \t]+#[0-9]+/))
         prose=substr($0, RSTART, RLENGTH)
     }
     END { flush() }
@@ -2872,9 +2688,6 @@ govern::overlap_nudge() { # named-csv [tickets-file]
         echo "[overlap-dir] queued #$other shares a directory ($match_path) with #$tn (weak tier, no exact file match): consider dispatching #$tn and #$other as one named group"
       fi
       shown=$((shown+1))
-      if [[ "${GOVERN_EVENTS:-0}" == "1" ]]; then
-        govern::event overlap_nudge "queued=$other" "named=$tn" "path=$match_path" "tier=$tier"
-      fi
     done < <(grep -oE '^##[[:space:]]+#[0-9]+' "$f" 2>/dev/null | grep -oE '[0-9]+' || true)
   } || true
   return 0
@@ -2898,42 +2711,6 @@ govern::ticket_present_on_origin() { # <repo-dir> <N>
   rel="$(govern::tickets_relpath)"
   content="$(git -C "$d" show "origin/main:$rel" 2>/dev/null)" || return 0
   grep -qE "^##[[:space:]]+#$n([^0-9]|\$)" <<< "$content" && return 0
-  return 1
-}
-
-# govern::ticket_fix_on_trunk — the positive half of the resolved-skip: a block gone from
-# origin/main is only "resolved" if the fix itself is observable on the trunk. Reads the block's
-# `**Fix-Files-Contain:**` fingerprints out of the LOCAL tickets file (the block still says open
-# there even when origin already dropped it) and greps each against the named repo's trunk
-# (origin/main, HEAD as fallback). Any hit is positive evidence the fix landed; the caller may
-# skip the ticket as resolved. Everything else — no field, unknown repo, offline, grep miss —
-# returns 1, so the caller prints resolved-UNVERIFIED instead of trusting the skip. This probe
-# exists because both misfire shapes observed (hunt #125; this workspace's 2026-11-24 dispatch
-# wave) burned real work: unimplemented tickets bare-skipped as "resolved+pushed". Each
-# fingerprint is `<repo>:<fixed-string>` — repo is a sub-repo folder under the meta root, or `.`
-# for the meta repo itself (the pattern part may itself contain colons; the FIRST colon splits).
-govern::ticket_fix_on_trunk() { # <N> <tickets-file> <meta-dir>
-  local n="$1" tix="$2" meta="$3" block sig repo pattern dir ref
-  [[ -f "$tix" ]] || return 1
-  block="$(awk -v n="$n" '
-    $0 ~ ("^##[[:space:]]+#" n "([^0-9]|$)") { inb=1; print; next }
-    /^## / && inb { exit }
-    inb { print }
-  ' "$tix")"
-  [[ -n "$block" ]] || return 1
-  # One line may carry several comma-separated fingerprints; several lines accumulate.
-  while IFS= read -r sig; do
-    [[ -n "$sig" ]] || continue
-    repo="${sig%%:*}"
-    pattern="${sig#*:}"
-    [[ -n "$repo" && -n "$pattern" && "$pattern" != "$sig" ]] || continue
-    if [[ "$repo" == "." ]]; then dir="$meta"; else dir="$meta/$repo"; fi
-    git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || continue
-    [[ "${GOVERN_NO_PUSH:-0}" != "1" ]] && git -C "$dir" fetch -q origin main 2>/dev/null || true
-    ref=origin/main
-    git -C "$dir" rev-parse -q --verify "$ref" >/dev/null 2>&1 || ref=HEAD
-    git -C "$dir" grep -qF -- "$pattern" "$ref" 2>/dev/null && return 0
-  done < <(printf '%s\n' "$block" | sed -n 's/^[[:space:]]*\*\*Fix-Files-Contain:\*\*[[:space:]]*//p' | tr ',' '\n' | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')
   return 1
 }
 
@@ -3031,7 +2808,7 @@ govern::ticket_merged_pr() { # <N> [tickets-file]
 # plus commit_meta_to_main's push loop. Autostash was added so a co-tenant Claude session's UNRELATED
 # dirty tracked files (e.g. .claude/context/** WIP) never block the rebase. That handles a
 # NON-overlapping dirty tree. But when origin/main advances a file the co-tenant is CONCURRENTLY
-# editing (SAME file+region, e.g. a merged lib/common.sh change vs the flows-feature WIP), the
+# editing (SAME file+region, e.g. a merged lib/common.sh change vs another worker's WIP), the
 # rebase itself succeeds (it only replays OUR append-only meta diffs) yet the autostash POP hits a real
 # content conflict. Critically, git reports that pop conflict as a mere WARNING and STILL EXITS 0
 # ("Applying autostash resulted in conflicts. Your changes are safe in the stash … Successfully
@@ -3040,7 +2817,7 @@ govern::ticket_merged_pr() { # <N> [tickets-file]
 # fallback NEVER fires (rc 0) and `rebase --abort` would be a no-op anyway (the rebase already
 # completed; the pop is a separate step). Every later `git add`/`git commit`/`git pull` in the shared
 # checkout then fails "you have unmerged files" → the checkout is WEDGED (incident 2026-07-17:
-# a merge collided with co-tenant flows WIP → several tickets false-FAILED and got parked).
+# a merge collided with co-tenant WIP → several tickets false-FAILED and got parked).
 #
 # This wrapper runs that exact command but NEVER leaves the shared checkout wedged, distinguishing:
 #   • fast-forward / clean rebase / clean autostash pop  → return 0 (fully synced)
@@ -3185,9 +2962,7 @@ govern::stream_grep() { # worker-jsonl [grep-flags...] pattern -> matching lines
 # root CLAUDE.md rule 13 exists to prevent), sitting in the SAME directory shape a real run uses
 # with nothing to tell them apart. Excluding that one run, aquanode's real sonnet population is 3
 # attempts total: 2 killed (correctly null) and 1 resolved with a correctly-priced result event,
-# too small to support "unverifiable," and not evidence of a live defect. See status.sh's "by
-# source" summary for a per-session view that would have caught this measurement error
-# live instead of costing a dedicated audit.
+# too small to support "unverifiable," and not evidence of a live defect.
 # Always echoes ONE valid JSON object: {tokens:{input,output,cacheRead,cacheCreation,total}|null,
 # costUsd:<number|null>, usageSource:"result"|"assistant-partial"|"none"}. Never fails.
 govern::stream_usage() { # worker-jsonl -> usage JSON

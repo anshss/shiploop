@@ -15,7 +15,6 @@
 #   D. `--dry` reports without writing a byte, same as a non-dry run.
 #   E. No CLAUDE-APPENDIX.md is no longer a blocker for the CLAUDE.md report path at all (only
 #      `claudemd-trim.sh --apply` still needs one): the alarm fires and CLAUDE.md is untouched.
-#   F. Learnings TTL (opt-in) archives an entry past the window instead of deleting it (the one
 #      lane in this script that still writes anything, and out of this script's scope (not CLAUDE.md).
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -89,32 +88,6 @@ assert_eq "$rc" "3" "E1: over budget still alarms (exit 3, doctor gates on this)
 assert_eq "$(cat "$T/CLAUDE.md")" "$pre" "E2: …and never deletes a byte to hit the number"
 if [[ -f "$T/CLAUDE-APPENDIX.md" ]]; then f=1; else f=0; fi
 assert_eq "$f" "0" "E3: …and does not conjure an appendix into existence either, this path never writes one"
-rm -rf "$T"
-
-# ── F — learnings TTL archives, never deletes ──────────────────────────────────────────────────
-T="$(mktemp -d)"; mk_ws "$T"
-printf '# Small\n\n## Rule\n\nshort.\n' > "$T/CLAUDE.md"
-cat > "$T/learnings.md" <<'LEARN'
-# Learnings
-
-preamble, never an entry.
-
-## provider X flaky (2026-01-01)
-
-timed out on 4 of 9 dispatches.
-
-## measured yesterday (2026-08-30)
-
-still true.
-LEARN
-out="$(GOVERN_WS_ROOT="$T" SHIPLOOP_LEARNINGS_TTL=1 SHIPLOOP_LEARNINGS_TTL_DAYS=14 \
-  SHIPLOOP_LEARNINGS_TODAY=2026-09-03 bash "$BK" 2>&1)" || true
-assert_contains "$out" "archived learnings entry" "F1: an entry past the TTL window is archived"
-if grep -qF 'provider X flaky' "$T/learnings.md"; then f=1; else f=0; fi
-assert_eq "$f" "0" "F2: …removed from learnings.md"
-assert_contains "$(cat "$T/CLAUDE-APPENDIX.md")" "provider X flaky" "F3: …and kept verbatim in the appendix"
-assert_contains "$(cat "$T/learnings.md")" "measured yesterday" "F4: an in-window entry is untouched"
-assert_contains "$(cat "$T/learnings.md")" "preamble, never an entry" "F5: the learnings preamble survives"
 rm -rf "$T"
 
 assert_done

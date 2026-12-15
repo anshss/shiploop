@@ -132,13 +132,13 @@ mechanism_map() {
   local s f
   case "$1" in
     core-scripts)
-      for s in doctor dev sync tail; do
+      for s in doctor dev sync; do
         printf '%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
-      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
+      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
         printf 'hooks/%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
-      for s in session-state preflight githooks install-semaphore run-probe; do
+      for s in session-state preflight githooks run-probe; do
         printf 'lib/%s.sh\tscripts/lib/%s.sh\n' "$s" "$s"
       done
       # Model profiles: one <family>.conf per model family, read by the govern scripts and by the
@@ -148,7 +148,7 @@ mechanism_map() {
         [ -f "$f" ] && printf 'lib/model-profiles/%s\tscripts/lib/model-profiles/%s\n' "$(basename "$f")" "$(basename "$f")"
       done ;;
     worktrees)
-      for s in new rm reap status exec main session-end-cleanup; do
+      for s in new rm reap status session-end-cleanup; do
         printf 'worktree/%s.sh\tscripts/worktree/%s.sh\n' "$s" "$s"
       done
       for s in registry base-ref; do
@@ -167,8 +167,7 @@ mechanism_map() {
         [ -f "$f" ] && printf '.claude/agents/%s\t.claude/agents/%s\n' "$(basename "$f")" "$(basename "$f")"
       done ;;
     govern)
-      # incl. run-validation.sh (durable validation runner); lib = common.sh + flows.sh + valjob.sh
-      # (job substrate) + the Node helpers (request-capture proxy + reporter). A glob that matches
+      # The Node helpers (request-capture proxy + reporter) come along too. A glob that matches
       # nothing is skipped, so an older template tree without the .mjs helpers still scaffolds.
       for f in "$T"/govern/*.sh; do
         [ -f "$f" ] && printf 'govern/%s\tscripts/govern/%s\n' "$(basename "$f")" "$(basename "$f")"
@@ -648,11 +647,6 @@ component_seeds() {
   # where reference tables and rule rationale live. Seeded even on an existing fleet whose CLAUDE.md
   # predates the split — an absent appendix is what makes operators keep growing the always-on file.
   seed_install "$T/seed/CLAUDE-APPENDIX.md" CLAUDE-APPENDIX.md     CLAUDE-APPENDIX.md
-  # Flow registry (validations feature): .claude/shiploop/validation/flows.md + the evidence sink dir. Never overwrite.
-  if [ ! -f .claude/shiploop/validation/flows.md ] && [ -f "$T/seed/.claude/shiploop/validation/flows.md" ]; then
-    mkdir -p .claude/shiploop/validation/evidence/assets
-    cp "$T/seed/.claude/shiploop/validation/flows.md" .claude/shiploop/validation/flows.md
-  fi
   info "seeds present"
 }
 
@@ -707,8 +701,8 @@ Just say what you want worked, in plain language:
   "work on 42 51 63 while I'm out"     the same set, unattended
 \`\`\`
 
-That maps onto \`scripts/govern/pre-dispatch-check.sh <N>\` (the pre-spawn gates: staleness,
-dependencies, upstream drift, ...), a worker (\`Agent(subagent_type: "worker")\`), then
+That maps onto \`scripts/govern/pre-dispatch-check.sh <N>\` (the pre-spawn gates: dependencies,
+upstream drift, ...), a worker (\`Agent(subagent_type: "worker")\`), then
 \`scripts/govern/resolve-ticket.sh <N>\` once the worker's PR is open: it awaits CI, merges, and
 lands the resolution.
 
@@ -717,7 +711,6 @@ Everyday commands:
 \`\`\`bash
 $PM run doctor            # health-check the workspace
 $PM run dev               # boot every sub-repo's dev server
-/shiploop:flows           # inventory + validate your product's user-facing paths
 \`\`\`
 
 Backlog lives in \`queue/tickets.md\`; per-workspace config in \`scripts/lib/workspace.sh\`.
@@ -877,13 +870,10 @@ component_package_json() {
 $(printf "$dev_lines" | sed '/^$/d')
     "doctor": "bash scripts/doctor.sh",
     "sync": "bash scripts/sync.sh",
-    "tail": "bash scripts/tail.sh",
-    "worktree": "bash scripts/worktree/main.sh",
     "worktree:new": "bash scripts/worktree/new.sh",
     "worktree:rm": "bash scripts/worktree/rm.sh",
     "worktree:reap": "bash scripts/worktree/reap.sh",
     "worktree:status": "bash scripts/worktree/status.sh",
-    "worktree:exec": "bash scripts/worktree/exec.sh",
     "govern:resolve": "bash scripts/govern/resolve-ticket.sh",
     "govern:pre-dispatch": "bash scripts/govern/pre-dispatch-check.sh",
     "govern:dispatch-packet": "bash scripts/govern/dispatch-packet.sh",
@@ -891,13 +881,10 @@ $(printf "$dev_lines" | sed '/^$/d')
     "govern:ship": "bash scripts/govern/ship.sh",
     "govern:escalations-apply": "bash scripts/govern/escalations-apply-answers.sh",
     "govern:escalations-emit": "bash scripts/govern/escalations-emit-pending.sh",
-    "govern:health": "bash scripts/govern/govern-health.sh",
-    "govern:dry-run": "bash scripts/govern/dry-run.sh",
     "govern:status": "bash scripts/govern/status.sh",
     "govern:context-budgets": "bash scripts/govern/context-budgets.sh",
     "govern:trim": "bash scripts/govern/claudemd-trim.sh",
     "govern:externalize": "bash scripts/govern/externalize-low-tickets.sh",
-    "govern:validations": "bash scripts/govern/govern-validations.sh",
     "validation:record": "bash scripts/govern/validation-record.sh",
     "preflight:base-ci": "bash scripts/govern/preflight-base-ci.sh",
     "preflight:main": "bash scripts/govern/preflight-main.sh .",
@@ -919,7 +906,7 @@ EOF
 #
 # component_package_json is all-or-nothing (rewrites the file, refuses without --yes),
 # so /shiploop:update has always skipped it — and a hub release that adds a new script
-# (govern:validations in v1.9, govern:dry-run, govern:health) could never reach an
+# could never reach an
 # already-installed fleet. Measured on 5 local workspaces: every one was missing at
 # least one, and a full successful /update left them missing.
 #
@@ -940,13 +927,10 @@ component_package_json_merge() {
     "dev":                "bash scripts/dev.sh",
     "doctor":             "bash scripts/doctor.sh",
     "sync":               "bash scripts/sync.sh",
-    "tail":               "bash scripts/tail.sh",
-    "worktree":           "bash scripts/worktree/main.sh",
     "worktree:new":       "bash scripts/worktree/new.sh",
     "worktree:rm":        "bash scripts/worktree/rm.sh",
     "worktree:reap":      "bash scripts/worktree/reap.sh",
     "worktree:status":    "bash scripts/worktree/status.sh",
-    "worktree:exec":      "bash scripts/worktree/exec.sh",
     "govern:resolve":     "bash scripts/govern/resolve-ticket.sh",
     "govern:pre-dispatch": "bash scripts/govern/pre-dispatch-check.sh",
     "govern:dispatch-packet": "bash scripts/govern/dispatch-packet.sh",
@@ -954,13 +938,10 @@ component_package_json_merge() {
     "govern:ship":        "bash scripts/govern/ship.sh",
     "govern:escalations-apply": "bash scripts/govern/escalations-apply-answers.sh",
     "govern:escalations-emit":  "bash scripts/govern/escalations-emit-pending.sh",
-    "govern:health":      "bash scripts/govern/govern-health.sh",
-    "govern:dry-run":     "bash scripts/govern/dry-run.sh",
     "govern:status":      "bash scripts/govern/status.sh",
     "govern:context-budgets": "bash scripts/govern/context-budgets.sh",
     "govern:trim":        "bash scripts/govern/claudemd-trim.sh",
     "govern:externalize": "bash scripts/govern/externalize-low-tickets.sh",
-    "govern:validations": "bash scripts/govern/govern-validations.sh",
     "validation:record":  "bash scripts/govern/validation-record.sh",
     "preflight:base-ci":  "bash scripts/govern/preflight-base-ci.sh",
     "preflight:main":     "bash scripts/govern/preflight-main.sh .",
@@ -1090,7 +1071,6 @@ component_settings() {
       { "type": "command", "command": "bash $root/scripts/session-snapshot.sh 2>/dev/null || true", "timeout": 15 },
       { "type": "command", "command": "bash $root/scripts/learnings-digest.sh 2>/dev/null || true", "timeout": 10 },
       { "type": "command", "command": "bash $root/scripts/check-main-on-main.sh 2>/dev/null || true", "timeout": 10 },
-      { "type": "command", "command": "bash $root/scripts/validations-pending-hook.sh 2>/dev/null || true", "timeout": 15 },
       { "type": "command", "command": "bash $root/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 },
       { "type": "command", "command": "bash $root/scripts/model-family-line.sh 2>/dev/null || true", "timeout": 10 }
     ]}],
@@ -1108,18 +1088,13 @@ component_settings() {
     ]}, { "matcher": "Write|Edit|Bash", "hooks": [
       { "type": "command", "command": "bash $root/scripts/rules-on-touch.sh 2>/dev/null || true", "timeout": 10 }
     ]}, { "matcher": "*", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/advisor-steer-guard.sh 2>/dev/null || true", "timeout": 10 },
-      { "type": "command", "command": "bash $root/scripts/worker-event-emit.sh 2>/dev/null || true", "timeout": 10 }
+      { "type": "command", "command": "bash $root/scripts/advisor-steer-guard.sh 2>/dev/null || true", "timeout": 10 }
     ]}],
     "Stop": [{ "matcher": "*", "hooks": [
       { "type": "command", "command": "bash $root/scripts/ticket-sweep-reminder.sh", "timeout": 15 }
     ]}],
-    "SubagentStart": [{ "matcher": "*", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/worker-event-emit.sh 2>/dev/null || true", "timeout": 10 }
-    ]}],
     "SubagentStop": [{ "matcher": "*", "hooks": [
       { "type": "command", "command": "bash $root/scripts/agent-progress-guard.sh 2>/dev/null || true", "timeout": 1800 },
-      { "type": "command", "command": "bash $root/scripts/worker-event-emit.sh 2>/dev/null || true", "timeout": 10 },
       { "type": "command", "command": "bash $root/scripts/worker-report-capture.sh 2>/dev/null || true", "timeout": 30 }
     ]}],
     "TeammateIdle": [{ "matcher": "*", "hooks": [
@@ -1163,10 +1138,10 @@ component_settings_merge() {
   # Individual harness hook commands — same commands as component_settings, but each carries its OWN
   # script marker and is checked + appended INDIVIDUALLY per event. The old design tested ONE marker
   # alternation for the whole event and skipped the ENTIRE event if ANY marker matched — so a NEWLY
-  # introduced hook (e.g. validations-pending-hook.sh added after an install already had
-  # session-snapshot.sh) never got appended to an existing settings.json. Per-hook checking fixes that:
+  # introduced hook added after an install already had session-snapshot.sh never got appended to an
+  # existing settings.json. Per-hook checking fixes that:
   # a hook lands iff its own marker is absent, and re-running is idempotent (all markers then present).
-  local ss_snap ss_learn ss_main ss_val ss_reconcile ss_family up_reminder pt_guard pt_rules stop_hook agent_guard se_cleanup we_emit
+  local ss_snap ss_learn ss_main ss_reconcile ss_family up_reminder pt_guard pt_rules stop_hook agent_guard se_cleanup
   local post_ledger agent_guard_idle report_capture
   ss_snap=$(cat <<EOF
 { "type": "command", "command": "bash $root/scripts/session-snapshot.sh 2>/dev/null || true", "timeout": 15 }
@@ -1178,10 +1153,6 @@ EOF
 )
   ss_main=$(cat <<EOF
 { "type": "command", "command": "bash $root/scripts/check-main-on-main.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
-  ss_val=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/validations-pending-hook.sh 2>/dev/null || true", "timeout": 15 }
 EOF
 )
   ss_reconcile=$(cat <<EOF
@@ -1210,13 +1181,6 @@ EOF
 )
   pt_steer=$(cat <<EOF
 { "type": "command", "command": "bash $root/scripts/advisor-steer-guard.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
-  # The SAME command reused across three events (SubagentStart, PreToolUse-fallback,
-  # SubagentStop): worker-event-emit.sh reads hook_event_name off its own stdin payload to tell
-  # them apart, the same way agent_guard below is one command shared by SubagentStop and TeammateIdle.
-  we_emit=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/worker-event-emit.sh 2>/dev/null || true", "timeout": 10 }
 EOF
 )
   stop_hook=$(cat <<EOF
@@ -1254,9 +1218,9 @@ EOF
   local spec
   spec=$(jq -n \
     --argjson ss_snap "$ss_snap" --argjson ss_learn "$ss_learn" \
-    --argjson ss_main "$ss_main" --argjson ss_val "$ss_val" --argjson ss_rec "$ss_reconcile" --argjson ss_fam "$ss_family" \
+    --argjson ss_main "$ss_main" --argjson ss_rec "$ss_reconcile" --argjson ss_fam "$ss_family" \
     --argjson up "$up_reminder" --argjson cu "$child_usage" --argjson pt "$pt_guard" --argjson ptr "$pt_rules" \
-    --argjson pts "$pt_steer" --argjson we "$we_emit" \
+    --argjson pts "$pt_steer" \
     --argjson sp "$stop_hook" --argjson ag "$agent_guard" --argjson se "$se_cleanup" \
     --argjson agi "$agent_guard_idle" --argjson pl "$post_ledger" --argjson rc "$report_capture" \
     '[
@@ -1264,7 +1228,6 @@ EOF
         {marker:"session-snapshot\\.sh",         hook:$ss_snap},
         {marker:"learnings-digest\\.sh",         hook:$ss_learn},
         {marker:"check-main-on-main\\.sh",       hook:$ss_main},
-        {marker:"validations-pending-hook\\.sh", hook:$ss_val},
         {marker:"session-reconcile\\.sh",        hook:$ss_rec},
         {marker:"model-family-line\\.sh",        hook:$ss_fam}
       ]},
@@ -1272,12 +1235,9 @@ EOF
                                                         {marker:"child-usage-line\\.sh",       hook:$cu}]},
       {event:"PreToolUse",       matcher:"Read|Bash|Agent", items:[{marker:"router-posture-guard\\.sh",    hook:$pt}]},
       {event:"PreToolUse",       matcher:"Write|Edit|Bash", items:[{marker:"rules-on-touch\\.sh",         hook:$ptr}]},
-      {event:"PreToolUse",       matcher:"*",         items:[{marker:"advisor-steer-guard\\.sh",     hook:$pts},
-                                                        {marker:"worker-event-emit\\.sh",       hook:$we}]},
+      {event:"PreToolUse",       matcher:"*",         items:[{marker:"advisor-steer-guard\\.sh",     hook:$pts}]},
       {event:"Stop",             matcher:"*",         items:[{marker:"ticket-sweep-reminder\\.sh",   hook:$sp}]},
-      {event:"SubagentStart",    matcher:"*",         items:[{marker:"worker-event-emit\\.sh",       hook:$we}]},
       {event:"SubagentStop",     matcher:"*",         items:[{marker:"agent-progress-guard\\.sh",    hook:$ag},
-                                                        {marker:"worker-event-emit\\.sh",       hook:$we},
                                                         {marker:"worker-report-capture\\.sh",   hook:$rc}]},
       {event:"TeammateIdle",     matcher:"*",         items:[{marker:"agent-progress-guard\\.sh",    hook:$agi}]},
       {event:"PostToolUse",      matcher:"Bash|Monitor", items:[{marker:"bg-task-ledger\\.sh",      hook:$pl}]},
@@ -1285,7 +1245,7 @@ EOF
       {event:"SessionEnd",       matcher:"*",         items:[{marker:"session-end-cleanup\\.sh",     hook:$se}]}
     ]') || die "settings-merge: failed to build hook spec (jq error)"
   # Hook scripts the hub no longer ships; any settings entry naming one is removed on every merge.
-  local retired_hook_re='(agent-watchdog-guard|agent-resume-credit)\.sh'
+  local retired_hook_re='(agent-watchdog-guard|agent-resume-credit|validations-pending-hook|worker-event-emit)\.sh'
   local jq_prog
   jq_prog=$(cat <<'JQ'
 def event_cmds($ev): [ (.hooks[$ev] // [])[]?.hooks[]?.command ] | join("\n");
@@ -1452,17 +1412,17 @@ MECH_COMPONENTS="core-scripts worktrees govern githooks commands agents workflow
 probe_files() {
   case "$1" in
     core-scripts)
-      for s in doctor dev sync tail; do
+      for s in doctor dev sync; do
         printf 'scripts/%s.sh\t%s/%s.sh\n' "$s" "$T" "$s"
       done
-      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
+      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
         printf 'scripts/%s.sh\t%s/hooks/%s.sh\n' "$s" "$T" "$s"
       done
-      for s in session-state preflight githooks install-semaphore run-probe; do
+      for s in session-state preflight githooks run-probe; do
         printf 'scripts/lib/%s.sh\t%s/lib/%s.sh\n' "$s" "$T" "$s"
       done ;;
     worktrees)
-      for s in new rm reap status exec main session-end-cleanup; do
+      for s in new rm reap status session-end-cleanup; do
         printf 'scripts/worktree/%s.sh\t%s/worktree/%s.sh\n' "$s" "$T" "$s"
       done
       for s in registry base-ref; do
@@ -1527,13 +1487,13 @@ workspace_converged() {
   return 0
 }
 
-# component_stamp — write scripts/lib/.harness-version so doctor/govern-health
+# component_stamp — write scripts/lib/.harness-version so doctor
 # can compare it against the installed hub's VERSION for the update-channel
 # staleness warning. Called at the end of every scaffold run (fresh + bump).
 #
 # N7: only stamp when the workspace is FULLY converged against the templates. A
 # partial --component run that leaves another mechanism component behind must NOT
-# advance the stamp — otherwise doctor/govern-health (which compare stamp==VERSION)
+# advance the stamp — otherwise doctor (which compares stamp==VERSION)
 # false-report "up to date" while a component is still stale. A full --component all
 # run, a fresh scaffold, or the converging final bump of an /update loop all leave
 # zero drift and DO stamp.
@@ -1551,7 +1511,7 @@ component_stamp() {
   {
     printf '%s\n' "$v"
     printf '# Written by scaffold.sh — the hub VERSION this workspace was last synced against.\n'
-    printf '# Compare with $(hub-VERSION) via doctor.sh or govern-health.sh to see if a bump is due.\n'
+    printf '# Compare with $(hub-VERSION) via doctor.sh to see if a bump is due.\n'
   } > scripts/lib/.harness-version
   [ "$VERBOSE" -eq 1 ] && info "stamped scripts/lib/.harness-version = $v"
   return 0
@@ -1707,9 +1667,9 @@ config_drift_report() {
     local missing_scripts
     missing_scripts="$(jq -r '
       (.scripts // {}) as $have
-      | ["dev","doctor","sync","tail","worktree","worktree:new","worktree:rm","worktree:reap","worktree:status",
-         "worktree:exec","govern:resolve","govern:pre-dispatch","govern:dispatch-packet","govern:dispatch","govern:ship","govern:escalations-apply","govern:escalations-emit",
-         "govern:context-budgets","govern:trim","govern:externalize","govern:validations",
+      | ["dev","doctor","sync","worktree:new","worktree:rm","worktree:reap","worktree:status",
+         "govern:resolve","govern:pre-dispatch","govern:dispatch-packet","govern:dispatch","govern:ship","govern:escalations-apply","govern:escalations-emit",
+         "govern:context-budgets","govern:trim","govern:externalize",
          "validation:record","preflight:base-ci","preflight:main","vf"]
       | map(. as $k | select($have | has($k) | not)) | join(", ")
     ' package.json 2>/dev/null)"

@@ -93,11 +93,11 @@
 #                 merge; this check is the defense-in-depth backstop at landing time.
 #        exit 15: booked nothing: no land-resolution call succeeded (every group member
 #                 parked/failed), so no "resolved" history row and no "landed" print.
-#   8. Worker-boundary cleanup that belongs wherever a worker's resolution actually lands: refresh
-#      the codebase index (GOVERN_INDEX) and tear down the ticket's worktree (the name
+#   8. Worker-boundary cleanup that belongs wherever a worker's resolution actually lands: tear down
+#      the ticket's worktree (the name
 #      dispatch-packet.sh stamped, then rootScope.worktree, then ticket-$N / t$N, then the merged
 #      PR's headRefName).
-#   9. Record the outcome into ticket-history.jsonl (govern-health.sh's only input), in the
+#   9. Record the outcome into ticket-history.jsonl, in the
 #      {ticket,run,status,ts} shape every reader expects.
 #
 # Kill switch: GOVERN_RESOLVE_TICKET=0 refuses to run at all (exit 1) — there is no sensible
@@ -157,7 +157,7 @@ _norm_report="$(govern::normalize_pr_field "$report")" && report="$_norm_report"
 }
 
 # ── ticket-history.jsonl writer ─────────────────────────────────────────────────────────────────
-# Writes govern-health.sh's only input, in the {ticket,run,status,ts} shape plus
+# Writes the cross-run history (ticket-history.jsonl), in the {ticket,run,status,ts} shape plus
 # tokens/costUsd/model/effort/attempt/usageSource/churn/repos. "run" falls back to "manual" exactly
 # like land-resolution.sh's own --source string does when GOVERN_RUN_DIR is unset.
 #
@@ -258,7 +258,7 @@ if [[ -n "$_pr_num" ]]; then
 fi
 
 # ── 2. The validation-evidence gate ─────────────────────────────────────────────────────────────
-# Structured fields only (heading VALIDATION|SPIKE marker, **Type:**), never the prose tells
+# Structured fields only (the heading VALIDATION|SPIKE marker), never the prose tells
 # (govern::is_validation_ticket's broader match): those are the advisor's own wording in
 # Observed/Done-when text, not something a script should guess dispatch intent from before
 # refusing to land a PR. GOVERN_VALIDATION_GATE is the same kill switch ticket-sweep-reminder.sh's
@@ -682,11 +682,7 @@ else
   LAND_SUCCEEDED=1
 fi
 
-# ── 6. Worker-boundary cleanup that belongs wherever a resolution lands: codebase-index refresh
-#    + worktree teardown. ─────────────────────────────────────────────────────────────────────
-if [[ "${GOVERN_INDEX:-1}" != "0" ]]; then
-  "$DIR/codebase-index.sh" build >/dev/null 2>&1 || true
-fi
+# ── 6. Worker-boundary cleanup that belongs wherever a resolution lands: worktree teardown. ──
 if [[ -z "${GOVERN_WORKTREE_CMD:-}" ]]; then
   # Resolve which worktree we're about to tear down via a NON-destructive registry lookup FIRST, so
   # we can inspect it for unreported commits before rm.sh --force ever runs (the safety net below).
@@ -759,7 +755,7 @@ if [[ -z "${GOVERN_WORKTREE_CMD:-}" ]]; then
   rm -f "$_wt_stamp" 2>/dev/null || true
 fi
 
-# ── 7. Record the outcome (govern-health.sh's only input) ──────────────────────────────────────
+# ── 7. Record the outcome into the cross-run history ──────────────────────────────────────────
 # Only a resolve whose landing actually happened records "resolved" and prints "landed": a group
 # report whose every member is parked/failed (or unparseable) books nothing, and booking a resolve
 # that landed nothing is exactly the silent failure this script exists to refuse. "booked nothing"

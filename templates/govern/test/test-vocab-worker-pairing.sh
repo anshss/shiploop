@@ -26,7 +26,7 @@ HUB="$(cd "$DIR/../../.." && pwd)"
 
 DEFN="single-ticket session"
 
-PAGES="README.md SKILL.md commands/flows.md commands/setup.md commands/update.md commands/statusline.md"
+PAGES="README.md SKILL.md commands/setup.md commands/update.md"
 
 for page in $PAGES; do
   f="$HUB/$page"
@@ -42,7 +42,7 @@ for page in $PAGES; do
       { line = $0
         while (match(line, /<[^>]*>/)) { line = substr(line, 1, RSTART - 1) substr(line, RSTART + RLENGTH) }
         print line }
-    ' "$f" | grep -inE '\bworkers?\b' | sed -n '1p')"
+    ' "$f" | grep -inE '\bworkers?\b' | sed -n '1p' || true)"
 
   if [ -z "$first" ]; then
     # A page that never says "worker" in prose has nothing to pair. Not a failure.
@@ -71,7 +71,7 @@ assert_eq "$([ "$glossary_claim" -ge 1 ] && echo present || echo missing)" "pres
 probe="$(mktemp -d)"; trap 'rm -rf "$probe"' EXIT
 printf 'a bare worker mention with no definition\n' > "$probe/p.md"
 probe_first="$(awk '/^[[:space:]]*```/ { infence = !infence; next } infence { next } { print }' "$probe/p.md" \
-  | grep -inE '\bworkers?\b' | sed -n '1p')"
+  | grep -inE '\bworkers?\b' | sed -n '1p' || true)"
 assert_not_contains "$probe_first" "$DEFN" \
   "pairing: self-check, an undefined first mention really is detected as undefined"
 

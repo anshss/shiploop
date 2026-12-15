@@ -8,20 +8,16 @@
 #      squash and fast-forward merges both select correctly).
 #   d. a selector that succeeds but selects nothing -> GOVERN_LABS_FILE is set to an existing,
 #      EMPTY file (the consuming harness's cheap sections skip).
-#   e. GOVERN_POST_MERGE_LABS_SELECT set -> it REPLACES the node selector (which is present but
-#      must not be consulted), runs in the merged checkout with --changed <file> appended to the
-#      command string, and its stdout is what the CMD receives.
-#   f. a failing override selector -> empty GOVERN_LABS_FILE, with the fallback note on stderr.
 #   g. a wsp_post_merge_cmd() defined in workspace.sh REPLACES GOVERN_POST_MERGE_CMD.
 #   h. the CMD's env carries no GOVERN_*/WSP_* variable and nothing under a GOVERN_GATE_ENV_STRIP
 #      prefix; an unrelated variable survives; GOVERN_LABS_FILE is still handed over.
 #   i. the PASS cache: a recorded PASS for (repo, merged sha, command key) within the TTL is
 #      reused without re-running the CMD; cache off, a changed key, an expired or corrupt record all
 #      run the gate in full; a FAIL is never recorded.
-#   k. the selectors run under the same sanitized child env: neither the node selector nor the
-#      override sees a GOVERN_*/WSP_* variable or a GOVERN_GATE_ENV_STRIP-prefix one (a lab
-#      selection steered by an ambient var would run the gate against the wrong lab set), while a
-#      plain variable survives and the selected labs equal a clean-env run.
+#   k. the node selector runs under the same sanitized child env: it sees no GOVERN_*/WSP_*
+#      variable or a GOVERN_GATE_ENV_STRIP-prefix one (a lab selection steered by an ambient var
+#      would run the gate against the wrong lab set), while a plain variable survives and the
+#      selected labs equal a clean-env run.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -112,49 +108,6 @@ assert_eq "$GATE_RC" "0" "d. a zero-selection merge: the gate passes"
 labsline="$(grep '^labsfile=' "$LABLOG" | tail -1)"
 assert_contains "$labsline" "govern-post-merge-check." "d. ...and GOVERN_LABS_FILE is SET to a file"
 assert_contains "$(cat "$LABLOG")" "size=0" "d. ...and that file exists and is EMPTY (cheap sections skip)"
-
-# ── e. the override selector replaces the node selector ──────────────────────────────────────────
-# GOVERN_POST_MERGE_LABS_SELECT set with eval/labs/select.js ALSO present: the override wins, runs
-# in the merged checkout with the changed-file path as $2 after --changed, and its stdout is what
-# the CMD receives. The override emits the changed list's own entries EXCEPT tools/ (the node
-# selector's output would not be consulted at all).
-cat > "$T/pusher/eval/labs/select.js" <<'SELECTOR'
-const fs = require('fs');
-console.log('node-selector-was-NOT-consulted');
-SELECTOR
-SELLOG="$T/sellog.txt"; export SELLOG
-# A bare script path is the common override shape: the gate APPENDS --changed <file> to the
-# command string, so the selector is invoked as `bash <script> --changed <path>` in the checkout.
-cat > "$T/selwrap.sh" <<'WRAP'
-#!/usr/bin/env bash
-{ printf 'args=%s\n' "$*"; printf 'cwd=%s/markers/override.txt\n' "$PWD"; } >> "$SELLOG"
-[ "${1:-}" = "--changed" ] || exit 3
-cat "$2"
-WRAP
-export GOVERN_POST_MERGE_LABS_SELECT="bash $T/selwrap.sh"
-mkdir -p "$T/pusher/markers"
-printf x > "$T/pusher/markers/override.txt"
-( cd "$T/pusher" && mkdir -p src tools && echo C > src/c.js && echo T > tools/t.txt \
-  && git add -A && git commit -qm mixed && git push -q origin main )
-rungate
-assert_eq "$GATE_RC" "0" "e. the override selector: the gate passes"
-assert_contains "$GATE_ERR" "lab selection:" "e. ...and logs the override's selection"
-assert_contains "$GATE_ERR" "src/c.js" "e. ...naming the changed files the override picked"
-econtent="$(grep '^content=' "$LABLOG" | tail -1)"
-assert_contains "$econtent" "src/c.js" "e. ...and the CMD got the OVERRIDE's output"
-assert_not_contains "$(cat "$LABLOG")" "node-selector-was-NOT-consulted" "e. ...and NOT the node selector's (override wins)"
-assert_contains "$(cat "$SELLOG")" "args=--changed" "e. ...and the override got the --changed argv contract"
-assert_contains "$(cat "$SELLOG")" "govern-post-merge-check." "e. ...pointing at the gate's changed-file list"
-assert_contains "$(cat "$SELLOG")" "check/markers/override.txt" "e. ...and ran with the temp checkout as cwd"
-
-# ── f. a failing override selector: fallback to the full suite ───────────────────────────────────
-export GOVERN_POST_MERGE_LABS_SELECT='exit 4'
-: > "$LABLOG"
-rungate
-assert_eq "$GATE_RC" "0" "f. a failing override: the gate still passes"
-assert_contains "$GATE_ERR" "selector failed; falling back to the full lab suite" "f. ...with the fallback note"
-assert_contains "$(cat "$LABLOG")" "labsfile=" "f. ...and the CMD got an EMPTY GOVERN_LABS_FILE"
-unset GOVERN_POST_MERGE_LABS_SELECT SELLOG
 
 # rungate_as "<cmd>" [VAR=VAL ...]: the gate with an explicit check command and extra parent env.
 rungate_as() { # -> sets GATE_RC and GATE_ERR
@@ -248,23 +201,23 @@ else
   echo "ok   - i. a FAIL is never recorded"
 fi
 
-# The reuse decision keys on the SELECTED lab set, not the selector command: the same sha, command
-# and selector string with an environment-driven output change (a forced-full request) must run.
-cat > "$T/selenv.sh" <<'SELENV'
-#!/usr/bin/env bash
-[ -z "${SEL_FORCE_FULL:-}" ] || exit 4
-echo lab-subset
+# The reuse decision keys on the SELECTED lab set, not the selector command: the same sha and
+# command with an environment-driven selection change (a forced-full request) must run.
+cat > "$T/pusher/eval/labs/select.js" <<'SELENV'
+if (process.env.SEL_FORCE_FULL) process.exit(4);
+console.log('lab-subset');
 SELENV
+( cd "$T/pusher" && git add -A && git commit -qm subset-selector && git push -q origin main )
 SELKEY="echo keyed >> $LABLOG"
 rm -rf "$CACHE"
 : > "$LABLOG"
-rungate_as "$SELKEY" GOVERN_POST_MERGE_LABS_SELECT="bash $T/selenv.sh"
+rungate_as "$SELKEY"
 assert_eq "$(grep -c keyed "$LABLOG")" "1" "i. a subset selection runs the gate and records its PASS"
-rungate_as "$SELKEY" GOVERN_POST_MERGE_LABS_SELECT="bash $T/selenv.sh"
+rungate_as "$SELKEY"
 assert_eq "$(grep -c keyed "$LABLOG")" "1" "i. ...and the same subset selection reuses it"
-rungate_as "$SELKEY" GOVERN_POST_MERGE_LABS_SELECT="bash $T/selenv.sh" SEL_FORCE_FULL=1
+rungate_as "$SELKEY" SEL_FORCE_FULL=1
 assert_eq "$(grep -c keyed "$LABLOG")" "2" "i. the selector now yielding the full suite does NOT reuse the subset PASS"
-rungate_as "$SELKEY" GOVERN_POST_MERGE_LABS_SELECT="bash $T/selenv.sh" SEL_FORCE_FULL=1
+rungate_as "$SELKEY" SEL_FORCE_FULL=1
 assert_eq "$(grep -c keyed "$LABLOG")" "2" "i. ...and the full-suite PASS is reused under its own key"
 
 # ── j. GOVERN_GATE_ENV_STRIP entry validation ──────────────────────────────────────────────────────
@@ -279,9 +232,9 @@ assert_eq "$GATE_RC" "8" "j. a strip entry that is not a variable-name prefix re
 assert_contains "$GATE_ERR" "'A-B'" "j. ...naming the offending value"
 assert_eq "$(wc -c < "$LABLOG" | tr -d ' ')" "0" "j. ...and the CMD never ran"
 
-# ── k. the selectors run under the sanitized child env ──────────────────────────────────────────────
+# ── k. the selector runs under the sanitized child env ──────────────────────────────────────────────
 # A selector that echoes the variable NAMES it received proves the strip: an ambient GOVERN_*/WSP_*
-# variable (or one under a GOVERN_GATE_ENV_STRIP prefix) must not reach either selector branch, or
+# variable (or one under a GOVERN_GATE_ENV_STRIP prefix) must not reach the selector, or
 # the calling session could steer which labs the gate runs. The plain variable survives, and the
 # selection matches a clean-env run.
 ENVLOG="$T/envlog.txt"; export ENVLOG
@@ -303,22 +256,6 @@ assert_eq "$GATE_RC" "0" "k. a hostile-env node selector run: the gate passes"
 assert_contains "$(cat "$LABLOG")" "$baseline" "k. ...and it selects the same labs as the clean-env run"
 assert_contains "$(cat "$ENVLOG")" "PLAIN_SESSION_VAR" "k. ...and the node selector saw the plain variable"
 assert_not_contains "$(cat "$ENVLOG")" "GOVERN_SOME_SESSION_KNOB" "k. ...and no GOVERN_ decoy reached the node selector"
-assert_not_contains "$(cat "$ENVLOG")" "WSP_SOME_SESSION_KNOB" "k. ...nor a WSP_ decoy"
-assert_not_contains "$(cat "$ENVLOG")" "AWS_SESSION_TOKEN" "k. ...nor a GOVERN_GATE_ENV_STRIP-prefix decoy"
-cat > "$T/selovr.sh" <<'OVR'
-#!/usr/bin/env bash
-env | cut -d= -f1 | sort > "$ENVLOG"
-printf 'lab-envprobed\n'
-OVR
-chmod +x "$T/selovr.sh"
-: > "$LABLOG"; rm -f "$ENVLOG"
-rungate_as "$LABSNIF" GOVERN_POST_MERGE_CACHE=0 GOVERN_POST_MERGE_LABS_SELECT="bash $T/selovr.sh" \
-  GOVERN_SOME_SESSION_KNOB=decoy WSP_SOME_SESSION_KNOB=decoy AWS_SESSION_TOKEN=decoy \
-  PLAIN_SESSION_VAR=keep GOVERN_GATE_ENV_STRIP=AWS_
-assert_eq "$GATE_RC" "0" "k. a hostile-env override selector run: the gate passes"
-assert_contains "$(cat "$LABLOG")" "$baseline" "k. ...and it selects the same labs as the clean-env run"
-assert_contains "$(cat "$ENVLOG")" "PLAIN_SESSION_VAR" "k. ...and the override selector saw the plain variable"
-assert_not_contains "$(cat "$ENVLOG")" "GOVERN_SOME_SESSION_KNOB" "k. ...and no GOVERN_ decoy reached the override selector"
 assert_not_contains "$(cat "$ENVLOG")" "WSP_SOME_SESSION_KNOB" "k. ...nor a WSP_ decoy"
 assert_not_contains "$(cat "$ENVLOG")" "AWS_SESSION_TOKEN" "k. ...nor a GOVERN_GATE_ENV_STRIP-prefix decoy"
 

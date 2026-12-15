@@ -117,13 +117,6 @@ budget_for_grade() { # stated|scoped|open|"" -> advisor-consult budget for that 
     *) printf '%s' "${GOVERN_ADVISOR_PER_WORKER:-2}" ;;
   esac
 }
-ticket_test_cmd() { # N -> the **Test:** field's value, "" if absent
-  local n="$1" block
-  block="$(govern::ticket_block "$n" "$TICKETS_FILE")"
-  [[ -n "$block" ]] || return 0
-  printf '%s\n' "$block" | sed -n -E 's/^\*\*Test:?\*\*[[:space:]]*//p' | sed -n '1p'
-  return 0
-}
 # Backticked tokens in the ticket's own **Where:** paragraph -- the same "narrow, trust the
 # author's own backticks" rule govern::overlap_nudge applies to a NAMED ticket's own paths, so a
 # vague prose mention elsewhere in the ticket never drags an unrelated hazard lookup along.
@@ -198,10 +191,6 @@ PACKET="$WORKTREE_PATH/.dispatch-packet.md"
     fi
     _prec="$(govern::ticket_precision "$_n" "$TICKETS_FILE" || true)" # rc 3 stale / rc 2 ambiguous degrade to the scoped default
     printf 'Advisor-consult budget for #%s: %s (grade: %s)\n\n' "$_n" "$(budget_for_grade "$_prec")" "${_prec:-scoped (default)}"
-    _tc="$(ticket_test_cmd "$_n")"
-    if [[ -n "$_tc" ]]; then
-      printf '### Test command for #%s\n\n`%s`\n\n' "$_n" "$_tc"
-    fi
   done
 
   if [[ -n "$GOTCHAS" ]]; then
