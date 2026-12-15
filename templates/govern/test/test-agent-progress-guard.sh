@@ -236,7 +236,7 @@ assert_contains "$out15a" "working tree has not changed" \
 
 printf 'real work\n' > "$TMP/tree-work/part-1.txt"
 events15="$TMP/events-15.jsonl"
-out15b="$(run_guard "$TMP/heredoc.jsonl" a15 false GOVERN_AGENT_SUPERVISION=1 GOVERN_EVENTS=1 GOVERN_EVENTS_FILE="$events15")"
+out15b="$(run_guard "$TMP/heredoc.jsonl" a15 false GOVERN_AGENT_SUPERVISION=1)"
 assert_eq "$out15b" "" \
   "the tree changed between the two looks, so the child is converging and its stop goes through"
 [ -s "$events15" ] && has15=yes || has15=no
@@ -264,7 +264,7 @@ GUARD_CWD="$TMP/tree-clean"
 # stuck instead of delivering findings, and both sets of findings were lost.
 events18="$TMP/events-18.jsonl"
 GUARD_AGENT_TYPE="lookup"
-out18a="$(run_guard "$TMP/stall.jsonl" a18a false GOVERN_AGENT_SUPERVISION=1 GOVERN_EVENTS=1 GOVERN_EVENTS_FILE="$events18")"
+out18a="$(run_guard "$TMP/stall.jsonl" a18a false GOVERN_AGENT_SUPERVISION=1)"
 assert_eq "$out18a" "" "a lookup child is never stalled, however read-only its turns"
 [ -s "$events18" ] && has18=yes || has18=no
 assert_eq "$has18" "no" "and raises no alarm either: there is nothing wrong with it"

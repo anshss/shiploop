@@ -64,8 +64,9 @@ assert_eq "$phflag" "yes" "the Disposition placeholder is treated as unanswered 
 # ── integration: apply-answers respects the leading token ──────────────
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
+mkdir -p "$T/queue" "$T/governor"
 
-cat > "$T/tickets.md" <<'EOF'
+cat > "$T/queue/tickets.md" <<'EOF'
 # Tickets
 ---
 ## #81 — parked on purpose
@@ -75,10 +76,10 @@ cat > "$T/tickets.md" <<'EOF'
 body of eighty-one
 ---
 EOF
-printf '# Parked tickets\n\n---\n' > "$T/tickets-parked.md"
+printf '# Parked tickets\n\n---\n' > "$T/queue/tickets-parked.md"
 
 # Disposition is keep-open but its parenthetical names do-the-work — the bug this reproduces.
-cat > "$T/escalations.md" <<'EOF'
+cat > "$T/governor/escalations.md" <<'EOF'
 # Escalations
 
 ## Open
@@ -93,27 +94,22 @@ cat > "$T/escalations.md" <<'EOF'
 
 ## Resolved
 EOF
-printf '# Governor preferences\n' > "$T/preferences.md"
+printf '# Governor preferences\n' > "$T/governor/preferences.md"
 
 # The scripts under test refuse a queue file with uncommitted changes, so fixtures are committed first.
 commit_fixtures() { ( cd "$1" && git add -A >/dev/null 2>&1 && git commit -qm fixtures >/dev/null 2>&1 ) || true; }
 commit_fixtures "$T"
 out="$(env \
-  GOVERN_TICKETS_FILE="$T/tickets.md" \
-  GOVERN_TICKETS_PARKED_FILE="$T/tickets-parked.md" \
-  GOVERN_ESCALATIONS_FILE="$T/escalations.md" \
-  GOVERN_PREFERENCES_FILE="$T/preferences.md" \
-  GOVERN_PENDING_FILE="$T/pending.json" \
   GOVERN_BOOKKEEP_LOCK="$T/bk.lock" \
   GOVERN_NO_PUSH=1 \
   bash "$DIR/../escalations-apply-answers.sh" 2>/dev/null)"
 
 # keep-open ⇒ nothing actionable: #81 stays Open, ticket stays put, NOT un-parked.
 assert_contains "$out" "nothing to apply" "#81 keep-open (w/ do-the-work parenthetical) is NOT acted on"
-open_section="$(awk '/^## Open/{f=1;next} /^## Resolved/{f=0} f' "$T/escalations.md")"
+open_section="$(awk '/^## Open/{f=1;next} /^## Resolved/{f=0} f' "$T/governor/escalations.md")"
 assert_eq "$(printf '%s' "$open_section" | grep -c '^### #81' || true)" "1" "#81 escalation stays under ## Open"
-assert_eq "$(grep -c '^## #81' "$T/tickets.md" || true)" "1" "#81 ticket stays in tickets.md (not migrated)"
-resolved_section="$(awk '/^## Resolved/{f=1} f' "$T/escalations.md")"
+assert_eq "$(grep -c '^## #81' "$T/queue/tickets.md" || true)" "1" "#81 ticket stays in tickets.md (not migrated)"
+resolved_section="$(awk '/^## Resolved/{f=1} f' "$T/governor/escalations.md")"
 assert_eq "$(printf '%s' "$resolved_section" | grep -c '^### #81' || true)" "0" "#81 is NOT moved to ## Resolved"
 
 assert_done

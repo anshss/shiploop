@@ -12,9 +12,12 @@ source "$DIR/assert.sh"
 BK="$DIR/../lesson-route.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 mk_ws_stub "$T"   # REPOS=(alpha web) per assert.sh's default merge-csv
 
-mk_tickets() { cat > "$T/tickets.md" <<'EOF'
+mk_tickets() { cat > "$T/queue/tickets.md" <<'EOF'
 # Tickets
 
 ## #9 — some fixed bug
@@ -53,7 +56,7 @@ reset_all() {
 }
 
 run_bk() { # <report-json>
-  printf '%s' "$1" | GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" bash "$BK" 9 --title "some fixed bug" >/tmp/bk-out.$$ 2>/tmp/bk-log.$$
+  printf '%s' "$1" | GOVERN_NO_PUSH=1 bash "$BK" 9 --title "some fixed bug" >/tmp/bk-out.$$ 2>/tmp/bk-log.$$
 }
 
 # ── 1. unambiguous single-sub-repo lesson (a path, one repo, no cross-cutting word) → REDIRECTED ──
@@ -114,7 +117,7 @@ reset_all
 lesson6='Always vendor the alpha/vendor/lockfile.json before running alpha/scripts/build.sh.'
 rpt6=$(jq -n --arg t "$lesson6" '{status:"resolved",pr:{repo:"alpha",number:1},newTickets:[],lessonPatch:{file:"CLAUDE.md",anchor:null,text:$t}}')
 printf '%s' "$rpt6" \
-  | GOVERN_TICKETS_FILE="$T/tickets.md" bash "$BK" 9 --title "some fixed bug" >/tmp/bk-out.$$ 2>/tmp/bk-log.$$
+  | bash "$BK" 9 --title "some fixed bug" >/tmp/bk-out.$$ 2>/tmp/bk-log.$$
 assert_contains "$(cat "$T/CLAUDE.md")" "$lesson6" "push-fails: lesson FELL BACK to root CLAUDE.md"
 assert_not_contains "$(cat "$T/alpha/CLAUDE.md")" "$lesson6" "push-fails: alpha/CLAUDE.md NOT left with the lesson"
 assert_eq "$(cd "$T/alpha" && git status --porcelain | wc -l | tr -d ' ')" "0" "push-fails: alpha working tree left CLEAN (no dirty/half-applied edit)"

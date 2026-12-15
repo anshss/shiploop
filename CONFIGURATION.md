@@ -22,7 +22,7 @@ fresh install is inert until you opt in.
 | `GOVERN_VERIFY_FILTER` | `1` (on) | Collapse a passing build/test run to one line. `0` restores the verbatim output |
 | `GOVERN_LESSON_MAX_CHARS` | `600` | Char cap on a single lesson promoted into `CLAUDE.md`; overflow keeps the lead rule inline and parks the full text in `CLAUDE-APPENDIX.md` |
 | `GOVERN_LESSON_EVICT` | `1` (on) | Forced eviction at budget: once root `CLAUDE.md` is at/over `GOVERN_LESSON_BUDGET_CHARS`, a new always-on lesson must name the existing entry it displaces (`lessonPatch.evicts`, matching exactly one heading/rule line) or it is routed to `CLAUDE-APPENDIX.md` instead of growing the always-on file. `0` restores the old always-insert-into-`CLAUDE.md` behaviour |
-| `SHIPLOOP_CLAUDEMD_MAX_CHARS` | `14000` | Total budget for root `CLAUDE.md` (alias `GOVERN_LESSON_BUDGET_CHARS`); checked by `doctor` and `govern:context-budgets`. Past the ceiling the evidence-based trim CLASSIFIES and PROPOSES candidates: it never edits `CLAUDE.md`, automatically or otherwise. `/shiploop:compress` is the operator path |
+| `SHIPLOOP_CLAUDEMD_MAX_CHARS` | `14000` | Total budget for root `CLAUDE.md` (alias `GOVERN_LESSON_BUDGET_CHARS`); checked by `doctor`. Past the ceiling the evidence-based trim CLASSIFIES and PROPOSES candidates: it never edits `CLAUDE.md`, automatically or otherwise. `/shiploop:compress` is the operator path |
 | `GOVERN_CLAUDEMD_SUGGEST` | `1` (on) | Emit the one-line `trim: CLAUDE.md <size>/<budget> chars, <N> compression candidate(s) - run /shiploop:compress` suggestion when root `CLAUDE.md` is over budget. `0` silences the line; the ranked candidates are still written to `governor/claudemd-trim-proposals.md`. Nothing automatic ever edits `CLAUDE.md` either way |
 | `WSP_LINT_FIX_CMD` | empty | Pre-commit lint/format fix across sub-repos |
 | `GOVERN_LOCAL_FIRST_REPOS` | empty | Repos with no prod DB: additive migrations merge instead of parking |
@@ -32,7 +32,7 @@ fresh install is inert until you opt in.
 | `GOVERN_EXTERNALIZE_SUBREPO` | empty | The short sub-repo name matched against each low-severity ticket's `**Where:**` line; only tickets targeting it are staged. A sibling repo whose name merely contains it (`myproject-website` for `myproject`) is excluded |
 | `GOVERN_EXTERNALIZE_LABELS` | empty | Manual label override applied verbatim to filed issues. Empty means auto-decide: the lane fetches the target repo's existing labels and picks from them per issue |
 | `GOVERN_UPSTREAM_HARNESS_REPO` | empty | Short repo name of your hub fork (or the canonical hub) that the `/shiploop:push` sync channel opens its port PR against. Empty together with `GOVERN_UPSTREAM_HARNESS_DIR` leaves the channel inert |
-| `GOVERN_UPSTREAM_HARNESS_DIR` | empty | Local clone of your hub fork: `sync-templates.sh` diffs the workspace against its `templates/` tree and `sync-port.sh` cuts its port branch there. `config-check.sh` and `/shiploop:update` also use it to find the hub when `CLAUDE_PLUGIN_ROOT` is unset |
+| `GOVERN_UPSTREAM_HARNESS_DIR` | empty | Local clone of your hub fork: `sync-templates.sh` diffs the workspace against its `templates/` tree and `sync-port.sh` cuts its port branch there. `doctor` and `/shiploop:update` also use it to find the hub when `CLAUDE_PLUGIN_ROOT` is unset |
 | `WSP_PR_FOOTER` | on | "shipped by shiploop" attribution line on worker PRs (`off` to suppress) |
 | `GOVERN_VF_NUDGE` | `1` (on) | Driver-session advisory: an unwrapped test/build command (`npm test`, `pytest`, `go test`, `cargo test`, `vitest`, `jest`, `tsc`, ...) gets a one-line nudge toward `npm run vf -- <cmd>`. Advisory only, capped per session, silent for workers and sub-agents; `0` disables it |
 | `GOVERN_POST_MERGE_CMD` | empty | Post-merge check command: after `resolve-ticket.sh` merges a PR, `post-merge-check.sh` runs it in a fresh temp checkout of the freshly fetched merged `origin/main`, and a failure (or an unbuildable merged checkout) refuses to book the ticket as landed, since the merge itself already happened. A fresh checkout has no `node_modules`, so use a dependency-free command or one that installs its own. Empty means nothing to run and the gate passes |
@@ -68,6 +68,20 @@ prints nothing at all when there is no fleet.
 | Knob | Default | Turns on |
 |---|---|---|
 | `GOVERN_MIN_FREE_GB` | `5` | Free-disk floor checked by `pre-dispatch-check.sh` before spawning; below it, dispatch refuses rather than filling the volume |
+
+### Doctor and health
+
+| Knob | Default | Turns on |
+|---|---|---|
+| `GOVERN_DOCTOR_BASE_CI` | `1` (on) | The base-branch-CI advisory in `doctor`'s summary: a red `origin/main` gets one warning line before a session builds on it. `0` silences it |
+| `GOVERN_DOCTOR_WORKTREE_TRUST` | `1` (on) | The worktree-base trust check in `doctor` (reads `~/.claude.json` for the trust-dialog state when the worktree base sits outside the workspace root). `0` skips it |
+| `GOVERN_CLAUDE_SCRIPT_IGNORE` | empty | Space-separated npm script keys `doctor`'s govern-config section may see named in CLAUDE.md without existing in `package.json` (the declared-exemption escape for optional modules) |
+| `GOVERN_CONFIG_DRIFT_ACK` | empty | Space-separated knob names the hub-default knob-drift advisory in `doctor` should stop warning about (a fleet pinning a deliberate value the hub no longer defaults to) |
+| `GOVERN_SKIP_BASE_CHECK` | `0` (off) | `1` skips the base-branch CI refusal in `preflight-base-ci.sh` (the ticket being worked IS the fix for the red base) |
+| `GOVERN_BASE_BRANCH` | `main` | Branch name `preflight-base-ci.sh` treats as the base |
+| `GOVERN_RESOLVE_TICKET` | `1` (on) | Kill switch for `resolve-ticket.sh` entirely: `0` refuses to run before any landing |
+| `GOVERN_SESSION_RECONCILE` | `1` (on) | Kill switch for the SessionStart reconcile hook (`templates/hooks/session-reconcile.sh`). `0` disables it |
+| `GOVERN_SEQ_PEEK` | unset | Read-only contract for `govern::next_ticket_number`: set to `1`, the allocator computes and prints the next number WITHOUT bumping `governor/.ticket-seq` (health probes must never mutate the operator's tree) |
 
 ### CI and cadence
 

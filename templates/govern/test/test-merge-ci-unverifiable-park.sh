@@ -16,7 +16,7 @@ RT="$DIR/../resolve-ticket.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"
-export GOVERN_QUEUE_DIR="$T/queue"
+mkdir -p "$T/queue" 2>/dev/null || true
 mkdir -p "$T/bin/lib" "$T/queue"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 

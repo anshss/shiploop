@@ -138,7 +138,7 @@ mechanism_map() {
       for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
         printf 'hooks/%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
-      for s in session-state preflight githooks run-probe; do
+      for s in session-state hub-resolve preflight githooks run-probe; do
         printf 'lib/%s.sh\tscripts/lib/%s.sh\n' "$s" "$s"
       done
       # Model profiles: one <family>.conf per model family, read by the govern scripts and by the
@@ -515,9 +515,11 @@ component_govern() {
   for mf in worker-prompt.md README.md sync-porter-prompt.md; do
     [ -f "$T/governor/$mf" ] && cp "$T/governor/$mf" "governor/$mf"
   done
-  # Never clobber the operator's data.
+  # Never clobber the operator's data. decisions-log.md and improvements.md stopped being seeded
+  # (#301: nothing in the hub reads or writes either); copies already in a workspace are
+  # workspace-owned and stay.
   local pref
-  for pref in preferences.md decisions-log.md escalations.md improvements.md; do
+  for pref in preferences.md escalations.md; do
     if [ ! -f "governor/$pref" ]; then
       cp "$T/governor/$pref" "governor/$pref"
     fi
@@ -882,7 +884,6 @@ $(printf "$dev_lines" | sed '/^$/d')
     "govern:escalations-apply": "bash scripts/govern/escalations-apply-answers.sh",
     "govern:escalations-emit": "bash scripts/govern/escalations-emit-pending.sh",
     "govern:status": "bash scripts/govern/status.sh",
-    "govern:context-budgets": "bash scripts/govern/context-budgets.sh",
     "govern:trim": "bash scripts/govern/claudemd-trim.sh",
     "govern:externalize": "bash scripts/govern/externalize-low-tickets.sh",
     "validation:record": "bash scripts/govern/validation-record.sh",
@@ -939,7 +940,6 @@ component_package_json_merge() {
     "govern:escalations-apply": "bash scripts/govern/escalations-apply-answers.sh",
     "govern:escalations-emit":  "bash scripts/govern/escalations-emit-pending.sh",
     "govern:status":      "bash scripts/govern/status.sh",
-    "govern:context-budgets": "bash scripts/govern/context-budgets.sh",
     "govern:trim":        "bash scripts/govern/claudemd-trim.sh",
     "govern:externalize": "bash scripts/govern/externalize-low-tickets.sh",
     "validation:record":  "bash scripts/govern/validation-record.sh",
@@ -1418,7 +1418,7 @@ probe_files() {
       for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
         printf 'scripts/%s.sh\t%s/hooks/%s.sh\n' "$s" "$T" "$s"
       done
-      for s in session-state preflight githooks run-probe; do
+      for s in session-state hub-resolve preflight githooks run-probe; do
         printf 'scripts/lib/%s.sh\t%s/lib/%s.sh\n' "$s" "$T" "$s"
       done ;;
     worktrees)
@@ -1669,7 +1669,7 @@ config_drift_report() {
       (.scripts // {}) as $have
       | ["dev","doctor","sync","worktree:new","worktree:rm","worktree:reap","worktree:status",
          "govern:resolve","govern:pre-dispatch","govern:dispatch-packet","govern:dispatch","govern:ship","govern:escalations-apply","govern:escalations-emit",
-         "govern:context-budgets","govern:trim","govern:externalize",
+         "govern:trim","govern:externalize",
          "validation:record","preflight:base-ci","preflight:main","vf"]
       | map(. as $k | select($have | has($k) | not)) | join(", ")
     ' package.json 2>/dev/null)"

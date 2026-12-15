@@ -10,7 +10,7 @@ COMMON="$DIR/../lib/common.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"
 
-action() { GOVERN_TICKETS_FILE=/dev/null bash -c 'source "'"$COMMON"'"; govern::validation_gate_action "$1"' _ "$1"; }
+action() { bash -c 'source "'"$COMMON"'"; govern::validation_gate_action "$1"' _ "$1"; }
 
 # Ran the test, gate FAILED (gatePassed=false) → must PARK, not auto-ship.
 assert_eq "$(action '{"validation":{"ranLiveTest":true,"gatePassed":false,"evidence":"measured negative — FAIL"}}')" \

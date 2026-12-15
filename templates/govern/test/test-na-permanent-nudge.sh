@@ -19,13 +19,16 @@ PDC="$DIR/../pre-dispatch-check.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 mk_ws_stub "$T"  # hermetic workspace stub (independent of the live workspace.sh)
-mkdir -p "$T/bin" "$T/governor" "$T/logs"
+mkdir -p "$T/bin" "$T/governor" "$T/logs/govern"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 
 # A single NOT-automatable ticket. The gate sees the marker, refuses the dispatch, and bumps the
 # consecutive-skip counter. (the skip itself is tested elsewhere; this file exercises the nudge on top.)
-cat > "$T/tickets.md" <<'EOF'
+cat > "$T/queue/tickets.md" <<'EOF'
 # Tickets
 ---
 ## #45 — container image build
@@ -44,13 +47,6 @@ chmod +x "$T/bin/gh"
 
 run_gate() {
   PATH="$T/bin:$PATH" \
-    GOVERN_TICKETS_FILE="$T/tickets.md" \
-    GOVERN_ESCALATIONS_FILE="$T/governor/escalations.md" \
-    GOVERN_PENDING_FILE="$T/governor/pending-escalations.json" \
-    GOVERN_TICKETS_PARKED_FILE="$T/tickets-parked.md" \
-    GOVERN_PREFERENCES_FILE="$REPO/governor/preferences.md" \
-    GOVERN_LOG_ROOT="$T/logs" \
-    GOVERN_TICKET_SEQ_FILE="$T/.ticket-seq" \
     GOVERN_NA_SKIP_FILE="$T/governor/na-skip-counts.json" \
     GOVERN_NA_NUDGE_AFTER=3 \
     GOVERN_NO_PUSH=1 \
@@ -82,7 +78,7 @@ out4="$(run_gate)"
 assert_eq "$(open_count)" "1" "attempt 4: still exactly one escalation (one-time, not re-noted)"
 
 # Un-mark the ticket (no longer NA) → the streak must reset, so it never fires a stale nudge later.
-cat > "$T/tickets.md" <<'EOF'
+cat > "$T/queue/tickets.md" <<'EOF'
 # Tickets
 ---
 ## #45 — container image build

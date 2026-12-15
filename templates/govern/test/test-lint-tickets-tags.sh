@@ -17,6 +17,9 @@ LINT="$DIR/../lint-tickets.sh"
 SWEEP="$GOVERN_HOOKS_DIR/ticket-sweep-reminder.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/governor" "$T/queue" 2>/dev/null || true
+
 mk_ws_stub "$T"
 
 # HEADING fault only.
@@ -109,9 +112,9 @@ fi
 # above-seq heading is its own tagged line. The pass is skipped when the seq file is absent (no
 # high-water mark on disk: the allocator derives everything from the file), and a heading inside
 # a ``` fence is a quotation, not a filing.
-printf '11\n' > "$T/seq"
+printf '11\n' > "$T/governor/.ticket-seq"
 printf '## #11: allocated\n**Severity:** Low\n---\n## #12: hand-minted above seq\n**Severity:** Low\n---\n## #14: also above\n**Severity:** Low\n---\n' > "$T/seqmd.md"
-out="$(GOVERN_TICKET_SEQ_FILE="$T/seq" bash "$LINT" "$T/seqmd.md" 2>/dev/null)"; rc=$?
+out="$(bash "$LINT" "$T/seqmd.md" 2>/dev/null)"; rc=$?
 assert_eq "$rc" "1" "a heading above the allocator high-water mark fails the lint"
 assert_contains "$out" "SEQ #12" "the first above-seq heading is tagged SEQ"
 assert_contains "$out" "SEQ #14" "the second above-seq heading is tagged SEQ"
@@ -122,21 +125,23 @@ else
 fi
 
 # No seq file on disk: the pass is skipped, however high the heading numbers run.
-out="$(GOVERN_TICKET_SEQ_FILE="$T/absent-seq" bash "$LINT" "$T/seqmd.md" 2>/dev/null)"; rc=$?
+rm -f "$T/governor/.ticket-seq"
+out="$(bash "$LINT" "$T/seqmd.md" 2>/dev/null)"; rc=$?
 assert_eq "$rc" "0" "no seq file: the SEQ pass is skipped"
 assert_eq "$out" "" "no seq file: no SEQ line"
 
 # A heading quoted inside a fence is evidence, not a filing.
 printf '## #11: allocated\n**Severity:** Low\n\n```\n## #99: quoted in a fence\n```\n---\n' > "$T/seqfence.md"
-out="$(GOVERN_TICKET_SEQ_FILE="$T/seq" bash "$LINT" "$T/seqfence.md" 2>/dev/null)"; rc=$?
+out="$(bash "$LINT" "$T/seqfence.md" 2>/dev/null)"; rc=$?
 assert_eq "$rc" "0" "a fenced heading above seq passes the lint"
 assert_eq "$out" "" "a fenced heading above seq prints no SEQ line"
 
 # Sweep-hook ROUTING: a SEQ fault gets the allocator remedy (file through file-ticket.sh, then set
 # the seq file to the live max), never the untagged fallback and never the duplicate-heading remedy.
+printf '1\n' > "$T/governor/.ticket-seq"   # the no-seq case above removed it; the routing case needs a live seq
 cp "$T/seqmd.md" "$T/queue/tickets.md"
 hook_out="$(printf '{"session_id":"qrout","stop_hook_active":false,"cwd":"%s"}' "$T" \
-  | META_ROOT="$T" GOVERN_TICKET_SEQ_FILE="$T/seq" bash "$SWEEP" 2>/dev/null)"
+  | META_ROOT="$T" bash "$SWEEP" 2>/dev/null)"
 assert_contains "$hook_out" "numbered above governor/.ticket-seq" "the sweep hook routes a SEQ fault under the allocator remedy"
 if grep -q "untagged fault" <<<"$hook_out"; then
   echo "FAIL - sweep hook called a SEQ fault untagged"; ASSERT_FAILS=$((ASSERT_FAILS+1))
@@ -152,6 +157,7 @@ fi
 # Retired fields read as PLAIN TEXT: a queue whose tickets still carry **Precision:** (and other
 # retired field labels) lints clean — the labels left GOVERN_STRICT_FIELD_LABELS, so the lint no
 # longer treats them as field markers, and no queue migration was needed.
+rm -f "$T/governor/.ticket-seq"   # the routing case above restored a live seq; this case runs seq-free
 printf '## #21 — ticket still carrying retired fields\n**Severity:** Low\nObserved: x.\n\n**Proposed solution:** Do the thing.\n**Precision:** stated\n**Type:** Validation spike\n**Blocks:** #9\n**Test:** none\n**Fix-Files-Contain:** alpha:SIG\n**Flow:** f1\n\n---\n' > "$T/retired.md"
 out="$(bash "$LINT" "$T/retired.md" 2>/dev/null)"; rc=$?
 assert_eq "$rc" "0" "a ticket carrying retired field labels lints clean (no queue migration)"

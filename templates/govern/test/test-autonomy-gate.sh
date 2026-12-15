@@ -15,7 +15,8 @@ MERGE="$DIR/../merge-pr.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-mk_ws_stub "$T"   # alpha auto-mergeable, web human-merge; sets NO GOVERN_AUTONOMY (the backward-compat case)
+mk_ws_stub "$T"
+mkdir -p "$T/queue" 2>/dev/null || true   # alpha auto-mergeable, web human-merge; sets NO GOVERN_AUTONOMY (the backward-compat case)
 
 # ── A. merge-pr.sh gate (unchanged) ─────────────────────────────────────────────────────────────
 # Backward compat: knob ABSENT → treated as auto → merges (echo mode prints the merge, exit 0).
@@ -56,8 +57,6 @@ assert_eq "$code_x" "0" "unrecognized GOVERN_AUTONOMY degrades to auto (fail-saf
 # ── B. resolve-ticket.sh gate: merge-pr.sh rc=6 (autonomy-left-open) still LANDS ──────────────────
 RT="$DIR/../resolve-ticket.sh"
 [[ -f "$RT" ]] || { echo "SKIP: resolve-ticket.sh not found"; exit 77; }
-
-export GOVERN_QUEUE_DIR="$T/queue"
 mkdir -p "$T/bin/lib" "$T/queue"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 

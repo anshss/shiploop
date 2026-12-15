@@ -127,7 +127,6 @@ assert_eq "$(jq -c '.pr.repo,.pr.number' <<<"$out" 2>/dev/null | tr '\n' ' ')" '
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 T3="$(mktemp -d)"
 mk_ws_stub "$T3" "alpha,api"
-export GOVERN_QUEUE_DIR="$T3/queue"
 mkdir -p "$T3/bin/lib" "$T3/queue"
 ( cd "$T3" && git init -q && git config user.email t@t && git config user.name t )
 

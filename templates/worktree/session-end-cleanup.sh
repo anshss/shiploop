@@ -13,6 +13,26 @@
 # The rule is: work done → stack down.
 set -uo pipefail
 
+# ── Per-session state teardown ────────────────────────────────────────────────
+# Every hook writes its per-session markers inside one directory per session,
+# "$TMPDIR/shiploop-<safe_session_id>/" (lib/session-state.sh). Once the session is
+# ending, that state is dead weight: remove the whole directory so per-session
+# markers stop accumulating in TMPDIR forever. Best-effort and first — the rest of
+# this hook (port kills) must run regardless of what this finds.
+# Bounded single-line read (bash `read -t`), never `cat`: a SessionEnd invocation whose stdin
+# never closes (a test harness, a relay) must not hold the hook open until its timeout — Claude
+# Code writes the payload as one JSON line, which is all this hook needs.
+se_payload=""
+if [ ! -t 0 ]; then
+  IFS= read -r -t 2 se_payload 2>/dev/null || true
+fi
+se_session_id="$(printf '%s' "$se_payload" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')"
+if [ -n "$se_session_id" ]; then
+  se_safe="$(printf '%s' "$se_session_id" | tr -c 'A-Za-z0-9._-' '_')"
+  [ -n "$se_safe" ] || se_safe="nosession"
+  rm -rf "${TMPDIR:-/tmp}/shiploop-$se_safe" 2>/dev/null || true
+fi
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/workspace.sh
 source "$ROOT/scripts/lib/workspace.sh"

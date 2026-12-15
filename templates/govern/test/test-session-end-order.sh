@@ -61,7 +61,9 @@ up=no; kill -0 "$pid" 2>/dev/null && lsof -ti tcp:"$PORT" >/dev/null 2>&1 && up=
 assert_eq "$up" "yes" "local port is listening before the hook runs"
 
 # Run the staged hook from within the worktree (PWD=$WT → the walk-up finds worktree.env immediately).
-( cd "$WT" && bash "$HOOK" ) >/dev/null 2>&1 || true
+# </dev/null: the hook reads one line from stdin when stdin is not a TTY; left
+# inherited here it would consume the runner's next order-file entry.
+( cd "$WT" && bash "$HOOK" ) >/dev/null 2>&1 </dev/null || true
 
 first="$(head -1 "$ORDER" 2>/dev/null || true)"
 assert_eq "$first" "network free" "network phase saw the local port ALREADY killed → local-kill ran FIRST [#B2]"

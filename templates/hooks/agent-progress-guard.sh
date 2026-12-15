@@ -108,14 +108,23 @@ agent_id="$(get agent_id)"
 agent_type="$(get agent_type)"
 cwd="$(get cwd)"
 
-# Per-agent state file for the working-tree fingerprint, in the SAME ${TMPDIR:-/tmp} per-key idiom
-# router-posture-guard.sh uses for its session counters. Not a new state mechanism, the existing one keyed on a new thing. The id is
-# sanitized before it reaches a path for the same reason it is there: it is platform-issued in
-# practice, never trusted into a path unescaped. Like its two siblings the file is never swept; it
-# is a few bytes per child that the OS's own tmp cleanup reclaims.
+# Per-agent state file for the working-tree fingerprint, inside this agent's own
+# session-state directory (lib/session-state.sh): "$TMPDIR/shiploop-<safe_id>/". The
+# SessionEnd hook removes that whole directory when the owning session ends, so the
+# file no longer outlives its session. The id is sanitized before it reaches a path
+# for the same reason it is in every sibling hook: it is platform-issued in practice,
+# never trusted into a path unescaped.
 safe_id="$(printf '%s' "${agent_id:-unknown}" | tr -c 'A-Za-z0-9._-' '_')"
 [ -n "$safe_id" ] || safe_id="unknown"
-fp_state="${TMPDIR:-/tmp}/metarepo-agent-progress-tree-${safe_id}"
+# shellcheck source=../lib/session-state.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/lib/session-state.sh" 2>/dev/null \
+  || source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/session-state.sh" 2>/dev/null \
+  || true
+# An installed lib copy predating the helper (workspace not yet updated) still needs a dir:
+declare -f session_state_dir >/dev/null 2>&1 \
+  || session_state_dir() { printf '%s' "${TMPDIR:-/tmp}/shiploop-$1"; }
+fp_state="$(session_state_dir "$safe_id" 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}/shiploop-$safe_id")/agent-progress-tree"
+mkdir -p "${fp_state%/*}" 2>/dev/null || true
 
 idle=0
 if [ "$event_name" = "TeammateIdle" ]; then

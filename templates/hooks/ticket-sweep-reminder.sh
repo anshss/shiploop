@@ -164,7 +164,7 @@ fi
 # ticket comes back, or the kill switch is set.
 if [ "${GOVERN_VALIDATION_GATE:-1}" != "0" ] && [ -f "$MAIN/queue/tickets.md" ]; then
   gate_out="$(
-    GOVERN_WS_ROOT="$MAIN" GOVERN_TICKETS_FILE="$MAIN/queue/tickets.md"
+    GOVERN_WS_ROOT="$MAIN"
     export GOVERN_WS_ROOT GOVERN_TICKETS_FILE
     source "$SELF_ROOT/scripts/govern/lib/common.sh" 2>/dev/null \
       || source "$SELF_ROOT/govern/lib/common.sh" 2>/dev/null || exit 0
@@ -210,7 +210,8 @@ this check. Only blocker — do not start other work."
 fi
 
 # --- once-per-session marker ---
-marker="${TMPDIR:-/tmp}/metarepo-ticket-sweep-${session_id}"
+_sstate="$(session_state_dir "$session_id" 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}")"
+marker="$_sstate/ticket-sweep"
 [ -e "$marker" ] && exit 0
 
 # --- resolve the repo root: a worktree (has worktree.env) or the main checkout ---
@@ -224,7 +225,7 @@ done
 # SessionStart hook (session-snapshot.sh) snapshotted, so pre-existing residue
 # does not count. When no baseline exists, fall back to the cruder absolute check.
 did_code_work() {
-  local baseline="${TMPDIR:-/tmp}/metarepo-ticket-sweep-baseline-${session_id}"
+  local baseline="$(session_state_dir "$session_id" 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}")/ticket-sweep-baseline"
   if [ ! -f "$baseline" ] || ! command -v ticket_sweep_state_fingerprint >/dev/null 2>&1; then
     # No baseline (session predates this hook, or SessionStart didn't run), or the
     # fingerprint lib isn't available: fall back to the absolute check. It over-
@@ -278,7 +279,7 @@ fi
 outscope_note=""
 if [ -f "$MAIN/queue/tickets.md" ]; then
   outscope_ids="$(
-    GOVERN_WS_ROOT="$MAIN" GOVERN_TICKETS_FILE="$MAIN/queue/tickets.md"
+    GOVERN_WS_ROOT="$MAIN"
     export GOVERN_WS_ROOT GOVERN_TICKETS_FILE
     source "$SELF_ROOT/scripts/govern/lib/common.sh" 2>/dev/null \
       || source "$SELF_ROOT/govern/lib/common.sh" 2>/dev/null || exit 0
@@ -304,7 +305,7 @@ fi
 validation_note=""
 if [ "${GOVERN_VALIDATION_NUDGE:-1}" != "0" ] && [ -f "$MAIN/queue/tickets.md" ]; then
   validation_ids="$(
-    GOVERN_WS_ROOT="$MAIN" GOVERN_TICKETS_FILE="$MAIN/queue/tickets.md"
+    GOVERN_WS_ROOT="$MAIN"
     export GOVERN_WS_ROOT GOVERN_TICKETS_FILE
     source "$SELF_ROOT/scripts/govern/lib/common.sh" 2>/dev/null \
       || source "$SELF_ROOT/govern/lib/common.sh" 2>/dev/null || exit 0

@@ -54,7 +54,11 @@ export GOVERN_SESSION_MODEL=opus
 
 # Dispatch-path mechanisms that skip, cap or cut short a worker dispatch, forced OFF for the whole suite.
 #
-# Standing rule: a new mechanism on the dispatch path perturbs this suite, because the suite drives stateful fake-`claude` stubs that COUNT
+# Standing rule (narrowed 2026-12-15): rule 12's guard obligation now covers ONLY a NEW `claude` CLI
+# flag on the dispatch path — every other mechanism ships without a knob unless an operator would
+# actually turn it. These lines are the suite's hermeticity seam, not a standing guard rule.
+#
+# A new mechanism on the dispatch path perturbs this suite, because the suite drives stateful fake-`claude` stubs that COUNT
 # and TRACK every invocation and script per-attempt outcomes. A mechanism that skips a dispatch
 # entirely (staleness gate, self-ref cap) or kills a worker early (early abort) shifts those
 # fixtures by one and reddens tests that have nothing to do with it. Each feature's OWN test
@@ -63,9 +67,6 @@ export GOVERN_SESSION_MODEL=opus
 # All of these already default to the same value in their scripts; setting them here is the seam that
 # stops a LIVE governor session's exported env from leaking into a suite run inside it (the documented
 # failure mode where GOVERN_ALLOW_CONCURRENT=1 leaks in and reddens the orphan sweep by design).
-export GOVERN_STALENESS_GATE=0       # pre-dispatch staleness skip
-export GOVERN_STALENESS_RUN_TESTS=0  # never execute a queue-authored command in a test run
-export GOVERN_EVENTS=0               # fleet event log (lib/common.sh): OFF for the whole suite
 export GOVERN_OVERLAP_NUDGE=0        # dispatch-time overlap nudge: its own test opts back in
 export GOVERN_MERGED_PR_PROBE=0      # pre-dispatch merged-PR mirror probe (live gh): its own test opts back in
 export GOVERN_KEEP_BLOCK_UNTIL_MERGE=0  # keep the ticket block until the PR merges: its own test opts back in
@@ -99,7 +100,9 @@ export GOVERN_VF_DENY=0              # same shape of divergence: router-posture-
                                       # pre-existing fixture whose command field happens to look
                                       # like an unwrapped test/build runner picks up a surprise
                                       # deny. Its own test (test-router-posture-vf-deny.sh) opts
-                                      # back in explicitly.
+                                      # back in explicitly. (Rule 12, narrowed 2026-12-15, guards
+                                      # only new `claude` CLI flags; this line is hermeticity, not
+                                      # a guard obligation.)
 export GOVERN_AGENT_SUPERVISION=1    # same shape
                                       # of divergence as GOVERN_PROPOSAL_GATE just above — this
                                       # hook's SHIPPED default is ON.
@@ -133,11 +136,6 @@ export GOVERN_POST_MERGE_CACHE=0
 # branch. Fixtures open PRs under arbitrary stub branch names, so it is off here; the guard tests
 # (test-automerge-guard.sh, test-public-pr-hygiene.sh) turn it back on.
 export GOVERN_MERGE_BRANCH_GUARD=0
-
-# Index rebuild fires post-resolve in resolve-ticket.sh. It is git/grep only, no model call, but it
-# walks every file in every stub repo on each resolved ticket, which is pure wall-clock in a suite
-# that resolves hundreds of synthetic tickets. Its own test builds a real index explicitly.
-export GOVERN_INDEX=0
 
 # The stale-copy check runs git history scans on every queue writer. Fixtures that write the queue by
 # hand would trip it for reasons that are not their subject, so it is off here; its own test turns it on.

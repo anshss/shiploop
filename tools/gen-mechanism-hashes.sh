@@ -99,3 +99,20 @@ while IFS= read -r line || [ -n "$line" ]; do
   } | sort -u
   echo
 done < templates/lib/purge.txt
+# ---- dead workspace state (#301) ----
+# purge.txt entries for runtime files the hub never shipped: git history yields no hash, so the
+# hashes of the copies that existed in scaffolded workspaces on 2026-12-15 are recorded verbatim.
+# Regenerating this file re-emits them; a copy with different bytes is KEPT and named, never
+# silently removed.
+cat <<'DEAD_STATE_HASHES'
+374825e49a88c912fc364bed5fe1cade09810420edc89c1be605e3f0d2aec89d  governor/.sync-port-fail-counts
+3838f599af8e9554d8861d6548b8b018363109e9997fe22ba7c58c4ad4f3949b  logs/govern/lever-events.jsonl
+5106a9796211d8fbce2dfce71cf903d703785044a4314e3a9d7f2dfb159e0260  governor/.run-id
+5da0d8a9105dae83d617dffd2014a9700be327c779e4aeb03a9dd75a87da0f09  logs/govern/last-session.md
+68b3d6e8c475f586f4838256a796be4cb796199fc676889037365a4184321c39  logs/govern/.batch-current
+6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b  governor/.claude-real-bin
+9414bbbe72d34dbd828042c6a4a5f94882e19363be03ce847e54e9929dda28e5  logs/govern/lever-events.jsonl
+966834fe414bc9994a50e21d9d22ac35d6085a2158367fd3da496c103ceb6b2c  governor/.run-id
+bf5fdf9c5b3ae10f58b3f8eec6b1c7fccf1ad596da5742894bc2f4fac7e3b3ec  governor/pending-waits.json
+bfeb1a8d1bde6f106ee07bca59f07fa7d9ccb4834931a798316bc1ed9f718f5e  logs/govern/last-session.md
+DEAD_STATE_HASHES

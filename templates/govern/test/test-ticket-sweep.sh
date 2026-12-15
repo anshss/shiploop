@@ -107,7 +107,7 @@ assert_eq "$out" "" "stop_hook_active honored → silent"
 # ── 8. Snapshot is idempotent: resume/compact must NOT rebase the baseline ──
 T="$(mk_sandbox)"
 snap "$T" sess8                          # original clean baseline
-base="$TMPDIR/metarepo-ticket-sweep-baseline-sess8"
+base="${TMPDIR:-/tmp}/shiploop-sess8/ticket-sweep-baseline"
 first="$(cat "$base")"
 dirty_subrepo "$T"
 snap "$T" sess8                          # a second SessionStart (resume) — must be a no-op

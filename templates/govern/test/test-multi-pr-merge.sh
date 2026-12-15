@@ -26,8 +26,9 @@ RT="$DIR/../resolve-ticket.sh"
 [[ -f "$RT" ]] || { echo "SKIP: resolve-ticket.sh not found"; exit 77; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+mk_ws_stub "$T"
 mk_ws_stub "$T" "alpha,api"   # alpha + api auto-mergeable; web is the human-merge PR-only repo
-export GOVERN_QUEUE_DIR="$T/queue"
+mkdir -p "$T/queue" 2>/dev/null || true
 mkdir -p "$T/bin/lib" "$T/queue"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 
@@ -79,14 +80,15 @@ body1
 TIX
 ( cd "$T" && git add -A && git commit -qm init )
 
-HIST="$T/history.jsonl"
+mkdir -p "$T/governor"
+HIST="$T/governor/ticket-history.jsonl"
 # The worker reports api#66 via `.pr` but ALSO names its two siblings via `.prs[]` (a worker that
 # DOES report all its PRs, the discovery-from-gh path is covered by govern::find_all_prs directly,
 # not re-proven here).
 report='{"status":"resolved","pr":{"repo":"api","number":66,"url":"http://pr/66"},"prs":[{"repo":"alpha","number":281,"url":"http://pr/281"},{"repo":"web","number":266,"url":"http://pr/266"}],"lessonPatch":null,"newTickets":[]}'
 
 : > "$LANDED"; : > "$MERGE_ORDER"
-out="$( cd "$T" && printf '%s' "$report" | GOVERN_HISTORY_FILE="$HIST" bash "$T/bin/resolve-ticket.sh" 1 2>&1 )"
+out="$( cd "$T" && printf '%s' "$report" | bash "$T/bin/resolve-ticket.sh" 1 2>&1 )"
 rc=$?
 
 # A. every auto-merge-repo PR reached merge-pr.sh; the human-merge PR is surfaced as left-open

@@ -217,7 +217,7 @@ cat >> "$FAKE/queue/tickets.md" <<'TIX'
 
 ---
 TIX
-out="$(GOVERN_TICKETS_FILE="$FAKE/queue/tickets.md" bash "$FAKE/scripts/govern/dispatch.sh" --print-blocks 9,10,11,12 2>/dev/null)"
+out="$(bash "$FAKE/scripts/govern/dispatch.sh" --print-blocks 9,10,11,12 2>/dev/null)"
 assert_contains "$out" "keep the exact label form." "9a. an exact-label proposal is printed"
 assert_contains "$out" "take the labelled form." "9b. a labelled real proposal beats the placeholder beside it"
 assert_contains "$out" "(none found)" "9c. a placeholder-only ticket prints none found"

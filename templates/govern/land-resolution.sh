@@ -3,7 +3,7 @@
 #   delete the ## #N block, append newTickets[] (per-queue numbering = this file's max+1),
 #   commit + CAS-push to origin/main under BK_LOCK. No Claude context involved. This is the
 #   RESOLVE path that lands a ticket resolution. Two split-off siblings own the rest:
-#   context-budgets.sh handles the CLAUDE.md/learnings.md context-ratchet budgets, and
+#   doctor.sh reports the CLAUDE.md/learnings.md context-ratchet budgets, and
 #   lesson-route.sh applies a root-level lessonPatch (resolve-ticket.sh calls it right after
 #   this script's landing succeeds) — the three share nothing but the lib/common.sh helpers,
 #   and none of them calls another.
@@ -229,11 +229,11 @@ pr="$(printf '%s' "$report" | jq -r '
 # the slug later is fragile. Persist an explicit, greppable pointer to the cross-run history file
 # recording the PR(s) AND the promoted validation-summary path, so a resolved validation ticket keeps
 # a durable, machine-readable link to its evidence even though the block was deleted. Append-only,
-# best-effort (gitignored runtime state); honors GOVERN_HISTORY_FILE so tests can point it elsewhere.
+# best-effort (gitignored runtime state).
 # Only emitted when a validation summary was involved — ordinary code tickets already have their PR#
 # in the resolve-commit message (greppable via `git log`).
 if [[ -n "$vdoc_rel" ]]; then
-  HISTORY_FILE="${GOVERN_HISTORY_FILE:-$GOVERNOR_DIR/ticket-history.jsonl}"
+  HISTORY_FILE="$GOVERNOR_DIR/ticket-history.jsonl"
   pr_json="$(printf '%s' "$report" | jq -c '([ .pr ] + (.prs // [])) | map(select(. != null and ((.repo // "") != "")))' 2>/dev/null || echo '[]')"
   printf '{"ticket":%s,"status":"resolved","kind":"validation-evidence","prs":%s,"validationDoc":%s,"evidence":%s,"ts":%s}\n' \
     "$N" "$pr_json" "$(jq -Rn --arg s "$vdoc_rel" '$s')" "$(jq -Rn --arg s "$evidence" '$s')" "$(date +%s)" \

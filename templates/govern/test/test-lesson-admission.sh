@@ -33,14 +33,16 @@ BK="$DIR/../lesson-route.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not present"; exit 77; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 mk_ws_stub "$T"
-export GOVERN_QUEUE_DIR="$T"
 mkdir -p "$T/governor"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 
 LESSON='Never mutate an open PR with gh pr edit — it fails silently.'
 
-mk_tickets() { cat > "$T/tickets.md" <<'EOF'
+mk_tickets() { cat > "$T/queue/tickets.md" <<'EOF'
 # Tickets
 
 ## #9 — gh pr edit silently no-ops
@@ -91,7 +93,7 @@ rpt() { # <extra-jq-object>
 
 run() { # <report-json> <env-assignments...>  (a REFUSED landing exits 1 by design: tolerated here)
   local r="$1"; shift
-  printf '%s' "$r" | env GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" "$@" bash "$BK" 9 --title "gh pr edit silently no-ops" >/dev/null 2>/tmp/bk-log.$$ || true
+  printf '%s' "$r" | env GOVERN_NO_PUSH=1 "$@" bash "$BK" 9 --title "gh pr edit silently no-ops" >/dev/null 2>/tmp/bk-log.$$ || true
 }
 
 # ── 1. DEFAULTS: GOVERN_LESSON_EVICT is ON by default ──────────────────

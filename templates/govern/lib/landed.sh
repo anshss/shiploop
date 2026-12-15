@@ -27,12 +27,12 @@ govern::tree_matches_origin() { # <repo-dir> <branch>
 # (the slug convention can collide, and a ticket can resolve without this repo's half
 # actually merging), and a tree match alone proves nothing about the ticket lifecycle.
 # <tickets-file> defaults to the workspace's own queue; callers that already know their
-# root (reap.sh) pass it explicitly so an inherited GOVERN_TICKETS_FILE cannot redirect
+# root (reap.sh) pass it explicitly so an inherited workspace root cannot redirect
 # the check.
 govern::branch_is_landed() { # <repo-dir> <branch> <ticket> [tickets-file]
   local tickets
   [ -n "$3" ] || return 1
-  tickets="${4:-${GOVERN_TICKETS_FILE:-$GOVERN_LANDED_WS_ROOT/queue/tickets.md}}"
+  tickets="${4:-$GOVERN_LANDED_WS_ROOT/queue/tickets.md}"
   grep -qE "^##[[:space:]]*#${3}([^0-9]|$)" "$tickets" 2>/dev/null && return 1
   govern::tree_matches_origin "$1" "$2"
 }

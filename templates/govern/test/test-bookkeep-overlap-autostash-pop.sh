@@ -55,11 +55,12 @@ git init -q "$LC"; gitcfg "$LC"
 mk_ws_stub "$LC"   # hermetic scripts/lib/workspace.sh stub
 ( cd "$LC"
   git checkout -q -b main
-  printf '# Tickets\n\n## Open\n\n## #50 — overlap autostash-pop regression\n\n**Severity:** High\n\nbody\n\n---\n' > tickets.md
+  mkdir -p queue
+  printf '# Tickets\n\n## Open\n\n## #50 — overlap autostash-pop regression\n\n**Severity:** High\n\nbody\n\n---\n' > queue/tickets.md
   # A tracked govern SCRIPT standing in for spawn-worker.sh — committed once so a LATER edit to its
   # line2 is a dirty-but-tracked modification that OVERLAPS an origin-side advance of the same line.
   printf 'script line1\nSHARED-BASE-LINE2\nscript line3\n' > spawn-worker.sh
-  git add tickets.md spawn-worker.sh; git commit -q -m init
+  git add queue/tickets.md spawn-worker.sh; git commit -q -m init
   git remote add origin "$ORIGIN"; git push -q -u origin main
 ) >/dev/null 2>&1
 
@@ -82,7 +83,7 @@ assert_contains "$(cd "$LC" && git status --porcelain)" " M spawn-worker.sh" "A 
 report='{"status":"resolved","pr":{"repo":"alpha","number":50,"url":"u"},"newTickets":[]}'
 set +e
 out="$( cd "$LC" && printf '%s' "$report" \
-  | GOVERN_WS_ROOT="$LC" GOVERN_TICKETS_FILE="$LC/tickets.md" bash "$BK" 50 2>&1 )"
+  | GOVERN_WS_ROOT="$LC" bash "$BK" 50 2>&1 )"
 rc=$?
 set -e
 assert_eq "$rc" "0" "A: bookkeep exits 0 despite the overlapping-same-file autostash-pop conflict"
@@ -98,7 +99,7 @@ assert_eq "$probe_rc" "0" "A: a follow-up git add+commit succeeds (shared checko
 
 # The ticket-block delete must have actually LANDED on origin/main.
 V="$A/verify"; git clone -q "$ORIGIN" "$V" >/dev/null 2>&1
-printf '%s' "$(cat "$V/tickets.md")" | grep -q '## #50 ' && f=1 || f=0
+printf '%s' "$(cat "$V/queue/tickets.md")" | grep -q '## #50 ' && f=1 || f=0
 assert_eq "$f" "0" "A: ticket #50 block deleted on origin/main (push succeeded despite the wedge scenario)"
 assert_eq "$([[ -f "$V/local-artifact.md" ]] && echo yes || echo no)" "yes" "A: earlier unpushed commit reached origin (not lost)"
 

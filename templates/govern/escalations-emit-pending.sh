@@ -26,7 +26,7 @@ fi
 govern::require jq
 
 RUN_ID="${1:-}"
-OUT="${GOVERN_PENDING_FILE:-$GOVERNOR_DIR/pending-escalations.json}"
+OUT="$GOVERNOR_DIR/pending-escalations.json"
 
 # Collect open entries that are genuinely unanswered (Answer is still the placeholder).
 pending="$(govern::escalations_open_ndjson | jq -s '

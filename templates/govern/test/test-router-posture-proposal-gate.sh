@@ -27,10 +27,13 @@ command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 required by the hook
   { echo "SKIP: router-posture-guard.sh not resolvable in this layout"; exit 0; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 mk_ws_stub "$T"   # scripts/lib/workspace.sh -> META_ROOT="$T"
 
 mkdir -p "$T/hooks" "$T/queue" "$T/scripts/govern/lib"
-clear_fanout() { rm -f "${TMPDIR:-/tmp}/metarepo-router-posture-worker-fanout-$1" 2>/dev/null || true; }
+clear_fanout() { rm -f "${TMPDIR:-/tmp}/shiploop-$1/router-posture-worker-fanout" 2>/dev/null || true; }
 cp "$GOVERN_HOOKS_DIR/router-posture-guard.sh" "$T/hooks/router-posture-guard.sh"
 GUARD="$T/hooks/router-posture-guard.sh"
 

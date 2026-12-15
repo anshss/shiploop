@@ -168,7 +168,6 @@ EOF2
   git -C "$t/alpha" config user.email t@t; git -C "$t/alpha" config user.name t
   echo "retry = 5" > "$t/alpha/retry.conf"; git -C "$t/alpha" add -A; git -C "$t/alpha" commit -qm init >/dev/null
   export GOVERN_WS_ROOT="$t"
-  export GOVERN_QUEUE_DIR="$t/queue"
   export WORKTREE_ASSUME_YES=1 WORKTREE_FREE_GB_OVERRIDE=10
 }
 run_in() { ( cd "$CASE_T" && env "$@" ) 2>/dev/null; }        # stdout only
@@ -362,13 +361,13 @@ assert_eq "$(decision "$out")" "deny" "5. a worker spawning a worker is still de
 # ── 6. the steer guard ────────────────────────────────────────────────────────────────────────
 steer_registry=""
 steer() { # <subagent_type> -> the session's worker-address registry, one entry per line
-  rm -f "$TMPDIR/metarepo-advisor-steer-workers-steerprof"
+  rm -f "${TMPDIR:-/tmp}/shiploop-steerprof/advisor-steer-workers"
   python3 -c '
 import json, sys
 print(json.dumps({"tool_name": "Agent", "session_id": "steerprof", "transcript_path": "/tmp/driver.jsonl",
                   "tool_input": {"subagent_type": sys.argv[1], "name": sys.argv[2], "prompt": "resolve it", "description": "dispatch"}}))
 ' "$1" "$2" | GOVERN_STEER_CAP=12 bash "$FAKE/scripts/advisor-steer-guard.sh" >/dev/null 2>&1
-  cat "$TMPDIR/metarepo-advisor-steer-workers-steerprof" 2>/dev/null
+  cat "${TMPDIR:-/tmp}/shiploop-steerprof/advisor-steer-workers" 2>/dev/null
 }
 assert_eq "$(steer worker-retry worker-7)" "worker-7" "6. a named worker-retry dispatch is recorded like a worker's"
 assert_eq "$(steer worker-retry "")" "worker-retry

@@ -17,7 +17,6 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 mk_sandbox() { # <root> -> writes resolve-ticket.sh + stubs into <root>/bin, tickets.md into <root>/queue
   local root="$1"
   mk_ws_stub "$root" "" "web"            # web = PR-only AND local-first (always a REPOS member, unlike an unmentioned custom repo)
-  export GOVERN_QUEUE_DIR="$root/queue"
   mkdir -p "$root/bin/lib" "$root/queue"
   ( cd "$root" && git init -q && git config user.email t@t && git config user.name t )
   cp "$RT" "$root/bin/resolve-ticket.sh"

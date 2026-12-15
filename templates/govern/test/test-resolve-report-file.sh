@@ -32,7 +32,6 @@ setup_case() { # sets CASE_T (call un-subshelled: mk_ws_stub exports must reach 
   CASE_T="$(mktemp -d)"
   local t="$CASE_T"
   mk_ws_stub "$t"
-  export GOVERN_QUEUE_DIR="$t/queue"
   export GOVERN_ALLOW_EMPTY_RESOLVE=1
   mkdir -p "$t/bin/lib" "$t/queue" "$t/governor/reports"
   git -C "$t" init -q -b main
@@ -49,9 +48,9 @@ setup_case() { # sets CASE_T (call un-subshelled: mk_ws_stub exports must reach 
 run_rt() { # <root> <stdin-text|-> -> combined output; "-" means an empty stdin
   local t="$1" in="$2"
   if [[ "$in" == "-" ]]; then
-    ( cd "$t" && GOVERN_INDEX=0 bash "$t/bin/resolve-ticket.sh" 9 </dev/null 2>&1 )
+    ( cd "$t" && bash "$t/bin/resolve-ticket.sh" 9 </dev/null 2>&1 )
   else
-    ( cd "$t" && printf '%s' "$in" | GOVERN_INDEX=0 bash "$t/bin/resolve-ticket.sh" 9 2>&1 )
+    ( cd "$t" && printf '%s' "$in" | bash "$t/bin/resolve-ticket.sh" 9 2>&1 )
   fi
 }
 block_present() { grep -qE '^##[[:space:]]+#9([^0-9]|$)' "$1/queue/tickets.md"; }

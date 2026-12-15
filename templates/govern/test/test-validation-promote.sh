@@ -17,13 +17,16 @@ SWEEP="$GOVERN_HOOKS_DIR/ticket-sweep-reminder.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 mk_ws_stub "$T"
-export GOVERN_QUEUE_DIR="$T"     # keep this fixture's tickets.md at the sandbox root
+export # keep this fixture's tickets.md at the sandbox root
 mkdir -p "$T/governor" "$T/.claude/shiploop/validation"
 source "$DIR/../lib/common.sh"   # helpers bound to the temp WS_ROOT
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 
-mk_tickets() { cat > "$T/tickets.md" <<'EOF'
+mk_tickets() { cat > "$T/queue/tickets.md" <<'EOF'
 # Tickets
 
 ## #40 — VALIDATION: does cross-provider restore round-trip
@@ -49,8 +52,7 @@ HIST="$T/governor/ticket-history.jsonl"
 # ── 1. PASS validation → promote summary + record pointer ──
 mk_tickets; : > "$HIST"
 rpt='{"status":"resolved","pr":{"repo":"alpha","number":99,"url":"https://x/99"},"newTickets":[],"lessonPatch":null,"validation":{"required":true,"ranLiveTest":true,"evidence":"deploy 3045 → snapshot snap_x → restore on api; sha256 byte-identical — PASS"}}'
-GOVERN_NO_PUSH=1 GOVERN_HISTORY_FILE="$HIST" GOVERN_TICKETS_FILE="$T/tickets.md" \
-  printf '%s' "$rpt" | bash "$BK" 40 >/dev/null 2>&1
+GOVERN_NO_PUSH=1 printf '%s' "$rpt" | bash "$BK" 40 >/dev/null 2>&1
 vfile="$T/.claude/shiploop/validation/ticket-40-validation-does-cross-provider-restore-round-trip.md"
 assert_eq "$(test -f "$vfile" && echo y || echo n)" "y" "promote: validation summary written at ticket-40-<slug>.md"
 assert_contains "$(cat "$vfile" 2>/dev/null)" "byte-identical — PASS" "promote: summary carries validation.evidence verdict"
@@ -68,8 +70,7 @@ assert_contains "$ptr" "validation-evidence" "pointer: history entry tagged kind
 
 # ── 2. ordinary ticket (no live test) → NO promotion, NO pointer ──
 mk_tickets; : > "$HIST"
-GOVERN_NO_PUSH=1 GOVERN_HISTORY_FILE="$HIST" GOVERN_TICKETS_FILE="$T/tickets.md" \
-  printf '{"status":"resolved","pr":{"repo":"alpha","number":7},"newTickets":[],"lessonPatch":null,"validation":null}' | bash "$BK" 41 >/dev/null 2>&1
+GOVERN_NO_PUSH=1 printf '{"status":"resolved","pr":{"repo":"alpha","number":7},"newTickets":[],"lessonPatch":null,"validation":null}' | bash "$BK" 41 >/dev/null 2>&1
 assert_eq "$(ls "$T/.claude/shiploop/validation"/ticket-41-* 2>/dev/null | wc -l | tr -d ' ')" "0" "no-promote: ordinary ticket writes no validation summary"
 assert_eq "$(grep '"ticket":41' "$HIST" 2>/dev/null | wc -l | tr -d ' ')" "0" "no-promote: ordinary ticket writes no pointer"
 
@@ -78,8 +79,7 @@ mk_tickets; : > "$HIST"
 hand="$T/.claude/shiploop/validation/ticket-40-validation-does-cross-provider-restore-round-trip.md"
 printf 'HAND-AUTHORED — do not overwrite\n' > "$hand"
 ( cd "$T" && git add -A && git commit -q -m hand >/dev/null 2>&1 )
-GOVERN_NO_PUSH=1 GOVERN_HISTORY_FILE="$HIST" GOVERN_TICKETS_FILE="$T/tickets.md" \
-  printf '%s' "$rpt" | bash "$BK" 40 >/dev/null 2>&1
+GOVERN_NO_PUSH=1 printf '%s' "$rpt" | bash "$BK" 40 >/dev/null 2>&1
 assert_eq "$(cat "$hand")" "HAND-AUTHORED — do not overwrite" "no-clobber: existing summary left untouched"
 assert_contains "$(grep '"validationDoc"' "$HIST" 2>/dev/null || true)" "ticket-40-validation-does-cross-provider-restore-round-trip.md" "no-clobber: pointer still recorded for the existing summary"
 
@@ -96,7 +96,7 @@ WT="$(mktemp -d)"
 ( cd "$WT" && git init -q && printf 'logs/investigations/\n' > .gitignore && mkdir -p logs/investigations/ticket-41 \
   && printf 'PNGDATA' > logs/investigations/ticket-41/shot.png )
 rpt='{"status":"resolved","pr":{"repo":"alpha","number":8},"newTickets":[],"lessonPatch":null,"validation":{"required":true,"ranLiveTest":true,"evidence":"PASS, screenshot logs/investigations/ticket-41/shot.png"}}'
-printf '%s' "$rpt" | GOVERN_EVIDENCE_ROOT="$WT" GOVERN_NO_PUSH=1 GOVERN_HISTORY_FILE="$HIST" GOVERN_TICKETS_FILE="$T/tickets.md" bash "$BK" 41 >/dev/null 2>&1
+printf '%s' "$rpt" | GOVERN_EVIDENCE_ROOT="$WT" GOVERN_NO_PUSH=1 bash "$BK" 41 >/dev/null 2>&1
 rm -rf "$WT"
 attf=".claude/shiploop/validation/ticket-41-ordinary-code-fix/logs/investigations/ticket-41/shot.png"
 assert_eq "$(cat "$T/$attf" 2>/dev/null)" "PNGDATA" "attach: the cited screenshot is readable from the sink after the worktree is gone"

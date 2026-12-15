@@ -68,8 +68,6 @@ Observed: something.
 
 ---
 EOF
-
-export GOVERN_TICKETS_FILE="$TICKETS"
 export GOVERN_PREGATE_LIVE_ROOT="$REPO"
 export GOVERN_PREGATE_SYNC_TOOL="$REPO/scripts/govern/sync-templates.sh"
 export GOVERN_TEMPLATE_DIR="$TPL"

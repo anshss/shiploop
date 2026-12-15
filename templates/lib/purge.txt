@@ -153,3 +153,23 @@ scripts/tail.sh
 scripts/worktree/exec.sh
 scripts/worktree/main.sh
 .claude/commands/flows.md
+
+# #301 (2026-12-15): the health-command fold. config-check.sh's checks moved into doctor.sh
+# (the "govern config" section) and context-budgets.sh's budget checks moved there too; both
+# standalone scripts are gone. The claudemd-trim classification itself stays live via
+# govern:trim and /shiploop:compress.
+scripts/govern/config-check.sh
+scripts/govern/context-budgets.sh
+
+# #301 (2026-12-15): dead workspace state nothing in the hub writes or reads any more. These are
+# runtime/state files, not mechanism files — the purge keeps the entries so every writer run
+# still sweeps them from an already-scaffolded workspace. Copied operator files are NOT listed:
+# governor/decisions-log.md and governor/improvements.md stopped being SEEDED this release but
+# copies already in a workspace are workspace-owned and stay.
+governor/.claude-real-bin
+governor/.run-id
+governor/pending-waits.json
+governor/.sync-port-fail-counts
+logs/govern/lever-events.jsonl
+logs/govern/last-session.md
+logs/govern/.batch-current

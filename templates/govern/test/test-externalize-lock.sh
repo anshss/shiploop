@@ -38,8 +38,9 @@ wsp_is_merge_repo() { [ "\$1" = alpha ]; }
 wsp_repo_slug() { printf '%s/%s' "\$GITHUB_ORG" "\$1"; }
 wsp_repo_localdir() { printf '%s/%s' "\$META_ROOT" "\$1"; }
 EOF
+mkdir -p "$T/queue"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
-cat > "$T/tickets.md" <<'EOF'
+cat > "$T/queue/tickets.md" <<'EOF'
 # Tickets
 
 ## #1 — an alpha bug a stranger could fix
@@ -71,9 +72,7 @@ printf '## Open\n\n## Resolved\n' > "$T/governor/escalations.md"
 ( cd "$T" && git add -A && git commit -q -m init )
 
 export GOVERN_WS_ROOT="$T"
-export GOVERN_TICKETS_FILE="$T/tickets.md"
-export GOVERN_EXTERNALIZE_REVIEW_FILE="$T/tickets-externalize-review.md"
-export GOVERN_EXTERNALIZED_FILE="$T/externalized.md"
+mkdir -p "$T/queue" 2>/dev/null || true
 export GOVERN_EXTERNALIZE_REPO="acme/alpha-oss"
 export GOVERN_EXTERNALIZE_SUBREPO="alpha"
 export GOVERN_NO_PUSH=1
@@ -90,11 +89,11 @@ rpt 2 | bash "$BK" 2 >/dev/null 2>&1 &
 bg_reap "$!"
 wait
 
-heads="$(grep -oE '^## #[0-9]+' "$T/tickets.md" | tr '\n' ' ')"
-assert_eq "$(grep -c '^## #1 ' "$T/tickets.md")" "0" "race: #1 staged OUT of tickets.md (not corrupted)"
-assert_eq "$(grep -c '^## #2 ' "$T/tickets.md")" "0" "race: #2 resolved and deleted (NOT clobbered by the stage)"
-assert_eq "$(grep -c '^## #3 ' "$T/tickets.md")" "1" "race: #3 untouched"
+heads="$(grep -oE '^## #[0-9]+' "$T/queue/tickets.md" | tr '\n' ' ')"
+assert_eq "$(grep -c '^## #1 ' "$T/queue/tickets.md")" "0" "race: #1 staged OUT of tickets.md (not corrupted)"
+assert_eq "$(grep -c '^## #2 ' "$T/queue/tickets.md")" "0" "race: #2 resolved and deleted (NOT clobbered by the stage)"
+assert_eq "$(grep -c '^## #3 ' "$T/queue/tickets.md")" "1" "race: #3 untouched"
 assert_contains "$heads" "#3" "tickets.md still structurally intact after the concurrent stage + resolve"
-assert_contains "$(cat "$T/tickets-externalize-review.md")" "## #1 —" "race: #1's block landed in the review queue, not lost"
+assert_contains "$(cat "$T/queue/tickets-externalize-review.md")" "## #1 —" "race: #1's block landed in the review queue, not lost"
 
 assert_done

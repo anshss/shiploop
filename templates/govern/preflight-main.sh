@@ -44,14 +44,13 @@ behind="${behind:-0}"; ahead="${ahead:-0}"
 # `git pull --ff-only` (behind-only) and `git pull --rebase` (diverged) abort with "cannot pull with
 # rebase: You have unstaged changes". git surfaces this as a pull failure, which the divergence path
 # below would otherwise MISREPORT as a rebase conflict that 'cascades un-mergeable PRs'. The usual
-# culprit is a tracked governor runtime artifact left uncommitted (governor/improvements.md from the
-# self-improvement step). Distinguish + handle it here BEFORE any pull, so the run never self-blocks
+# culprit is a tracked governor runtime artifact left uncommitted (governor/escalations.md from a
+# crash between its write and its commit). Distinguish + handle it here BEFORE any pull, so the run never self-blocks
 # on its own output and a genuine conflict still reports the real cause.
 if [[ "$behind" != "0" ]] && [[ -n "$(git -C "$d" status --porcelain 2>/dev/null)" ]]; then
   # Known governor runtime artifacts the harness writes to main. Anything OUTSIDE this allowlist is
   # unexpected — don't silently commit it; halt with the actionable cause instead.
   # Allowlist of governor runtime artifacts a run legitimately writes to main:
-  #   - governor/improvements.md          — the self-improvement notes writer
   #   - governor/.ticket-seq              — the monotonic ticket seq high-water mark; a crash
   #                                         between the bump and its commit leaves it dirty
   #   - governor/escalations.md           — file_open_escalation / park writers commit same-step
@@ -70,7 +69,7 @@ if [[ "$behind" != "0" ]] && [[ -n "$(git -C "$d" status --porcelain 2>/dev/null
   # afterwards. Each pathspec is best-effort: a path that isn't dirty is a harmless no-op.
   ( cd "$d"
     _pf_paths=()
-    for p in governor/improvements.md governor/.ticket-seq governor/escalations.md governor/pending-escalations.json; do
+    for p in governor/.ticket-seq governor/escalations.md governor/pending-escalations.json; do
       git add -- "$p" 2>/dev/null && _pf_paths+=("$p") || true
     done
     # Sweep-guard: commit ONLY the allowlist paths that exist (pathspec), never a bare

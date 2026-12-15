@@ -17,8 +17,11 @@ set +e
 VR="$DIR/../validation-record.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 mk_ws_stub "$T"
-export GOVERN_QUEUE_DIR="$T"     # keep tickets.md at the sandbox root (govern::meta_root needs a
+export # keep tickets.md at the sandbox root (govern::meta_root needs a
                                   # real dir + a git toplevel to resolve against; mirrors
                                   # test-validation-promote.sh's fixture exactly)
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )

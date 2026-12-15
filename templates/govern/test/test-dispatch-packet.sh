@@ -79,7 +79,6 @@ EOF
   echo "retry = 5" > "$t/alpha/retry.conf"; git -C "$t/alpha" add -A; git -C "$t/alpha" commit -qm init >/dev/null
 
   export GOVERN_WS_ROOT="$t"
-  export GOVERN_QUEUE_DIR="$t/queue"
   export WORKTREE_ASSUME_YES=1 WORKTREE_FREE_GB_OVERRIDE=10
 }
 run_dp() { local errfile; errfile="$(mktemp)"; ( cd "$CASE_T" && bash "$DP" "$@" ) 2>"$errfile"; local rc=$?; rm -f "$errfile"; return $rc; }

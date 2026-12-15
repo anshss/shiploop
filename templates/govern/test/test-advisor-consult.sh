@@ -52,11 +52,10 @@ run() { # <env=val ...> -- <script args...>. GOVERN_ADVISOR/GOVERN_ADVISOR_SESSI
   # BSD `env` (macOS) stops parsing options at the first NAME=VALUE: every `-u` MUST precede all
   # assignments, unlike GNU env which tolerates either order.
   env -u CLAUDE_CODE_SESSION_ID -u GOVERN_ADVISOR_SESSION_KEY -u GOVERN_ADVISOR -u GOVERN_ADVISOR_BUDGET \
-      GOVERN_WS_ROOT="$TMP" GOVERN_LOG_ROOT="$TMP/logs" \
-      ${envs[@]+"${envs[@]}"} "$SCRIPT" "$@" 2>"$ERR"
+      GOVERN_WS_ROOT="$TMP" ${envs[@]+"${envs[@]}"} "$SCRIPT" "$@" 2>"$ERR"
 }
 
-LEDGER_701="$TMP/logs/ticket-701/advisor.jsonl"
+LEDGER_701="$TMP/logs/govern/ticket-701/advisor.jsonl"
 
 # ── 1. kill switch default OFF -> deny "disabled", writes NOTHING ────────────────────────────────
 rc=0; out="$(run -- claim 701)" || rc=$?
@@ -118,7 +117,7 @@ assert_contains "$out" '"maxTokens":1500' "8b. GOVERN_ADVISOR_MAX_TOKENS overrid
 # ── 9. record closes the entry with what came back ────────────────────────────────────────────────
 run GOVERN_ADVISOR=1 GOVERN_ADVISOR_SESSION_KEY=SESS-H -- claim 760 >/dev/null
 run GOVERN_ADVISOR=1 GOVERN_ADVISOR_SESSION_KEY=SESS-H -- record 760 1 --model opus --tokens 1234 --answer "use govern::retry_class for this" >/dev/null
-rec="$(jq -c 'select(.event=="record")' "$TMP/logs/ticket-760/advisor.jsonl")"
+rec="$(jq -c 'select(.event=="record")' "$TMP/logs/govern/ticket-760/advisor.jsonl")"
 assert_contains "$rec" '"model":"opus"' "9a. the closing row records the model that answered"
 assert_contains "$rec" '"tokens":1234' "9b. and the tokens used"
 assert_contains "$rec" "use govern::retry_class for this" "9c. and the answer summary"

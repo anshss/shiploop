@@ -21,8 +21,7 @@ command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed (neutral_branc
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"          # alpha auto-mergeable, org acme
-export GOVERN_TICKETS_FILE=/dev/null
-export GOVERN_VIS_CACHE="$T/.vis"   # isolate the visibility cache to this test
+export # isolate the visibility cache to this test
 source "$COMMON"
 
 # ── 1. neutral_branch ────────────────────────────────────────────────────────
@@ -48,28 +47,28 @@ echo '[]'
 EOF
 chmod +x "$T/bin/gh"
 
-rm -f "$T/.vis"; printf 'public\n' > "$T/gh-vis"
+rm -f "$T/governor/.repo-visibility"; printf 'public\n' > "$T/gh-vis"
 if PATH="$T/bin:$PATH" govern::repo_is_public alpha; then assert_eq ok ok "repo_is_public: gh visibility=public ⇒ public"
 else assert_eq public private "repo_is_public: gh visibility=public ⇒ public"; fi
 
-rm -f "$T/.vis"; printf 'private\n' > "$T/gh-vis"
+rm -f "$T/governor/.repo-visibility"; printf 'private\n' > "$T/gh-vis"
 if PATH="$T/bin:$PATH" govern::repo_is_public alpha; then assert_eq private public "repo_is_public: gh visibility=private ⇒ private"
 else assert_eq ok ok "repo_is_public: gh visibility=private ⇒ private"; fi
 
 # (c) FAIL-SAFE: a gh failure (empty output) ⇒ PRIVATE (current behavior), never a blind flip to public.
-rm -f "$T/.vis"; : > "$T/gh-vis"
+rm -f "$T/governor/.repo-visibility"; : > "$T/gh-vis"
 if PATH="$T/bin:$PATH" govern::repo_is_public alpha 2>/dev/null; then assert_eq public-on-error private-on-error "repo_is_public: gh failure ⇒ PRIVATE (fail-safe)"
 else assert_eq ok ok "repo_is_public: gh failure ⇒ PRIVATE (fail-safe, current behavior preserved)"; fi
 
 # (d) cache: a second call for the same repo must NOT re-hit gh (once per run per repo).
-rm -f "$T/.vis"; printf 'public\n' > "$T/gh-vis"
+rm -f "$T/governor/.repo-visibility"; printf 'public\n' > "$T/gh-vis"
 PATH="$T/bin:$PATH" govern::repo_is_public alpha >/dev/null 2>&1 || true
 printf 'private\n' > "$T/gh-vis"   # flip the source; a cached read must still say public
 if PATH="$T/bin:$PATH" govern::repo_is_public alpha; then assert_eq ok ok "repo_is_public: result is cached per run (second call ignores flipped gh)"
 else assert_eq cached-public re-queried "repo_is_public: result is cached per run"; fi
 
 # ── 3. ticket_branch ─────────────────────────────────────────────────────────
-rm -f "$T/.vis"
+rm -f "$T/governor/.repo-visibility"
 # seed the visibility cache: alpha public, web private (the knob is gone; the cache is the seam).
 mkdir -p "${GOVERN_RUN_DIR:-$T/governor}" 2>/dev/null || true
 _vis="${_GOVERN_VIS_CACHE:-}"
@@ -117,9 +116,9 @@ jq -n --arg h "$nbranch" '{user:{login:"acme"},head:{ref:$h,repo:{owner:{login:"
 run_guard() { # sets rc,out ; env passed as leading VAR=val args
   : > "$T/merge.log"
   set +e
-  out="$(unset _GOVERN_OWN_LOGIN; env "$@" PATH="$T/bin:$PATH" GOVERN_WS_ROOT="$T" GOVERN_VIS_CACHE="$T/.vg" GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; rc=$?
+  out="$(unset _GOVERN_OWN_LOGIN; env "$@" PATH="$T/bin:$PATH" GOVERN_WS_ROOT="$T" GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; rc=$?
   set -e
-  rm -f "$T/.vg"
+  rm -f "$T/governor/.repo-visibility"
 }
 
 # PUBLIC repo (knob) → neutral branch ALLOWED.

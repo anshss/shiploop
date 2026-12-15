@@ -91,7 +91,6 @@ fi
 # (hermetic tests, manual override) always wins, and every failure path falls back to the local
 # TICKETS_FILE instead of aborting.
 authoritative_tickets_file() {
-  if [[ -n "${GOVERN_TICKETS_FILE:-}" ]]; then printf '%s' "$GOVERN_TICKETS_FILE"; return 0; fi
   local common main
   common="$(git -C "$WS_ROOT" rev-parse --git-common-dir 2>/dev/null)" || { printf '%s' "$TICKETS_FILE"; return 0; }
   case "$common" in /*) : ;; *) common="$WS_ROOT/$common" ;; esac

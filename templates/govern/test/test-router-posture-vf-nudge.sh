@@ -38,7 +38,7 @@ print(json.dumps({
 ' "$1" "$2" "$3" "$4"
 }
 
-clear_counter() { rm -f "${TMPDIR:-/tmp}/metarepo-router-posture-guard-$1" 2>/dev/null || true; }
+clear_counter() { rm -f "${TMPDIR:-/tmp}/shiploop-$1/router-posture-guard" 2>/dev/null || true; }
 
 # ── 1. unwrapped npm test fires the vf nudge ────────────────────────────────
 sid="vfnudge-unwrapped-1"; clear_counter "$sid"

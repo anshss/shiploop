@@ -77,8 +77,8 @@ fi
 # above it. Skipped when the seq file is absent: with no high-water mark on disk the allocator derives
 # everything from the file, so "above seq" is meaningless. Headings inside ``` fences are ignored (a
 # quoted heading is evidence, not a filing), same as the duplicate-heading pass.
-if [[ -f "${GOVERN_TICKET_SEQ_FILE:-$GOVERNOR_DIR/.ticket-seq}" ]]; then
-  seq_val="$(tr -dc '0-9' < "${GOVERN_TICKET_SEQ_FILE:-$GOVERNOR_DIR/.ticket-seq}" 2>/dev/null)"
+if [[ -f "$GOVERNOR_DIR/.ticket-seq" ]]; then
+  seq_val="$(tr -dc '0-9' < "$GOVERNOR_DIR/.ticket-seq" 2>/dev/null)"
   seq_val="${seq_val:-0}"
   seq_over="$(awk -v seq="$seq_val" '
     /^```/ { infence = !infence; next }

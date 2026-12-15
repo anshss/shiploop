@@ -30,9 +30,10 @@ PDC="$DIR/../pre-dispatch-check.sh"
 [[ -f "$PDC" ]] || { echo "SKIP: pre-dispatch-check.sh not found"; exit 77; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+
 mk_ws_stub "$T"
 mkdir -p "$T/queue"
-export GOVERN_QUEUE_DIR="$T/queue"   # TICKETS_FILE is $GOVERN_QUEUE_DIR/tickets.md
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 
 cat > "$T/queue/tickets.md" <<'TIX'
@@ -91,10 +92,10 @@ assert_contains "$out50" "proceed" "6. ...while the blocker itself still dispatc
 # The counter's only input is governor/ticket-history.jsonl, written by resolve-ticket.sh and by
 # spawn-worker's own ledger. Drive it to threshold with real rows and assert the gate fires; then
 # prove a clean history (and a streak a `resolved` outcome broke) does NOT withhold a dispatch.
-HIST="$T/hist.jsonl"
+HIST="$T/governor/ticket-history.jsonl"
 mkdir -p "$T/governor"
 esc_count() { grep -c '^### #50 ' "$T/governor/escalations.md" 2>/dev/null | tr -d ' '; }
-run_streak() { ( cd "$T" && GOVERN_HISTORY_FILE="$HIST" GOVERN_ESCALATIONS_FILE="$T/governor/escalations.md"                   bash "$PDC" 50 2>/dev/null ); }
+run_streak() { ( cd "$T" && bash "$PDC" 50 2>/dev/null ); }
 
 printf '## Open
 
@@ -145,6 +146,7 @@ assert_contains "$(run_streak)" "proceed" "7. the streak is keyed PER ITEM (anot
 # missing) fails OPEN, which is what every other case in this file already exercises.
 X="$(mktemp -d)"; trap 'rm -rf "$T" "$X"' EXIT
 git init -q --bare "$X/origin.git"
+mk_ws_stub "$X/ws"
 mkdir -p "$X/ws/queue"
 ( cd "$X/ws" && git init -q && git config user.email t@t && git config user.name t
   printf '# Tickets
@@ -174,7 +176,7 @@ Done when: done.
 ' > queue/tickets.md
   git add -A && git commit -qm "restore locally" >/dev/null ) >/dev/null 2>&1
 
-out60="$( cd "$X/ws" && GOVERN_QUEUE_DIR="$X/ws/queue" GOVERN_NO_PUSH=0 bash "$PDC" 60 2>/dev/null )"
+out60="$( cd "$X/ws" && GOVERN_WS_ROOT="$X/ws" GOVERN_NO_PUSH=0 bash "$PDC" 60 2>/dev/null )"
 assert_contains "$out60" "skip" "8. an item no longer on origin/main is skipped (a peer already landed it)"
 assert_contains "$out60" "origin/main" "8. ...and the verdict says so"
 

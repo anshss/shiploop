@@ -164,6 +164,8 @@ run_suite() {
   # and pending-sync markers resolve against the OUTER workspace. assert.sh
   # sweeps the same knob per test; this covers the run before any test starts.
   unset META_ROOT
+  # Every test also gets /dev/null on stdin (run_one): the order file is bound
+  # to each test's stdin, so a stdin-reading test would eat the next name.
 
   # Default: ON for a full run, OFF for a shard run; an explicit value always wins.
   if [ -z "$order_check" ]; then
@@ -233,7 +235,9 @@ run_suite() {
 
   run_one() { # <name> <log_dir>
     local name="$1" ld="$2" rc=0
-    bash "$suite_dir/$name.sh" > "$ld/$name.log" 2>&1 || rc=$?
+    # </dev/null: a test's stdin is the runner's order file (`done < "$sel"`),
+    # so a test that reads stdin would consume the next test's name.
+    bash "$suite_dir/$name.sh" </dev/null > "$ld/$name.log" 2>&1 || rc=$?
     printf '%s\n' "$rc" > "$ld/$name.rc"
     sweep_orphans "$name" "$ld"
     return 0

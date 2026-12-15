@@ -106,11 +106,21 @@ case "$transcript_path" in */subagents/*) exit 0 ;; esac
 
 # Per-session state, keyed the same sanitised way router-posture-guard.sh keys its own counters
 # (never trust a session id into a path unescaped). Two files: the addresses of the workers this
-# session dispatched, and the running steer count.
+# session dispatched, and the running steer count. Both live inside this session's own state dir
+# ("$TMPDIR/shiploop-<safe_sid>/"), which the SessionEnd hook removes whole, so the registry no
+# longer outlives its session.
 safe_sid="$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9._-' '_')"
 [ -n "$safe_sid" ] || safe_sid="nosession"
-registry="${TMPDIR:-/tmp}/metarepo-advisor-steer-workers-${safe_sid}"
-counter="${TMPDIR:-/tmp}/metarepo-advisor-steer-count-${safe_sid}"
+# shellcheck source=../lib/session-state.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/lib/session-state.sh" 2>/dev/null \
+  || source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/session-state.sh" 2>/dev/null \
+  || true
+declare -f session_state_dir >/dev/null 2>&1 \
+  || session_state_dir() { printf '%s' "${TMPDIR:-/tmp}/shiploop-$1"; }
+_sstate="$(session_state_dir "$safe_sid")"
+mkdir -p "$_sstate" 2>/dev/null || true
+registry="$_sstate/advisor-steer-workers"
+counter="$_sstate/advisor-steer-count"
 
 # --- record a worker dispatch's address ---------------------------------------------------------
 if [ "$tool_name" = "Agent" ]; then

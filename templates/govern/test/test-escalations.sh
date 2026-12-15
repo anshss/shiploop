@@ -8,10 +8,13 @@ EMIT="$DIR/../escalations-emit-pending.sh"
 APPLY="$DIR/../escalations-apply-answers.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 mk_ws_stub "$T"  # hermetic workspace stub (independent of the live workspace.sh)
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 
-cat > "$T/tickets.md" <<'EOF'
+cat > "$T/queue/tickets.md" <<'EOF'
 # Tickets
 ---
 ## #5 — keep-manual one
@@ -40,7 +43,7 @@ body of nine
 ---
 EOF
 
-cat > "$T/tickets-parked.md" <<'EOF'
+cat > "$T/queue/tickets-parked.md" <<'EOF'
 # Parked tickets — governor will NOT pick these up
 
 ---
@@ -53,7 +56,7 @@ old parked body
 EOF
 
 # #5 deferred, #6 mitigated, #7 do-the-work + make-a-rule, #8 unanswered (placeholder), #9 keep-open
-cat > "$T/escalations.md" <<'EOF'
+cat > "$T/governor/escalations.md" <<'EOF'
 # Escalations
 
 ## Open
@@ -100,14 +103,9 @@ cat > "$T/escalations.md" <<'EOF'
 ## Resolved
 EOF
 
-cp "$DIR/../../../governor/preferences.md" "$T/preferences.md" 2>/dev/null || printf '# Governor preferences\n' > "$T/preferences.md"
+cp "$DIR/../../../governor/preferences.md" "$T/governor/preferences.md" 2>/dev/null || printf '# Governor preferences\n' > "$T/governor/preferences.md"
 
 env_common=(
-  GOVERN_TICKETS_FILE="$T/tickets.md"
-  GOVERN_TICKETS_PARKED_FILE="$T/tickets-parked.md"
-  GOVERN_ESCALATIONS_FILE="$T/escalations.md"
-  GOVERN_PREFERENCES_FILE="$T/preferences.md"
-  GOVERN_PENDING_FILE="$T/pending.json"
   GOVERN_BOOKKEEP_LOCK="$T/bk.lock"
   GOVERN_NO_PUSH=1
 )
@@ -115,9 +113,9 @@ env_common=(
 # ── emit-pending: only the genuinely unanswered entry (#8) should appear ──────────────────
 cnt="$(env "${env_common[@]}" bash "$EMIT" run-test 2>/dev/null)"
 assert_eq "$cnt" "1" "emit-pending counts only the unanswered open entry (#8)"
-tickets_in_json="$(jq -r '.escalations | map(.ticket|tostring) | join(",")' "$T/pending.json")"
+tickets_in_json="$(jq -r '.escalations | map(.ticket|tostring) | join(",")' "$T/governor/pending-escalations.json")"
 assert_eq "$tickets_in_json" "8" "pending.json lists exactly #8 (answered #5/#7/#9 excluded)"
-assert_contains "$(jq -r '.escalations[0].question' "$T/pending.json")" "which approach" "pending entry carries the question for AskUserQuestion"
+assert_contains "$(jq -r '.escalations[0].question' "$T/governor/pending-escalations.json")" "which approach" "pending entry carries the question for AskUserQuestion"
 
 
 # ── apply-answers: act on the recorded answers ───────────────────────────────────────────
@@ -128,43 +126,43 @@ out="$(env "${env_common[@]}" bash "$APPLY" 2>/dev/null)"
 assert_contains "$out" "un-parked 1, deferred 1, mitigated 1, rules added 1" "apply summary: 1 un-park (#7), 1 defer (#5), 1 mitigated (#6), 1 rule (#7)"
 
 # #7 do-the-work → escalation Resolved, ticket STILL in tickets.md (selectable again)
-assert_contains "$(grep -A50 '^## Resolved' "$T/escalations.md")" "#7" "#7 escalation moved under ## Resolved"
-still7="$(grep -c '^## #7' "$T/tickets.md" || true)"
+assert_contains "$(grep -A50 '^## Resolved' "$T/governor/escalations.md")" "#7" "#7 escalation moved under ## Resolved"
+still7="$(grep -c '^## #7' "$T/queue/tickets.md" || true)"
 assert_eq "$still7" "1" "#7 ticket REMAINS in tickets.md (un-parked → governor retries)"
 
 # #6 mitigated → ticket REMOVED from tickets.md, NOT parked, escalation Resolved with mitigated note
-gone6="$(grep -c '^## #6' "$T/tickets.md" || true)"
+gone6="$(grep -c '^## #6' "$T/queue/tickets.md" || true)"
 assert_eq "$gone6" "0" "#6 ticket REMOVED from tickets.md (mitigated → closed)"
-assert_eq "$(grep -c 'body of six' "$T/tickets-parked.md" || true)" "0" "#6 NOT parked (mitigated ≠ defer — not migrated to tickets-parked.md)"
-assert_contains "$(grep -A80 '^## Resolved' "$T/escalations.md")" "resolved — mitigated" "#6 escalation resolved with a mitigated note"
-mit_open="$(awk '/^## Open/{f=1;next} /^## Resolved/{f=0} f' "$T/escalations.md")"
+assert_eq "$(grep -c 'body of six' "$T/queue/tickets-parked.md" || true)" "0" "#6 NOT parked (mitigated ≠ defer — not migrated to tickets-parked.md)"
+assert_contains "$(grep -A80 '^## Resolved' "$T/governor/escalations.md")" "resolved — mitigated" "#6 escalation resolved with a mitigated note"
+mit_open="$(awk '/^## Open/{f=1;next} /^## Resolved/{f=0} f' "$T/governor/escalations.md")"
 assert_eq "$(printf '%s' "$mit_open" | grep -c '^### #6' || true)" "0" "#6 cleared from ## Open"
 
 # #5 defer → ticket moved OUT of tickets.md INTO tickets-parked.md, renumbered to parked max+1 (#2)
-gone5="$(grep -c '^## #5' "$T/tickets.md" || true)"
+gone5="$(grep -c '^## #5' "$T/queue/tickets.md" || true)"
 assert_eq "$gone5" "0" "#5 ticket REMOVED from tickets.md (terminal disposition)"
-assert_contains "$(cat "$T/tickets-parked.md")" "## #2 — keep-manual one" "#5 migrated to tickets-parked.md renumbered to #2 (parked max+1)"
-assert_contains "$(cat "$T/tickets-parked.md")" "body of five" "migrated block keeps its body"
-assert_contains "$(cat "$T/tickets-parked.md")" "auto-migrated from tickets.md" "migrated block stamped with provenance"
-assert_contains "$(grep -A80 '^## Resolved' "$T/escalations.md")" "moved to tickets-parked.md as #2" "#5 escalation resolved with migration note"
+assert_contains "$(cat "$T/queue/tickets-parked.md")" "## #2 — keep-manual one" "#5 migrated to tickets-parked.md renumbered to #2 (parked max+1)"
+assert_contains "$(cat "$T/queue/tickets-parked.md")" "body of five" "migrated block keeps its body"
+assert_contains "$(cat "$T/queue/tickets-parked.md")" "auto-migrated from tickets.md" "migrated block stamped with provenance"
+assert_contains "$(grep -A80 '^## Resolved' "$T/governor/escalations.md")" "moved to tickets-parked.md as #2" "#5 escalation resolved with migration note"
 
 # #5 + #7 cleared from ## Open; #8 + #9 remain open
-open_section="$(awk '/^## Open/{f=1;next} /^## Resolved/{f=0} f' "$T/escalations.md")"
+open_section="$(awk '/^## Open/{f=1;next} /^## Resolved/{f=0} f' "$T/governor/escalations.md")"
 assert_eq "$(printf '%s' "$open_section" | grep -c '^### #5' || true)" "0" "#5 cleared from ## Open"
 assert_eq "$(printf '%s' "$open_section" | grep -c '^### #7' || true)" "0" "#7 cleared from ## Open"
 assert_eq "$(printf '%s' "$open_section" | grep -c '^### #8' || true)" "1" "#8 (unanswered) stays in ## Open"
 assert_eq "$(printf '%s' "$open_section" | grep -c '^### #9' || true)" "1" "#9 (keep-open) stays in ## Open"
 
 # make-rule appended to preferences.md
-assert_contains "$(cat "$T/preferences.md")" "provider status page is green" "operator rule appended to preferences.md"
-assert_contains "$(cat "$T/preferences.md")" "(#7," "rule line is attributed to the source ticket"
+assert_contains "$(cat "$T/governor/preferences.md")" "provider status page is green" "operator rule appended to preferences.md"
+assert_contains "$(cat "$T/governor/preferences.md")" "(#7," "rule line is attributed to the source ticket"
 
 # committed
 commits="$(cd "$T" && git log --oneline | grep -c 'apply escalation answers' || true)"
 assert_eq "$commits" "1" "apply commits the lifecycle changes"
 
 # #9 ticket untouched (it was never escalated to a terminal disposition)
-assert_eq "$(grep -c '^## #9' "$T/tickets.md" || true)" "1" "#9 ticket untouched in tickets.md"
+assert_eq "$(grep -c '^## #9' "$T/queue/tickets.md" || true)" "1" "#9 ticket untouched in tickets.md"
 
 # ── idempotency: a second apply finds nothing actionable ─────────────────────────────────
 out2="$(env "${env_common[@]}" bash "$APPLY" 2>/dev/null)"
@@ -174,12 +172,12 @@ assert_contains "$out2" "nothing to apply" "second apply is a no-op (idempotent)
 # Stage a GHOST entry into pending.json (a ticket # that no longer sits under ## Open) and confirm
 # apply-answers regenerates a clean count that reflects the current escalations.md truth, not the
 # stale snapshot. This is the "crashed prior run / manual resolution left pending stale" recovery.
-cat > "$T/pending.json" <<'EOF'
+cat > "$T/governor/pending-escalations.json" <<'EOF'
 {"generatedAt":0,"run":"ghost","count":3,"escalations":[{"ticket":999,"title":"ghost","reason":"not real","question":"n/a","options":""}]}
 EOF
 env "${env_common[@]}" bash "$APPLY" >/dev/null 2>&1
-recovered_count="$(jq -r '.count' "$T/pending.json")"
-recovered_tickets="$(jq -r '.escalations | map(.ticket|tostring) | join(",")' "$T/pending.json")"
+recovered_count="$(jq -r '.count' "$T/governor/pending-escalations.json")"
+recovered_tickets="$(jq -r '.escalations | map(.ticket|tostring) | join(",")' "$T/governor/pending-escalations.json")"
 # Only #8 + #9 remain open at this point (from earlier assertions).
 assert_eq "$recovered_count" "1" "no-op apply reconciled stale pending.json count (ghost #999 dropped)"
 assert_contains "$recovered_tickets" "8" "reconciled pending.json still lists genuinely-open #8"
@@ -187,9 +185,9 @@ assert_eq "$(printf '%s' "$recovered_tickets" | grep -c 999 || true)" "0" "recon
 
 # ── GOVERN_SUPPRESS_EMIT_PENDING=1 makes emit-pending a hard-skip no-op (defense-in-depth
 # against a sync-port sub-run clobbering the parent run's pending snapshot). File is untouched.
-before_sha="$(shasum "$T/pending.json" 2>/dev/null | awk '{print $1}')"
+before_sha="$(shasum "$T/governor/pending-escalations.json" 2>/dev/null | awk '{print $1}')"
 env "${env_common[@]}" GOVERN_SUPPRESS_EMIT_PENDING=1 bash "$EMIT" some-run >/dev/null 2>&1
-after_sha="$(shasum "$T/pending.json" 2>/dev/null | awk '{print $1}')"
+after_sha="$(shasum "$T/governor/pending-escalations.json" 2>/dev/null | awk '{print $1}')"
 assert_eq "$before_sha" "$after_sha" "emit-pending under GOVERN_SUPPRESS_EMIT_PENDING=1 leaves pending.json untouched"
 
 assert_done

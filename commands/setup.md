@@ -186,7 +186,7 @@ Do NOT move anything yourself — wrap.sh owns every filesystem step:
 Apply the interview's Q3 answer:
 - **create** → `gh repo create <org>/<meta-name> --private --source=. --remote=origin`.
 - **skip** → note in the Phase Z report: **without a root remote the governor's CAS ticket pushes and
-  cross-driver ticket sync are DISABLED**; `doctor`/`config-check` will keep surfacing it.
+  cross-driver ticket sync are DISABLED**; `doctor` will keep surfacing it.
 
 ### W4 — Extra repos, hooks, verify
 
@@ -204,11 +204,11 @@ for repo in "${REPOS[@]}"; do
   install_subrepo_attribution_hook "$META_ROOT" "$META_ROOT/$repo"
   install_subrepo_pre_commit_hook  "$META_ROOT" "$META_ROOT/$repo"
 done
-bash scripts/govern/config-check.sh          # no-auth smoke, same turn
+bash scripts/doctor.sh                      # no-auth smoke, same turn
 ```
 - If the interview's extras included install + doctor, run `<ROOT_PM> install` + `<ROOT_PM> run
   doctor` now.
-- Verify: `bash scripts/govern/config-check.sh`, consider the starter-ticket block (Phase 4 — consent
+- Verify: `bash scripts/doctor.sh`, consider the starter-ticket block (Phase 4 — consent
   already collected in Q4), then continue to Phase Z.
 
 The wrapped repo is already gitignored at root (`/<NAME>/`) and was NOT swept into the root commit —
@@ -341,7 +341,7 @@ discipline as W2. Branch on exit codes exactly as W2 does:
 ### G3 — Hooks, verify, report
 
 Identical finalization to W4 — one combined bash block (sub-repo commit hooks via `githooks.sh`,
-`config-check.sh`), then the interview's extras (install + doctor), then continue to the normal
+`doctor.sh`), then the interview's extras (install + doctor), then continue to the normal
 **Phase 4** starter-ticket step and **Phase Z** report. The new sub-repo is already gitignored at root
 and was NOT swept into the root commit — wrap.sh asserts both before removing the undo script, same
 as wrap mode.
@@ -410,7 +410,7 @@ customize `governor/preferences.md`; before the first named dispatch, from a
 After verification passes, look for ONE small guaranteed-tractable item surfaced during scaffold to
 become ticket #1, so the first named dispatch has a real target instead of an empty queue. Priority
 order:
-1. A `doctor`/`config-check` warning the governor can fix (missing `.env.example` key, script alias
+1. A `doctor` warning the governor can fix (missing `.env.example` key, script alias
    gap, lint nit).
 2. A missing `.env.example` entry for a referenced env var.
 3. A genuinely small, self-contained `README`/`CLAUDE.md` `TODO`.
@@ -539,8 +539,7 @@ this whenever it warns.
 ### B3 — Verify + commit
 
 ```bash
-bash scripts/govern/config-check.sh              # human summary — cheap no-auth smoke, run FIRST
-bash scripts/govern/config-check.sh --json       # machine-readable
+bash scripts/doctor.sh                          # human summary — cheap no-auth smoke, run FIRST
 
 bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component core-scripts --yes --verify   # bash -n + stale-relocation check
 ```

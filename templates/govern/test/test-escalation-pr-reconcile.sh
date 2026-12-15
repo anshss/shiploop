@@ -18,10 +18,13 @@ EMIT="$DIR/../escalations-emit-pending.sh"
 APPLY="$DIR/../escalations-apply-answers.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export GOVERN_WS_ROOT="$T"
+mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
+
 mk_ws_stub "$T"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 
-cat > "$T/tickets.md" <<'EOF'
+cat > "$T/queue/tickets.md" <<'EOF'
 # Tickets
 ---
 ## #50 — A: merged PR
@@ -45,9 +48,9 @@ body of fifty-three
 body of fifty-four
 ---
 EOF
-printf '# Parked tickets\n' > "$T/tickets-parked.md"
+printf '# Parked tickets\n' > "$T/queue/tickets-parked.md"
 
-cat > "$T/escalations.md" <<'EOF'
+cat > "$T/governor/escalations.md" <<'EOF'
 # Escalations
 
 ## Open
@@ -100,7 +103,7 @@ cat > "$T/escalations.md" <<'EOF'
 ## Resolved
 EOF
 
-printf '# Governor preferences\n' > "$T/preferences.md"
+printf '# Governor preferences\n' > "$T/governor/preferences.md"
 
 mkdir -p "$T/bin"
 cat > "$T/bin/gh" <<'STUB'
@@ -119,11 +122,6 @@ export PATH="$T/bin:$PATH"
 export GH_CALLS_LOG="$T/gh-calls.log"
 
 env_common=(
-  GOVERN_TICKETS_FILE="$T/tickets.md"
-  GOVERN_TICKETS_PARKED_FILE="$T/tickets-parked.md"
-  GOVERN_ESCALATIONS_FILE="$T/escalations.md"
-  GOVERN_PREFERENCES_FILE="$T/preferences.md"
-  GOVERN_PENDING_FILE="$T/pending.json"
   GOVERN_BOOKKEEP_LOCK="$T/bk.lock"
   GOVERN_NO_PUSH=1
 )
@@ -134,8 +132,8 @@ commit_fixtures "$T"
 out="$(env "${env_common[@]}" bash "$APPLY" 2>/dev/null)"
 assert_contains "$out" "reconciled 2" "reconcile count is 2 (A merged, B closed — F is answered, handled separately)"
 
-resolved="$(awk '/^## Resolved/{f=1;next} f' "$T/escalations.md")"
-open="$(awk '/^## Open/{f=1;next} /^## Resolved/{f=0} f' "$T/escalations.md")"
+resolved="$(awk '/^## Resolved/{f=1;next} f' "$T/governor/escalations.md")"
+open="$(awk '/^## Open/{f=1;next} /^## Resolved/{f=0} f' "$T/governor/escalations.md")"
 
 # ── A. merged PR -> auto-resolved ────────────────────────────────────────────────────────────
 assert_contains "$resolved" "#50" "A: #50 (merged PR) moved to ## Resolved"
@@ -156,17 +154,17 @@ assert_contains "$open" "### #53" "D: #53 (no PR referenced) stays in ## Open"
 # ── F. already-answered do-the-work, also references a merged PR -> the ANSWER drives it ────
 assert_contains "$resolved" "#54" "F: #54 resolved via its own do-the-work answer"
 assert_contains "$resolved" "un-parked" "F: #54's resolution note is the do-the-work un-park note, not auto-resolved"
-still54="$(grep -c '^## #54' "$T/tickets.md" || true)"
+still54="$(grep -c '^## #54' "$T/queue/tickets.md" || true)"
 assert_eq "$still54" "1" "F: #54 ticket REMAINS in tickets.md (do-the-work → retry), unaffected by reconcile"
 
 # ── pending.json reflects reality: only #52 and #53 remain ───────────────────────────────────
 env "${env_common[@]}" bash "$EMIT" run-test >/dev/null 2>&1
-pending_tickets="$(jq -r '.escalations | map(.ticket) | sort | join(",")' "$T/pending.json")"
+pending_tickets="$(jq -r '.escalations | map(.ticket) | sort | join(",")' "$T/governor/pending-escalations.json")"
 assert_eq "$pending_tickets" "52,53" "pending.json lists only the genuinely-still-open #52/#53"
 
 # ── E. gh unavailable for #50-shaped entry -> FAIL-CLOSED, stays open, no live call assumed ──
-: > "$T/escalations.md"
-cat > "$T/escalations.md" <<'EOF'
+: > "$T/governor/escalations.md"
+cat > "$T/governor/escalations.md" <<'EOF'
 # Escalations
 
 ## Open
@@ -182,7 +180,7 @@ cat > "$T/escalations.md" <<'EOF'
 
 ## Resolved
 EOF
-cat >> "$T/tickets.md" <<'EOF'
+cat >> "$T/queue/tickets.md" <<'EOF'
 ## #60 — E: gh unavailable
 
 body of sixty
@@ -193,7 +191,7 @@ out2="$(env "${env_common[@]}" GH_UNAVAILABLE=1 bash "$APPLY" 2>/dev/null)"
 # Nothing else is answered either, so a gh failure here means the reconcile pass acted on
 # NOTHING and the script takes the existing early-exit no-op path — never a false "reconciled".
 assert_contains "$out2" "nothing to apply" "E: gh failure reconciles nothing (early-exit no-op, not a false reconcile)"
-open2="$(awk '/^## Open/{f=1;next} /^## Resolved/{f=0} f' "$T/escalations.md")"
+open2="$(awk '/^## Open/{f=1;next} /^## Resolved/{f=0} f' "$T/governor/escalations.md")"
 assert_contains "$open2" "### #60" "E: gh-unavailable entry is left EXACTLY as-is, still open (fail-closed)"
 
 assert_done

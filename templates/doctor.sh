@@ -12,6 +12,10 @@ source "$ROOT/scripts/lib/workspace.sh"
 # shellcheck source=/dev/null
 [ -f "$ROOT/worktree.env" ] && source "$ROOT/worktree.env"
 
+# ── shared hub resolution (one candidate list for update-channel + knob drift) ──
+# shellcheck source=/dev/null
+[ -f "$ROOT/scripts/lib/hub-resolve.sh" ] && source "$ROOT/scripts/lib/hub-resolve.sh"
+
 SLOT="${WORKTREE_SLOT:-0}"
 
 PASS=0; WARN=0; FAIL=0
@@ -285,6 +289,8 @@ fi
 # charged to work that never touches the topic. This used to be enforced only inside a per-ticket
 # bookkeep, which coupled context hygiene to dispatch volume: stop dispatching and the file grows
 # unchecked. A FAILING check here (not a warning) is the decoupling — the fix is one command.
+# Folds in what govern:context-budgets reported before it was folded away: the per-section
+# lesson cap (informational, nothing ever moves automatically) on top of the total budget.
 if [ -f "$ROOT/CLAUDE.md" ]; then
   section "context budget"
   _cb_budget="${GOVERN_LESSON_BUDGET_CHARS:-${SHIPLOOP_CLAUDEMD_MAX_CHARS:-14000}}"
@@ -300,6 +306,97 @@ if [ -f "$ROOT/CLAUDE.md" ]; then
   else
     ok "CLAUDE.md $_cb_size/$_cb_budget chars"
   fi
+  # Per-section cap (GOVERN_LESSON_MAX_CHARS): informational only — a single oversized section is
+  # a per-turn tax too, and the trim candidates file already ranks it. Nothing is ever moved.
+  _cb_cap="${GOVERN_LESSON_MAX_CHARS:-600}"
+  _cb_over="$(awk -v cap="$_cb_cap" '
+    /^## / { if (h != "") { if (n > cap) over++ } ; h = $0; n = length($0) + 1; next }
+    h != "" { n += length($0) + 1 }
+    END { if (h != "" && n > cap) over++; print over + 0 }
+  ' "$ROOT/CLAUDE.md" 2>/dev/null || echo 0)"
+  if [ "${_cb_over:-0}" -gt 0 ]; then
+    warn "$_cb_over CLAUDE.md section(s) exceed GOVERN_LESSON_MAX_CHARS=$_cb_cap chars (informational): run '/shiploop:compress'"
+  fi
+fi
+
+# ── Escalations awaiting an operator answer ──
+# A parked escalation sits in governor/escalations.md "## Open" until the operator answers it;
+# nothing else surfaces the count outside a run. Read through govern::escalations_open_ndjson
+# (the same parser escalations-emit-pending.sh uses, so the two can never disagree) in a subshell,
+# so common.sh's `set -e` never leaks into this script's continue-on-error flow.
+if [ -f "$ROOT/governor/escalations.md" ]; then
+  section "escalations"
+  # The count runs in a subshell so common.sh's `set -e` can never leak into this script's
+  # continue-on-error flow; every failure mode degrades to a count of 0.
+  _esc_n="$( { source "$ROOT/scripts/govern/lib/common.sh" >/dev/null 2>&1 || true
+               govern::escalations_open_ndjson 2>/dev/null \
+                 | jq -s '[.[] | select((.answer // "") == "" or (.answer | test("\\(operator\\)")))] | length' 2>/dev/null; } || echo 0 )"
+  _esc_n="${_esc_n:-0}"
+  case "$_esc_n" in (*[!0-9]*|"") _esc_n=0 ;; esac
+  if [ "$_esc_n" -gt 0 ]; then
+    warn "$_esc_n open escalation(s) awaiting an operator answer (governor/escalations.md ## Open; pending-escalations.json has the machine-readable list)"
+  else
+    ok "no escalations awaiting an answer"
+  fi
+fi
+
+# ── Govern config — the smoke config-check.sh used to print ──
+# Folded from scripts/govern/config-check.sh (deleted): required knobs resolve, no npm script
+# or CLAUDE.md rule names a missing file, helper probes return, and the hub-default knob-drift
+# advisory. Same contract: a required knob empty or a named script missing is a FAIL; everything
+# else is advisory.
+section "govern config"
+_gov_problems=0
+for _k in META_NAME GITHUB_ORG ROOT_PM WORKTREE_BASE; do
+  eval "_v=\${$_k:-}"
+  if [ -z "$_v" ]; then fail "required knob '$_k' is empty"; _gov_problems=1; fi
+done
+[ "${#REPOS[@]}" -gt 0 ] || { fail "REPOS is empty (no sub-repos configured)"; _gov_problems=1; }
+
+# Named-but-missing scripts (hard problems, two live shapes):
+#  (a) a package.json script literally invoking `bash|sh|node <path>` — the path must exist;
+#  (b) an `npm run <key>` mention in CLAUDE.md — the key must exist in package.json
+#      (GOVERN_CLAUDE_SCRIPT_IGNORE is the declared-exemption escape).
+if command -v jq >/dev/null 2>&1 && [ -f "$ROOT/package.json" ]; then
+  while IFS=$'\t' read -r skey scmd spath; do
+    [ -n "$spath" ] || continue
+    [ -f "$ROOT/$spath" ] || { fail "package.json script '$skey' runs '$scmd' but '$spath' does not exist on disk"; _gov_problems=1; }
+  done < <(jq -r '.scripts // {} | to_entries[] | [.key, .value, (.value | capture("^(?:bash|sh|node)\\s+(?<p>\\S+)").p // "")] | @tsv' "$ROOT/package.json" 2>/dev/null)
+  if [ -f "$ROOT/CLAUDE.md" ]; then
+    _claude_ignore=" ${GOVERN_CLAUDE_SCRIPT_IGNORE:-} "
+    while IFS= read -r rkey; do
+      [ -n "$rkey" ] || continue
+      case "$_claude_ignore" in *" $rkey "*) continue ;; esac
+      jq -e --arg k "$rkey" '.scripts // {} | has($k)' "$ROOT/package.json" >/dev/null 2>&1 || \
+        { fail "CLAUDE.md references 'npm run $rkey' but package.json has no such script (declare it in GOVERN_CLAUDE_SCRIPT_IGNORE in workspace.sh if deliberate)"; _gov_problems=1; }
+    done < <(grep -ohE '(npm|pnpm|yarn) run [A-Za-z0-9:_-]+' "$ROOT/CLAUDE.md" | awk '{print $3}' | sort -u)
+  fi
+fi
+
+# Hub-default knob drift (advisory): scripts/lib/workspace.sh is copied once at scaffold time and
+# never overwritten by an update, so a bumped hub default leaves old workspaces behind silently.
+# Compare every `KNOB="${KNOB:-default}"` line in the hub template against the local value.
+_hub_ws=""
+if command -v jq >/dev/null 2>&1 && command -v hub_resolve_dir >/dev/null 2>&1; then
+  _hub_ws="$(hub_resolve_dir templates/lib/workspace.sh 2>/dev/null || true)/templates/lib/workspace.sh"
+  [ -f "$_hub_ws" ] || _hub_ws=""
+fi
+if [ -n "$_hub_ws" ]; then
+  _drift_ack=" ${GOVERN_CONFIG_DRIFT_ACK:-} "
+  while IFS=$'\t' read -r kname kdefault; do
+    [ -n "$kname" ] || continue
+    case "$kdefault" in __*__) continue ;; esac
+    case "$_drift_ack" in *" $kname "*) continue ;; esac
+    eval "cur=\${$kname:-$kdefault}"
+    [ "$cur" = "$kdefault" ] || warn "knob '$kname' diverges from hub default: local='$cur' hub default='$kdefault' — if deliberate, add it to GOVERN_CONFIG_DRIFT_ACK in workspace.sh to stop this warning"
+  done < <(sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)="\$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]+)\}".*/\1\t\2/p' "$_hub_ws" 2>/dev/null)
+else
+  warn "hub not resolvable (no CLAUDE_PLUGIN_ROOT / GOVERN_UPSTREAM_HARNESS_DIR / ~/.claude/skills/shiploop) — skipped hub-default knob-drift check"
+fi
+
+# Externalize-lane combinatorics (advisory): LANE=1 without REPO+SUBREPO no-ops.
+if [ "${GOVERN_EXTERNALIZE_LANE:-0}" = "1" ] && { [ -z "${GOVERN_EXTERNALIZE_REPO:-}" ] || [ -z "${GOVERN_EXTERNALIZE_SUBREPO:-}" ]; }; then
+  warn "GOVERN_EXTERNALIZE_LANE=1 but REPO/SUBREPO empty — lane no-ops (expected for pure-consumer instances)"
 fi
 
 # ── Update channel — is the harness behind the installed hub? ──
@@ -308,24 +405,15 @@ fi
 # VERSION file names a newer version, warn that a bump is due. When the hub
 # can't be resolved (adopter installed via plugin cache / offline / repo
 # elsewhere), degrade to a soft "cannot compare" notice — never an error.
+# Hub resolution goes through scripts/lib/hub-resolve.sh — the ONE candidate list,
+# shared with the knob-drift check above and the SessionStart digest.
 section "update channel"
 stamp="$ROOT/scripts/lib/.harness-version"
 if [ -f "$stamp" ]; then
   stamp_v="$(awk 'NF && $0 !~ /^#/ {print $1; exit}' "$stamp")"
+  hub_dir="$(hub_resolve_dir 2>/dev/null || true)"
   hub_v=""
-  # Resolve the hub in priority order (mirrors setup.md's Locate-the-plugin block).
-  for _cand in "${CLAUDE_PLUGIN_ROOT:-}" \
-               "$HOME/.claude/skills/shiploop" \
-               "$HOME/.claude/plugins/cache/claude-plugins-official/shiploop"; do
-    [ -n "$_cand" ] && [ -f "$_cand/VERSION" ] && { hub_v="$(awk 'NF && $0 !~ /^#/ {print $1; exit}' "$_cand/VERSION")"; break; }
-  done
-  if [ -z "$hub_v" ]; then
-    # Fallback: any /Users/*/plugins/**/shiploop/VERSION we can glob.
-    for _cand in "$HOME"/.claude/plugins/*/shiploop/VERSION \
-                 "$HOME"/.claude/plugins/*/*/shiploop/VERSION; do
-      [ -f "$_cand" ] && { hub_v="$(awk 'NF && $0 !~ /^#/ {print $1; exit}' "$_cand")"; break; }
-    done
-  fi
+  [ -n "$hub_dir" ] && hub_v="$(awk 'NF && $0 !~ /^#/ {print $1; exit}' "$hub_dir/VERSION" 2>/dev/null || true)"
   if [ -z "$hub_v" ]; then
     warn "workspace stamped at $stamp_v — cannot locate the installed hub to compare (soft: not an error)"
   elif [ "$stamp_v" = "$hub_v" ]; then
