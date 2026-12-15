@@ -135,7 +135,7 @@ mechanism_map() {
       for s in doctor dev sync tail; do
         printf '%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
-      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile model-family-line agent-progress-guard advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
+      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
         printf 'hooks/%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
       for s in session-state preflight githooks install-semaphore run-probe; do
@@ -1095,10 +1095,13 @@ component_settings() {
       { "type": "command", "command": "bash $root/scripts/model-family-line.sh 2>/dev/null || true", "timeout": 10 }
     ]}],
     "UserPromptSubmit": [{ "matcher": "*", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/router-posture-reminder.sh 2>/dev/null || true", "timeout": 10 }
+      { "type": "command", "command": "bash $root/scripts/router-posture-reminder.sh 2>/dev/null || true", "timeout": 10 },
+      { "type": "command", "command": "bash $root/scripts/child-usage-line.sh 2>/dev/null || true", "timeout": 10 }
     ]}],
     "PostToolUse": [{ "matcher": "Bash|Monitor", "hooks": [
       { "type": "command", "command": "bash $root/scripts/bg-task-ledger.sh 2>/dev/null || true", "timeout": 10 }
+    ]}, { "matcher": "Agent", "hooks": [
+      { "type": "command", "command": "bash $root/scripts/child-usage-line.sh 2>/dev/null || true", "timeout": 10 }
     ]}],
     "PreToolUse": [{ "matcher": "Read|Bash|Agent", "hooks": [
       { "type": "command", "command": "bash $root/scripts/router-posture-guard.sh 2>/dev/null || true", "timeout": 10 }
@@ -1193,6 +1196,10 @@ EOF
 { "type": "command", "command": "bash $root/scripts/router-posture-reminder.sh 2>/dev/null || true", "timeout": 10 }
 EOF
 )
+  child_usage=$(cat <<EOF
+{ "type": "command", "command": "bash $root/scripts/child-usage-line.sh 2>/dev/null || true", "timeout": 10 }
+EOF
+)
   pt_guard=$(cat <<EOF
 { "type": "command", "command": "bash $root/scripts/router-posture-guard.sh 2>/dev/null || true", "timeout": 10 }
 EOF
@@ -1248,7 +1255,7 @@ EOF
   spec=$(jq -n \
     --argjson ss_snap "$ss_snap" --argjson ss_learn "$ss_learn" \
     --argjson ss_main "$ss_main" --argjson ss_val "$ss_val" --argjson ss_rec "$ss_reconcile" --argjson ss_fam "$ss_family" \
-    --argjson up "$up_reminder" --argjson pt "$pt_guard" --argjson ptr "$pt_rules" \
+    --argjson up "$up_reminder" --argjson cu "$child_usage" --argjson pt "$pt_guard" --argjson ptr "$pt_rules" \
     --argjson pts "$pt_steer" --argjson we "$we_emit" \
     --argjson sp "$stop_hook" --argjson ag "$agent_guard" --argjson se "$se_cleanup" \
     --argjson agi "$agent_guard_idle" --argjson pl "$post_ledger" --argjson rc "$report_capture" \
@@ -1261,7 +1268,8 @@ EOF
         {marker:"session-reconcile\\.sh",        hook:$ss_rec},
         {marker:"model-family-line\\.sh",        hook:$ss_fam}
       ]},
-      {event:"UserPromptSubmit", matcher:"*",         items:[{marker:"router-posture-reminder\\.sh", hook:$up}]},
+      {event:"UserPromptSubmit", matcher:"*",         items:[{marker:"router-posture-reminder\\.sh", hook:$up},
+                                                        {marker:"child-usage-line\\.sh",       hook:$cu}]},
       {event:"PreToolUse",       matcher:"Read|Bash|Agent", items:[{marker:"router-posture-guard\\.sh",    hook:$pt}]},
       {event:"PreToolUse",       matcher:"Write|Edit|Bash", items:[{marker:"rules-on-touch\\.sh",         hook:$ptr}]},
       {event:"PreToolUse",       matcher:"*",         items:[{marker:"advisor-steer-guard\\.sh",     hook:$pts},
@@ -1273,6 +1281,7 @@ EOF
                                                         {marker:"worker-report-capture\\.sh",   hook:$rc}]},
       {event:"TeammateIdle",     matcher:"*",         items:[{marker:"agent-progress-guard\\.sh",    hook:$agi}]},
       {event:"PostToolUse",      matcher:"Bash|Monitor", items:[{marker:"bg-task-ledger\\.sh",      hook:$pl}]},
+      {event:"PostToolUse",      matcher:"Agent",        items:[{marker:"child-usage-line\\.sh",     hook:$cu}]},
       {event:"SessionEnd",       matcher:"*",         items:[{marker:"session-end-cleanup\\.sh",     hook:$se}]}
     ]') || die "settings-merge: failed to build hook spec (jq error)"
   # Hook scripts the hub no longer ships; any settings entry naming one is removed on every merge.
@@ -1446,7 +1455,7 @@ probe_files() {
       for s in doctor dev sync tail; do
         printf 'scripts/%s.sh\t%s/%s.sh\n' "$s" "$T" "$s"
       done
-      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile model-family-line agent-progress-guard advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
+      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch validations-pending-hook learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard worker-event-emit bg-task-ledger worker-report-capture; do
         printf 'scripts/%s.sh\t%s/hooks/%s.sh\n' "$s" "$T" "$s"
       done
       for s in session-state preflight githooks install-semaphore run-probe; do

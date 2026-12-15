@@ -710,6 +710,9 @@ b2a235d52001e3e624b274e5196d3e1e889fba3cc16d977768151e5ef8ad4a88  hooks/agent-pr
 aac0bb77d33a0e2d172c9b21a923ff7f106299c90a95b54bf920074fde64abb6  hooks/check-main-on-main.sh
 e22e637a571435811ba21594a7fbeec5070e5523ace649d1716fbd0c88ffaa9e  hooks/check-main-on-main.sh
 
+# -- hooks/child-usage-line.sh --
+e95aa78c0e6aeec26b6fe621c77420c7350a2b1789d1118e26b52a3562cf03c2  hooks/child-usage-line.sh
+
 # -- hooks/learnings-digest.sh --
 0898a49e9bd1c8bca15d783ae4184641bca175dc3f45b0e9736f8a6632e922fa  hooks/learnings-digest.sh
 131983f20a3b3f17f22f0e4ed5b89b9c9578f98ebd938f04c0b9c7b46953cdb7  hooks/learnings-digest.sh
@@ -1510,6 +1513,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 8e9c7c19b83846db661ba83ce9f75a22fcc89506bce6a8552438bdae785f10de  scripts/govern/test/test-auto-budgets.sh
 8ec52ad87db741e97678c5ce270c4a4b1332f6218453c50421f724d0c6ff4943  scripts/govern/test/test-pre-push-guard.sh
 8ed77b41b572d34dd5616c0acf9e776d4d60a4b411f8e09217e2fcd84163c5d2  scripts/govern/test/test-govern-health.sh
+8ee93bec8660152768618d438a197a49f829ca795fad113a36ec2e57b1c95723  scripts/govern/test/test-router-posture-harness-agent-types.sh
 8ef0b50902495c5b1dff11f6a56da862aaff17e070b035ddfcbbeeb3fcd88dae  scripts/govern/test/test-precision-grade.sh
 8f73dd8adaf043fd58b5b16d92059297199ae687b94e9c56a7f67298d2d6799f  scripts/govern/test/test-flows-stamp-terminal.sh
 8f83b1772bfb23c0b4456e9e0745ef0676e2380db4656338a5de066f1d5b58fe  scripts/govern/test/test-wrap-in-place.sh
