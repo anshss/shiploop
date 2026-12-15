@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.20.42 - 2026-12-15
+
+### Changed
+
+**sync-port opens its PR and stops there unless asked to merge, and pieces nothing calls are gone.**
+
+- Behavior change: `sync-port.sh` defaults `GOVERN_SYNC_PORT_NO_MERGE` to `1`, so a direct run ports, validates and opens the PR for review. Merging takes an explicit `--merge` (or `GOVERN_SYNC_PORT_NO_MERGE=0`). `/shiploop:push` is unchanged.
+- `select-ticket.sh` and `deterministic-apply.sh` had no caller and are removed with their tests; an update deletes them from a workspace through `purge.txt`. The `GOVERN_DETERMINISTIC` rows are gone from `CONFIGURATION.md`.
+- `GOVERN_PARALLEL_DEFAULT`, `GOVERN_WORKER_MODEL` and `GOVERN_WORKER_ESCALATION_MODEL` are gone from the template `workspace.sh`, and nothing read them. A workspace's existing copies stay in place and do nothing.
+- `file-ticket.sh` no longer waits on a run lock nothing creates, and `common.sh` no longer reads a `.run-id` file nothing writes.
+
+### Fixed
+
+- Docs and code comments (`workspace.sh`, `CONFIGURATION.md`, `SKILL.md`, the setup, update, statusline, flows and push commands, hooks and govern scripts) describe what runs today: a session dispatches the tickets the operator names, and nothing runs on its own.
+
 ## 1.20.41 - 2026-12-15
 
 ### Fixed
