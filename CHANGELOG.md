@@ -1,26 +1,5 @@
 # Changelog
 
-## 1.20.44 - 2026-12-15
-
-### Changed
-
-**Every model name a session reads is true under the active family, and the session-start line gives the family's price ratios.**
-
-- Under `SHIPLOOP_MODEL_PROFILE`, the once-per-session banner and the router-posture guard texts name the profile's own models for `lookup` and `investigator`, each marked capped at your model, and say that any other agent type runs on your own model and that a `Model: <id>` first prompt line picks any family model, up or down. With no profile the text is unchanged.
-- A profile may carry `PRICE_<model>` lines (the vendor's list price, USD per 1M tokens: input, cached input, output) and `PRICES_READ`. `model-family-line.sh` prints each priced model's cost relative to the top model and the date the prices were read; `glm.conf` carries the z.ai list prices (glm-5.3 at 1x, glm-5.3-flash at 0.11x of glm-5.4).
-- `glm.conf` states why no role uses glm-5.3: it is listed at glm-5.4's price.
-- The seed `CLAUDE.md`, `governor/README.md`, `README.md`, `dispatch-packet.sh` usage, `dispatch.sh`, `file-ticket.sh` and the seed `tickets.md` say what holds with no profile and what holds under one. The seed `CLAUDE.md` also says a fan-out of similar children rarely needs the session's own model and a child past about 100 turns re-reads its whole context every turn.
-- `govern::model_family` and its test are removed (nothing called it); an update deletes the test from a workspace through `purge.txt`.
-- Comments and descriptions in `router-posture-reminder.sh`, `deep-research.js`, `staleness-gate.sh` and `SKILL.md` state the mechanism instead of a claimed saving.
-
-### Added
-
-**Each finished subagent comes back with one line naming its model, turn count and whole-run token totals.**
-
-- A foreground child's return (PostToolUse on `Agent`) carries the line, with input, cache read, cache write and output tokens summed from its transcript.
-- A background child gets a line naming its model at launch, and the usage line on the turn its report arrives (UserPromptSubmit).
-- `GOVERN_CHILD_USAGE_LINE=0` turns it off. The hook is `templates/hooks/child-usage-line.sh`.
-
 ## 1.20.43 - 2026-12-15
 
 ### Changed
@@ -31,7 +10,6 @@
 - New `GOVERN_HARNESS_AGENT_TYPES` (comma list, default empty): saved subagent types a workspace defines itself. `router-posture-guard.sh` lets them through where it lets `lookup`, `investigator` and `investigator-retry` through, so a workspace no longer hand-edits the hook to add its own type. Nothing else reads it, and unset behaves as before.
 - `CONFIGURATION.md` gains a "Harness workspaces" section: who decides what may change during a run, when to set `GOVERN_RUN_PROBE` with `GOVERN_POST_MERGE_SYNC=1`, and where a workspace's own subagent types go.
 
-||||||| parent of cc5309b (Model names a session reads are true under the active family, and the session-start line gives price ratios)
 ## 1.20.42 - 2026-12-15
 
 ### Changed
