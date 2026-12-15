@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.20.47 - 2026-12-15
+
+### Changed
+
+**One doctor, a documented knob set, and workspace state that cleans up after itself.**
+
+- One health command: `doctor.sh` folds in config-check and context-budgets (both deleted, added to purge.txt), adds the escalations-awaiting-answer count, and drops the "CLAUDE.md over budget" line from the SessionStart digest; the npm scripts list is generated once in scaffold.sh and `setup.md` points at doctor.
+- Knobs: dead and path-seam `GOVERN_*` names are gone (243 → 228 distinct in the hub tree); every workspace-relative path in `govern/lib/common.sh` derives from `GOVERN_WS_ROOT`, so tests point it at a fixture instead of setting per-file overrides; remaining knobs are documented in CONFIGURATION.md (new "Doctor and health" section); assert.sh's forced-off list is trimmed to what exists and its comment now cites the narrowed rule 12. The kept features' knobs (externalize, lesson pipeline, escalations, /shiploop:compress, post-merge gate, batches, port slots, fleet monitor and worker alerts, tokenjam-era features, GOVERN_SESSION_OPTOUT_DIR, GOVERN_ALLOW_EMPTY_RESOLVE) are untouched.
+- Session state cleans up after itself: per-session hook state lives under `$TMPDIR/shiploop-<session_id>/` and is removed at SessionEnd; landing a ticket removes its `governor/reports/N.json`, `governor/agents/N/` and `.bg-ledger` entries; gitignore lines for markers nothing writes are gone; the dead state files in the ticket are added to purge.txt; `governor/decisions-log.md` and `governor/improvements.md` are no longer seeded.
+- Latent bug fixed on the way: `govern::pull_rebase_autostash` inspected the index from the caller's subdirectory, so a co-tenant conflict could ship undetected and wedge the shared checkout; it now inspects repo-wide from the toplevel. The suite runner also binds /dev/null to each test's stdin so no test can consume the shard order file (found via a CI red this release fixes: a session-end test swallowed the next test's name).
+
 ## 1.20.46 - 2026-12-15
 
 ### Changed
