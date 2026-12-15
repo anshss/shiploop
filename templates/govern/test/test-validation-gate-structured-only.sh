@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # resolve-ticket.sh's validation-evidence gate (step 2) now decides from STRUCTURED FIELDS only
-# (the heading VALIDATION|SPIKE marker, or a `**Type:**` line) -- never the broader prose tells
+# (the heading VALIDATION|SPIKE marker) -- never the broader prose tells
 # (govern::is_validation_ticket's "Live-verif" / "actually work" / "PASS/FAIL" matches anywhere in
 # the block). Those prose tells stay live for the advisory-only nudge
 # (govern::tickets_missing_validation_doc); a script should never REFUSE to land a PR off a phrase
@@ -56,9 +56,8 @@ export LANDED_LOG="$LANDED"
 landed_count() { [[ -f "$LANDED" ]] || { echo 0; return 0; }; tr -cd '\n' < "$LANDED" | wc -c | tr -d ' '; }
 
 # #1: heading VALIDATION marker (structured) -- must still gate.
-# #2: prose-ONLY tell ("actually works" in the heading, no VALIDATION/SPIKE word, no **Type:**) --
+# #2: prose-ONLY tell ("actually works" in the heading, no VALIDATION/SPIKE word) --
 #     must NOT gate anymore: this is the advisor's own wording, not a fact the gate can check.
-# #3: an explicit **Type:** line (structured) -- must still gate.
 cat > "$T/queue/tickets.md" <<'TIX'
 # Tickets
 ---
@@ -70,11 +69,6 @@ body1
 **Severity:** High — prose only, no VALIDATION/SPIKE word and no **Type:** line
 body2
 ---
-## #3 — check the sandbox path
-**Type:** Validation spike
-**Severity:** High
-body3
----
 TIX
 ( cd "$T" && git add -A && git commit -qm init )
 
@@ -83,16 +77,13 @@ rpt() { printf '{"status":"resolved","pr":{"repo":"alpha","number":%s01,"url":"u
 : > "$LANDED"
 out1="$( cd "$T" && printf '%s' "$(rpt 1)" | bash "$T/bin/resolve-ticket.sh" 1 2>&1 )"; rc1=$?
 out2="$( cd "$T" && printf '%s' "$(rpt 2)" | bash "$T/bin/resolve-ticket.sh" 2 2>&1 )"; rc2=$?
-out3="$( cd "$T" && printf '%s' "$(rpt 3)" | bash "$T/bin/resolve-ticket.sh" 3 2>&1 )"; rc3=$?
 
 assert_eq "$rc1" "3" "1. a structured VALIDATION heading still trips the gate (exit 3, no evidence)"
 assert_contains "$out1" "no live-test evidence" "1b. #1 refuses on the no-evidence wording"
 assert_eq "$rc2" "0" "2. a PROSE-ONLY tell ('actually works', no structured marker) does not trip the gate"
-assert_eq "$rc3" "3" "3. an explicit **Type:** Validation line still trips the gate (exit 3, no evidence)"
-assert_contains "$out3" "no live-test evidence" "3b. #3 refuses on the no-evidence wording"
 
 # #2 must actually have LANDED (the whole point: a prose-only tell does not block resolution).
-assert_eq "$(landed_count)" "1" "4. exactly the prose-only ticket (#2) landed; the two structured ones stayed parked"
+assert_eq "$(landed_count)" "1" "4. exactly the prose-only ticket (#2) landed; the structured one stayed parked"
 
 # ── 5. GOVERN_VALIDATION_GATE=0 bypasses even a structured VALIDATION heading ────────────────
 : > "$LANDED"

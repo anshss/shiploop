@@ -7,14 +7,9 @@
 # the queue existed only locally (2026-11-24 dispatch wave). The contract pinned here:
 #
 #   1. a block PRESENT on origin never emits a resolved-skip: it proceeds (or hits a later gate).
-#   2. a block absent from origin with a Fix-Files-Contain fingerprint ON the trunk skips as
-#      resolved (positive evidence — the only shape that may silently skip).
-#   3. fingerprints accumulate across lines and repos (`<repo>:<string>`, `.` = the meta repo);
-#      ANY hit resolves.
-#   4. a block absent with fingerprints configured but NONE on the trunk prints an explicit
-#      resolved-unverified line; it is never a bare drop.
-#   5. a block absent with NO fingerprints at all (the local-only-queue shape) also prints
-#      resolved-unverified.
+#   2. a block absent from origin prints ONE explicit resolved-unverified line — the same single
+#      message whether or not the ticket carries any (now-retired) fingerprint field; it is never
+#      a bare drop.
 #   6. the merged-PR mirror probe: an OPEN block whose PR is already MERGED on origin skips as
 #      bookkeeping-only instead of re-implementing merged work; a GOVERN_MERGED_PR_PROBE=0 kill
 #      switch restores proceed; an inconclusive gh probe fails OPEN to proceed.
@@ -38,8 +33,7 @@ export GOVERN_QUEUE_DIR="$W/queue"
 ( cd "$W" && git init -q && git config user.email t@t && git config user.name t )
 
 # ── fixture: a meta workspace whose origin/main carries the genuinely-open blocks (#70, #75) only,
-#    plus a sub-repo `alpha` whose trunk carries the #71 fingerprint; #72 pairs a trunk MISS with a
-#    meta-repo (`.`) trunk HIT. ──
+#    plus a sub-repo `alpha` used by the merged-PR mirror probe. ──
 git init -q --bare "$W/origin-ws.git"
 mkdir -p "$W/alpha"
 git init -q --bare "$W/origin-alpha.git"
@@ -61,38 +55,7 @@ Done when: done.
 
 ---
 
-## #71 — resolved+pushed while this checkout was offline
-
-**Severity:** Low
-
-**Fix-Files-Contain:** alpha:RETRY_LADDER_MAX_STEP=4
-
-Done when: done.
-
----
-
-## #72 — resolved, fingerprint split across a miss and a meta-repo hit
-
-**Severity:** Low
-
-**Fix-Files-Contain:** alpha:SIG_THAT_WILL_NEVER_EXIST
-**Fix-Files-Contain:** .:TRUNK_SIG_72
-
-Done when: done.
-
----
-
-## #73 — resolved-unverified: fingerprints configured, none on the trunk
-
-**Severity:** Low
-
-**Fix-Files-Contain:** alpha:NO_SUCH_SIG_73
-
-Done when: done.
-
----
-
-## #74 — unimplemented, queue only on this checkout (no fingerprints)
+## #74 — unimplemented, queue only on this checkout
 
 **Severity:** Low
 
@@ -110,11 +73,10 @@ TIX
   git remote add origin "$W/origin-ws.git"
   # origin/main carries #70 and #75 (both genuinely open); the never-implemented tail is absent.
   printf '# Tickets\n\n## #70 — still open on origin\n\n**Severity:** Low\n\nDone when: done.\n\n---\n\n## #75 — PR merged on origin but the block was never booked\n\n**Severity:** Low\n\nDone when: done.\n' > queue/tickets.md
-  printf 'TRUNK_SIG_72\n' > meta-notes.txt
   git add -A && git commit -qm "published" >/dev/null
   git branch -M main >/dev/null 2>&1 || true
   git push -q origin main
-  # Restore the FULL queue locally: local says open, origin says gone, for #71-#74.
+  # Restore the FULL queue locally: local says open, origin says gone, for #74.
   cat > queue/tickets.md <<'TIX2'
 # Tickets
 
@@ -126,38 +88,7 @@ Done when: done.
 
 ---
 
-## #71 — resolved+pushed while this checkout was offline
-
-**Severity:** Low
-
-**Fix-Files-Contain:** alpha:RETRY_LADDER_MAX_STEP=4
-
-Done when: done.
-
----
-
-## #72 — resolved, fingerprint split across a miss and a meta-repo hit
-
-**Severity:** Low
-
-**Fix-Files-Contain:** alpha:SIG_THAT_WILL_NEVER_EXIST
-**Fix-Files-Contain:** .:TRUNK_SIG_72
-
-Done when: done.
-
----
-
-## #73 — resolved-unverified: fingerprints configured, none on the trunk
-
-**Severity:** Low
-
-**Fix-Files-Contain:** alpha:NO_SUCH_SIG_73
-
-Done when: done.
-
----
-
-## #74 — unimplemented, queue only on this checkout (no fingerprints)
+## #74 — unimplemented, queue only on this checkout
 
 **Severity:** Low
 
@@ -180,25 +111,12 @@ out70="$(run_pdc 70)"
 assert_contains "$out70" "proceed" "1. a block present on origin proceeds (never a resolved-skip)"
 assert_eq "$(printf '%s\n' "$out70" | grep -c .)" "1" "1. the verdict is exactly one line"
 
-# ── 2. absent block, fingerprint ON the trunk: resolved skip (positive evidence only) ────────────
-out71="$(run_pdc 71)"
-assert_contains "$out71" "skip" "2. a block absent from origin with a trunk signature skips"
-assert_contains "$out71" "(resolved)" "2. ...and the verdict says resolved (not bare dropped)"
-
-# ── 3. fingerprints accumulate across lines and repos; ANY hit resolves ──────────────────────────
-out72="$(run_pdc 72)"
-assert_contains "$out72" "(resolved)" "3. a miss on one repo does not mask a hit on another (meta-repo '.' sig resolves)"
-
-# ── 4. absent block, fingerprints configured but none on the trunk: resolved-UNVERIFIED ──────────
-out73="$(run_pdc 73)"
-assert_contains "$out73" "skip" "4. a block absent with no trunk hit still skips (no worker burned on a guess)"
-assert_contains "$out73" "resolved-unverified" "4. ...but the verdict says resolved-UNVERIFIED"
-assert_contains "$out73" "confirm before skipping" "4. ...and tells the caller to confirm"
-
-# ── 5. absent block, NO fingerprints at all (the local-only-queue misfire shape) ─────────────────
+# ── 2. absent block: ONE explicit resolved-unverified line, whatever the body once carried ───────
 out74="$(run_pdc 74)"
-assert_contains "$out74" "resolved-unverified" "5. a fingerprint-less absent block is resolved-unverified, never bare-skipped"
-assert_contains "$out74" "origin/main" "5. ...and the verdict names origin/main"
+assert_contains "$out74" "skip" "2. a block absent from origin skips (no worker burned on a guess)"
+assert_contains "$out74" "resolved-unverified" "2. ...the verdict says resolved-UNVERIFIED"
+assert_contains "$out74" "origin/main" "2. ...and the verdict names origin/main"
+assert_eq "$(printf '%s\n' "$out74" | grep -c .)" "1" "2. ...and it is exactly one message line"
 
 # ── 6. the merged-PR mirror probe ────────────────────────────────────────────────────────────────
 cat > "$S/gh" <<'STUB'

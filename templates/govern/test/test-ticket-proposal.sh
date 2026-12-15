@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# govern::ticket_proposal / govern::ticket_precision (lib/common.sh) and their CLI wrapper
+# govern::ticket_proposal / govern::ticket_precision (lib/common.sh) and their CLI wrapper.
+# NOTE: the CLI no longer prints **Precision:** (the field is retired); the precision FUNCTION
+# stays only until the advisor-consult budget consumer is removed (a later ticket).
 # ticket-proposal.sh.
 #
 # Cases:
@@ -125,14 +127,15 @@ CLI="$DIR/../ticket-proposal.sh"
 
 cli70="$("$CLI" 70 "$F")"
 assert_contains "$cli70" "Change X to Y in retry.sh." "7a. the CLI prints the proposal body"
-assert_contains "$cli70" "**Precision:** open" "7b. the CLI prints the resolved precision"
+assert_not_contains "$cli70" "**Precision:**" "7b. the CLI no longer prints a Precision line (field retired)"
 
 cli72="$("$CLI" 72 "$F")"
 assert_eq "$cli72" "" "7c. the CLI prints nothing for a ticket with no real proposal"
 
 cli73="$("$CLI" 73 "$F")"
-assert_contains "$cli73" "**Precision:** scoped (default" \
-  "7d. an unrecognized Precision on a ticket that DOES have a real proposal still resolves to the scoped default, named as such"
+assert_contains "$cli73" "Do the thing." \
+  "7d. a ticket with an unrecognized Precision still prints its proposal"
+assert_not_contains "$cli73" "Precision" "7e. no Precision text at all in the CLI output"
 
 # ── 8: a STALE caller copy (worktree queue file predating main's proposal append) ───────────────
 # A worker worktree's tickets.md can lack a proposal the MAIN checkout already carries; that must

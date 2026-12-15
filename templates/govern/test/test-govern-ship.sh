@@ -228,7 +228,8 @@ rm -rf "$CASE_T"
 # 5. PR hygiene: a PUBLIC repo's branch is the neutral sl-<hex> scheme, no ticket id on the PR
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 setup_case
-export GOVERN_PUBLIC_REPOS="alpha"
+# alpha is PUBLIC: seed the visibility cache (the knob override is gone; GOVERN_VIS_CACHE is the seam).
+printf "alpha public\n" > "$GOVERN_VIS_CACHE"
 echo "retry = 3" > "$CASE_T/alpha/retry.conf"
 run_ship 7; rc5=$SHIP_RC
 assert_eq "$rc5" "0" "5. a public-repo ship still exits 0"
@@ -238,7 +239,7 @@ else assert_eq "$pushed_branch5" "sl-<12hex>" "5. a PUBLIC repo pushes the neutr
 case "$pushed_branch5" in *ticket*|*-7*) assert_eq leak no-leak "5. the branch hides the ticket number";; *) assert_eq ok ok "5. the branch hides the ticket number";; esac
 title5="$(jq -r '.[0].title' "$CASE_LOG")"
 case "$title5" in *"#7"*) assert_eq leak no-leak "5. a PUBLIC repo's PR title carries no ticket id";; *) assert_eq ok ok "5. a PUBLIC repo's PR title carries no ticket id";; esac
-unset GOVERN_PUBLIC_REPOS
+rm -f "$GOVERN_VIS_CACHE"
 rm -rf "$CASE_T"
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════

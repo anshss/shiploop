@@ -22,10 +22,6 @@ yes_v() { if govern::is_validation_ticket "$1"; then echo yes; else echo no; fi;
 assert_eq "$(yes_v '## #12 — VALIDATION: deploy path')" "yes" "tell 1: VALIDATION in heading"
 assert_eq "$(yes_v '## #12 — SPIKE: does the proxy hold')" "yes" "tell 1: SPIKE in heading"
 
-# ── Tell 2: an explicit **Type:** line.
-assert_eq "$(yes_v '## #12 — check the thing
-**Type:** Validation spike')" "yes" "tell 2: **Type:** Validation spike line"
-
 # ── Tell 3a: the "live-verify" phrasing (the half the old regex already caught).
 assert_eq "$(yes_v '## #12 — check it
 **Observed:** we should live-verify this end to end')" "yes" "tell 3a: live-verify"
@@ -42,7 +38,7 @@ assert_eq "$(yes_v '## #50 — Confirm the sandbox path
 **Done when:** a PASS/FAIL table from an actual run against the sandbox')" "yes" \
   "tell 4: PASS/FAIL from an actual run (old gate missed this)"
 
-# ── The exact ticket from the drift report: no VALIDATION/SPIKE, no **Type:**, no "live-verif".
+# ── The exact ticket from the drift report: no VALIDATION/SPIKE marker, no "live-verif".
 assert_eq "$(yes_v '## #50 — Confirm the payment webhook actually works
 **Severity:** High
 **Done when:** a PASS/FAIL table from an actual run against the sandbox')" "yes" \

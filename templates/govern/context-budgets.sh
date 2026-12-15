@@ -107,29 +107,6 @@ if [[ -f "$DIR/claudemd-trim.sh" ]]; then
   fi
 fi
 
-# 3. LEARNINGS TTL (opt-in, SHIPLOOP_LEARNINGS_TTL=1 — the same knob the SessionStart digest reads,
-#    so the warning and the enforcement can never disagree). learnings.md is transient by contract;
-#    an entry past the window is archived to the appendix rather than deleted, because a still-true
-#    measurement that vanishes just gets re-derived at full cost.
-if [[ "${SHIPLOOP_LEARNINGS_TTL:-0}" == "1" && -f "$eb_learnings" ]]; then
-  eb_ttl_days="${SHIPLOOP_LEARNINGS_TTL_DAYS:-14}"
-  eb_today="${SHIPLOOP_LEARNINGS_TODAY:-$(date +%Y-%m-%d)}"
-  eb_today_n="${eb_today//-/}"
-  while IFS=$'\t' read -r _sz head; do
-    eb_d="$(awk -v h="$head" 'BEGIN{on=0} $0==h{on=1} on{print} on && /^## / && $0!=h{exit}' "$eb_learnings" \
-      | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | sed -n '1p' || true)"
-    [[ -n "$eb_d" ]] || continue                       # undated entries are never aged out
-    eb_age=$(( ( $(date -j -f %Y-%m-%d "$eb_today" +%s 2>/dev/null || date -d "$eb_today" +%s 2>/dev/null || echo 0) \
-               - $(date -j -f %Y-%m-%d "$eb_d" +%s 2>/dev/null || date -d "$eb_d" +%s 2>/dev/null || echo 0) ) / 86400 ))
-    [[ "$eb_age" -gt "$eb_ttl_days" ]] || continue
-    if eb_demote "$eb_learnings" "$head"; then
-      eb_moved=$((eb_moved+1))
-      govern::log "budgets: $eb_verb2 learnings entry \"$head\" (${eb_age}d old > SHIPLOOP_LEARNINGS_TTL_DAYS=$eb_ttl_days) → CLAUDE-APPENDIX.md"
-    fi
-  done < <(eb_sections "$eb_learnings" | sort -k1,1nr)
-  : "$eb_today_n"
-fi
-
 eb_final="$(eb_size "$eb_claude")"
 govern::log "budgets: CLAUDE.md $eb_final/$eb_budget chars (report only: nothing automatic ever edits CLAUDE.md)"
 if [[ "$eb_moved" -gt 0 ]]; then

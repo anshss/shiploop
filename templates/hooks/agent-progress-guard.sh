@@ -88,9 +88,8 @@
 #      Claude Code's own cap. The background-wait block below does not, on purpose: a child that
 #      starts a new background task after a first block must still be caught, and Claude Code ends a
 #      run of 8 consecutive Stop/SubagentStop blocks on its own (the count resets on every tool call).
-#   2. Read-only against the transcript; the only side effect is an OPTIONAL fleet event (gated
-#      independently by GOVERN_EVENTS, same as every other govern::event call) and, when a doom
-#      signature fires on the SubagentStop path, the block decision itself.
+#   2. Read-only against the transcript; the only side effect, when a doom signature fires on the
+#      SubagentStop path, is the block decision itself.
 #   3. Absence of data is never evidence of doom (govern::early_abort_reason's own contract) — a
 #      missing transcript_path, a missing common.sh, or a missing jq all degrade to silent exit 0.
 set -uo pipefail
@@ -253,20 +252,6 @@ result="$(
       reason="$reason Its working tree has not changed either: nothing added, modified or newly committed since the last check."
       ;;
   esac
-  # Surfaced via the fleet event log (governor/events.jsonl) BEFORE the block decision below, so
-  # an operator watching fleet-monitor.sh sees the alarm even on a session that never re-prompts
-  # (e.g. the child's stop is force-ended by Claude Code's own block cap without ever resolving
-  # it). Gated independently by GOVERN_EVENTS, same as every other govern::event call — this is
-  # not a second kill switch, it is the existing one. `signal=idle` on the TeammateIdle path is
-  # the only thing that distinguishes it from a SubagentStop alarm in the log.
-  if [ "$idle" = "1" ]; then
-    { command -v govern::event >/dev/null 2>&1 && govern::event agent_progress_alarm \
-      "agent_id=${agent_id:-unknown}" "agent_type=${agent_type:-unknown}" "reason=${reason}" \
-      "signal=idle"; } || true
-  else
-    { command -v govern::event >/dev/null 2>&1 && govern::event agent_progress_alarm \
-      "agent_id=${agent_id:-unknown}" "agent_type=${agent_type:-unknown}" "reason=${reason}"; } || true
-  fi
   printf '%s' "$reason"
 )" || true
 [ -n "$result" ] || exit 0

@@ -149,4 +149,12 @@ else
   echo "ok   - sweep hook does NOT offer the renumber remedy for a SEQ-only fault"
 fi
 
+# Retired fields read as PLAIN TEXT: a queue whose tickets still carry **Precision:** (and other
+# retired field labels) lints clean — the labels left GOVERN_STRICT_FIELD_LABELS, so the lint no
+# longer treats them as field markers, and no queue migration was needed.
+printf '## #21 — ticket still carrying retired fields\n**Severity:** Low\nObserved: x.\n\n**Proposed solution:** Do the thing.\n**Precision:** stated\n**Type:** Validation spike\n**Blocks:** #9\n**Test:** none\n**Fix-Files-Contain:** alpha:SIG\n**Flow:** f1\n\n---\n' > "$T/retired.md"
+out="$(bash "$LINT" "$T/retired.md" 2>/dev/null)"; rc=$?
+assert_eq "$rc" "0" "a ticket carrying retired field labels lints clean (no queue migration)"
+assert_eq "$out" "" "...and the lint prints nothing"
+
 assert_done

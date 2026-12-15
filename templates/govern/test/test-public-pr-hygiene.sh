@@ -4,7 +4,7 @@
 # `ticket-<N>`. This test covers the new common.sh primitives directly, PLUS the guard's acceptance
 # of a neutral branch driven through merge-pr.sh (the real auto-merge entrypoint):
 #   1. neutral_branch — deterministic, `^sl-[0-9a-f]{12}$`, distinct per N.
-#   2. repo_is_public — GOVERN_PUBLIC_REPOS knob wins; gh auto-detect; unknown ⇒ PRIVATE (fail-safe).
+#   2. repo_is_public — gh auto-detect; unknown ⇒ PRIVATE (fail-safe).
 #   3. ticket_branch — neutral on public, ticket-<N> on private.
 #   4. find_pr — matches the neutral head.
 #   5. GUARD (pr_automerge_allowed via merge-pr.sh): a neutral branch is ALLOWED on a public repo,
@@ -38,13 +38,6 @@ if grep -qE 'ticket|[0-9]{1,}$' <<<"${b7#sl-}"; then :; fi   # the token carries
 case "$b7" in *ticket*|*"-7"*) assert_eq "leak" "no-leak" "neutral_branch hides the ticket number";; *) assert_eq ok ok "neutral_branch hides the ticket number";; esac
 
 # ── 2. repo_is_public ────────────────────────────────────────────────────────
-# (a) knob wins — no gh needed.
-rm -f "$T/.vis"
-if GOVERN_PUBLIC_REPOS="alpha web" govern::repo_is_public alpha; then assert_eq ok ok "repo_is_public: GOVERN_PUBLIC_REPOS knob marks a repo public (no gh call)"
-else assert_eq public private "repo_is_public: GOVERN_PUBLIC_REPOS knob marks a repo public"; fi
-if GOVERN_PUBLIC_REPOS="alpha" govern::repo_is_public web; then assert_eq public private "repo_is_public: a repo NOT in the knob is private"
-else assert_eq ok ok "repo_is_public: a repo NOT in the knob is private (knob is an allowlist)"; fi
-
 # (b) gh auto-detect: public/private/failure via a stub gh on PATH.
 mkdir -p "$T/bin"
 cat > "$T/bin/gh" <<EOF
@@ -77,8 +70,13 @@ else assert_eq cached-public re-queried "repo_is_public: result is cached per ru
 
 # ── 3. ticket_branch ─────────────────────────────────────────────────────────
 rm -f "$T/.vis"
-tb_pub="$(GOVERN_PUBLIC_REPOS="alpha" govern::ticket_branch 42 alpha)"
-tb_priv="$(GOVERN_PUBLIC_REPOS="alpha" govern::ticket_branch 42 web)"
+# seed the visibility cache: alpha public, web private (the knob is gone; the cache is the seam).
+mkdir -p "${GOVERN_RUN_DIR:-$T/governor}" 2>/dev/null || true
+_vis="${_GOVERN_VIS_CACHE:-}"
+if [[ -z "$_vis" ]]; then _vis="$T/governor/.repo-visibility"; export _GOVERN_VIS_CACHE="$T/governor/.repo-visibility"; fi
+printf 'alpha public\nweb private\n' > "$_vis"
+tb_pub="$(govern::ticket_branch 42 alpha)"
+tb_priv="$(govern::ticket_branch 42 web)"
 assert_eq "$tb_pub" "$(govern::neutral_branch 42)" "ticket_branch: neutral on a public repo"
 assert_eq "$tb_priv" "ticket-42" "ticket_branch: classic ticket-<N> on a private repo"
 

@@ -60,7 +60,7 @@ printf '{"name":"worker-33","model":"haiku"}' > "$T/sub/agent-a33.meta.json"
 
 run_st() { # <variant dir> [env...]
   local d="$1"; shift
-  ( cd "$T" && env GOVERN_STATUS_SUBAGENTS_DIR="$T/sub" GOVERN_STATUS_PR=0 "$@" bash "$d/status.sh" --no-reap 2>&1 )
+  ( cd "$T" && env GOVERN_STATUS_SUBAGENTS_DIR="$T/sub" GOVERN_STATUS_PR=0 "$@" bash "$d/status.sh" 2>&1 )
 }
 
 out="$(run_st "$T/fall")"

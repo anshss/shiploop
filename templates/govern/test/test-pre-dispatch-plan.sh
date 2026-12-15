@@ -10,9 +10,8 @@
 #   4. sub-repo mismatch: a later member whose measured path resolves to a DIFFERENT sub-repo than
 #      the batch's anchor is dropped.
 #   5. size: a batch over GOVERN_GROUP_MAX drops the trailing overflow.
-#   6. an "unrelated" batch (no measured path shared by any pair) requires stated precision naming
-#      1-2 files; a member that doesn't qualify is dropped, one that does proceeds.
-#   7. the final `plan:` line names exactly what survived every check, per batch.
+#   6. the final `plan:` line names exactly what survived every check, per batch. (The retired
+#      unrelated-batch precision rule is gone: batches are no longer precision-gated at all.)
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -272,56 +271,9 @@ out5b="$(GOVERN_GROUP_MAX=3 run_pdc 50,51,52,53,54,55,56)"
 assert_contains "$out5b" "plan: 50,51,52" "5b. GOVERN_GROUP_MAX is honored when overridden"
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════
-# 6. an unrelated batch (no shared measured path) needs stated precision naming 1-2 files
-# ══════════════════════════════════════════════════════════════════════════════════════════════
+# 6. the final `plan:` line: no precision gating on any batch (the unrelated-batch rule is gone).
 out6="$(run_pdc 40,41)"
-assert_contains "$out6" "#41: dropped from batch 1" "6. #41 (open precision) does not qualify for the unrelated-batch rule"
-assert_contains "$out6" "stated precision" "6. ...and the reason names the stated-precision requirement"
-assert_contains "$out6" "plan: 40" "6. #40 (stated, 1 file) survives alone"
-
-# A batch that DOES share a measured path is never subject to the stated-precision rule, even
-# with an open-precision member: reuse #30 (alpha/a.go) alongside a second alpha/a.go ticket.
-cat >> "$T/queue/tickets.md" <<'TIX2'
-
----
-
-## #42 — shares #30's exact path, open precision
-
-**Severity:** Low
-
-**Files:** alpha/a.go
-
-**Proposed solution:** do the thing.
-
-**Precision:** open
-
-Done when: done.
-TIX2
-( cd "$T" && git add -A && git commit -qm "add #42" )
-out6b="$(run_pdc 30,42)"
-assert_contains "$out6b" "plan: 30,42" "6b. a batch sharing a measured path is exempt from the unrelated-batch rule"
-
-# ══════════════════════════════════════════════════════════════════════════════════════════════
-# 7. parallel batches: the final plan line reflects each batch independently
-# ══════════════════════════════════════════════════════════════════════════════════════════════
-out7="$(run_pdc 10 20,21)"
-assert_contains "$out7" "batch 1: proceed 10" "7. batch 1 (a lone ticket) proceeds"
-assert_contains "$out7" "batch 2: proceed 21" "7. batch 2 keeps only its surviving member"
-assert_contains "$out7" "plan: 10|21" "7. the final plan line is pipe-joined per batch, in order"
-
-# ══════════════════════════════════════════════════════════════════════════════════════════════
-# 8. multi-batch evaluation continues past a refusing batch (regression: an abort between batches)
-# ══════════════════════════════════════════════════════════════════════════════════════════════
-# The unrelated-precision composition check counted a ticket's measured files with
-# `... | grep -c .`: on EMPTY input grep prints 0 and exits 1, and under the caller's set -e
-# plus this file's pipefail that aborted the whole plan between batch 1's verdicts and batch
-# 2's evaluation, silently. A refusal in batch 1 must never cost batch 2 its verdict.
-out8="$(run_pdc 60,61 50,51)"
-rc8=$?
-assert_eq "0" "$rc8" "8. a refusing batch 1 does not abort the multi-batch run (rc 0)"
-assert_contains "$out8" "#60: dropped" "8. empty-measured-paths members dropped, not aborted"
-assert_contains "$out8" "#50: proceed" "8. the healthy batch is still evaluated after the drops"
-assert_contains "$out8" "plan: 50,51" "8. the plan line survives the dropped batch"
+assert_contains "$out6" "plan: 40,41" "6. an unrelated batch proceeds with no precision gate"
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 # 9. the overlap nudge goes to stderr: stdout stays exactly the verdict, no stray file is written

@@ -11,7 +11,6 @@ source "$DIR/assert.sh"
 MECH_FILES=(
   "$DIR/../merge-pr.sh"
   "$DIR/../resolve-ticket.sh"
-  "$DIR/../dry-run.sh"
   "$DIR/../preflight-base-ci.sh"
   "$DIR/../lib/common.sh"
   "$DIR/../../lib/workspace.sh"

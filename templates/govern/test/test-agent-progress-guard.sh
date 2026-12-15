@@ -4,8 +4,7 @@
 # children, which have no pid and no external process for anything to poll.
 #
 # Covered here, on SubagentStop:
-#   1. STALL    — many read-only turns right before the child tries to stop → blocked, surfaced
-#                 as a fleet event
+#   1. STALL    — many read-only turns right before the child tries to stop → blocked
 #   2. LOOP     — the same Bash command repeated identically → blocked, quotes the command
 #   3. HEALTHY  — edits throughout, same turn count → NOT blocked, no event
 #   4. DEFAULT ON — GOVERN_AGENT_SUPERVISION unset, on the SAME doomed transcript → blocked: the
@@ -32,14 +31,13 @@
 # Covered here, on TeammateIdle (an idle notification is not evidence of anything at all —
 # a worker correctly blocked on a background task presents identically to a stalled one, so this
 # path alarms but never blocks):
-#   9.  IDLE STALL, via agent_transcript_path  → fleet event with signal=idle, NO block decision
+#   9.  IDLE STALL, via agent_transcript_path  → alarm, never a block decision
 #   10. IDLE STALL, via transcript_path only (no agent_transcript_path present) → same alarm —
 #       the field this event actually carries is unverified against a live payload, so the hook
 #       tries both rather than assuming one
 #   11. IDLE HEALTHY → no alarm
 #   12. IDLE, kill switch off → no alarm even on a doomed transcript
 #   13. IDLE, missing both transcript fields → silent no-op, no crash
-#   14. the idle alarm surfaces on the fleet event log
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -159,14 +157,9 @@ run_guard_idle() {
 }
 
 # ── 1. STALL, supervision ON ───────────────────────────────────────────────────────────────────
-events1="$TMP/events-1.jsonl"
-out1="$(run_guard "$TMP/stall.jsonl" a1 false GOVERN_AGENT_SUPERVISION=1 GOVERN_EVENTS=1 GOVERN_EVENTS_FILE="$events1")"
+out1="$(run_guard "$TMP/stall.jsonl" a1 false GOVERN_AGENT_SUPERVISION=1)"
 assert_contains "$out1" '"decision":"block"' "STALL on a subagent about to stop → the stop is blocked"
 assert_contains "$out1" "STALL" "the block reason carries the deterministic signature that fired"
-assert_contains "$(cat "$events1" 2>/dev/null || true)" '"type":"agent_progress_alarm"' \
-  "STALL is surfaced as a fleet event — an operator watching fleet-monitor.sh sees it without opening a transcript"
-assert_contains "$(cat "$events1" 2>/dev/null || true)" '"agent_id":"a1"' \
-  "the event identifies WHICH subagent instance alarmed"
 
 # ── 2. LOOP, supervision ON ─────────────────────────────────────────────────────────────────────
 out2="$(run_guard "$TMP/loop.jsonl" a2 false GOVERN_AGENT_SUPERVISION=1 GOVERN_EARLY_ABORT_REPEATS=5)"
@@ -175,25 +168,16 @@ assert_contains "$out2" "LOOP" "the loop signature is the one reported, not the 
 assert_contains "$out2" "npm test" "the block reason quotes the repeated command"
 
 # ── 3. HEALTHY, supervision ON — must NOT fire ─────────────────────────────────────────────────
-events3="$TMP/events-3.jsonl"
-out3="$(run_guard "$TMP/healthy.jsonl" a3 false GOVERN_AGENT_SUPERVISION=1 GOVERN_EVENTS=1 GOVERN_EVENTS_FILE="$events3")"
+out3="$(run_guard "$TMP/healthy.jsonl" a3 false GOVERN_AGENT_SUPERVISION=1)"
 assert_eq "$out3" "" "a subagent editing files throughout is NOT blocked, at the same turn count"
-[ -s "$events3" ] && has3=yes || has3=no
-assert_eq "$has3" "no" "no fleet event for a healthy stop"
 
 # ── 4. DEFAULT ON — the SAME doomed transcript, GOVERN_AGENT_SUPERVISION unset ─────────────────
-events4="$TMP/events-4.jsonl"
-out4="$(run_guard "$TMP/stall.jsonl" a4 false GOVERN_EVENTS=1 GOVERN_EVENTS_FILE="$events4")"
+out4="$(run_guard "$TMP/stall.jsonl" a4 false)"
 assert_contains "$out4" '"decision":"block"' "GOVERN_AGENT_SUPERVISION unset → defaults ON: the doomed subagent IS blocked"
-assert_contains "$(cat "$events4" 2>/dev/null || true)" '"type":"agent_progress_alarm"' \
-  "the default-on path still surfaces the fleet event"
 
 # ── 5. KILL SWITCH — GOVERN_AGENT_SUPERVISION=0 explicitly, on the SAME doomed transcript ──────
-events5="$TMP/events-5.jsonl"
-out5a="$(run_guard "$TMP/stall.jsonl" a5b false GOVERN_AGENT_SUPERVISION=0 GOVERN_EVENTS=1 GOVERN_EVENTS_FILE="$events5")"
+out5a="$(run_guard "$TMP/stall.jsonl" a5b false GOVERN_AGENT_SUPERVISION=0)"
 assert_eq "$out5a" "" "GOVERN_AGENT_SUPERVISION=0 → the doomed subagent is NOT blocked"
-[ -s "$events5" ] && has5=yes || has5=no
-assert_eq "$has5" "no" "the kill switch suppresses the fleet event too — fully inert, not just silent-on-stdout"
 
 # ── 6. RE-ENTRANCY — stop_hook_active:true on the same doomed transcript ───────────────────────
 out5="$(run_guard "$TMP/stall.jsonl" a5 true GOVERN_AGENT_SUPERVISION=1)"
@@ -217,46 +201,26 @@ if [ -f "$common" ]; then
 fi
 
 # ── 9. IDLE STALL via agent_transcript_path — alarm, NEVER a block decision ────────────────────
-events9="$TMP/events-9.jsonl"
-out9="$(run_guard_idle "$TMP/stall.jsonl" a9 agent GOVERN_AGENT_SUPERVISION=1 GOVERN_EVENTS=1 GOVERN_EVENTS_FILE="$events9")"
+out9="$(run_guard_idle "$TMP/stall.jsonl" a9 agent GOVERN_AGENT_SUPERVISION=1)"
 assert_eq "$out9" "" "TeammateIdle is not a stop — a doom signature never becomes a block decision on this path"
-assert_contains "$(cat "$events9" 2>/dev/null || true)" '"type":"agent_progress_alarm"' \
-  "the STALL signature still reaches the fleet event log on the idle path"
-assert_contains "$(cat "$events9" 2>/dev/null || true)" '"signal":"idle"' \
-  "the idle-sourced alarm is tagged so it reads differently from a SubagentStop alarm"
 
 # ── 10. IDLE STALL via transcript_path only — the agent_transcript_path fallback ───────────────
-events10="$TMP/events-10.jsonl"
-out10="$(run_guard_idle "$TMP/stall.jsonl" a10 plain GOVERN_AGENT_SUPERVISION=1 GOVERN_EVENTS=1 GOVERN_EVENTS_FILE="$events10")"
+out10="$(run_guard_idle "$TMP/stall.jsonl" a10 plain GOVERN_AGENT_SUPERVISION=1)"
 assert_eq "$out10" "" "no block on this path even when the fallback field is what carried the transcript"
-assert_contains "$(cat "$events10" 2>/dev/null || true)" '"type":"agent_progress_alarm"' \
-  "falling back to transcript_path still reaches the same alarm when agent_transcript_path is absent"
 
 # ── 11. IDLE HEALTHY — must NOT fire ────────────────────────────────────────────────────────────
-events11="$TMP/events-11.jsonl"
-out11="$(run_guard_idle "$TMP/healthy.jsonl" a11 agent GOVERN_AGENT_SUPERVISION=1 GOVERN_EVENTS=1 GOVERN_EVENTS_FILE="$events11")"
+out11="$(run_guard_idle "$TMP/healthy.jsonl" a11 agent GOVERN_AGENT_SUPERVISION=1)"
 assert_eq "$out11" "" "a healthy transcript produces no output on the idle path either"
-[ -s "$events11" ] && has11=yes || has11=no
-assert_eq "$has11" "no" "no fleet event for an idle notification with no doom signature — idle alone is never evidence"
 
 # ── 12. IDLE, kill switch off — no alarm even on a doomed transcript ───────────────────────────
-events12="$TMP/events-12.jsonl"
-out12="$(run_guard_idle "$TMP/stall.jsonl" a12 agent GOVERN_AGENT_SUPERVISION=0 GOVERN_EVENTS=1 GOVERN_EVENTS_FILE="$events12")"
+out12="$(run_guard_idle "$TMP/stall.jsonl" a12 agent GOVERN_AGENT_SUPERVISION=0)"
 assert_eq "$out12" "" "kill switch applies identically on the idle path"
-[ -s "$events12" ] && has12=yes || has12=no
-assert_eq "$has12" "no" "GOVERN_AGENT_SUPERVISION=0 suppresses the idle alarm too"
 
 # ── 13. IDLE, missing both transcript fields → silent no-op, no crash ─────────────────────────
 out13="$(printf '{"session_id":"s13","cwd":"%s","hook_event_name":"TeammateIdle","agent_id":"a13","agent_type":"worker"}' "$TMP" \
   | env GOVERN_AGENT_SUPERVISION=1 bash "$GUARD")"
 assert_eq "$out13" "" "neither agent_transcript_path nor transcript_path present → silent no-op, never a crash"
 
-# ── 14. the idle alarm surfaces on the fleet event log ──────────────────────────────────────────
-events14="$TMP/events-14.jsonl"
-out14="$(run_guard_idle "$TMP/stall.jsonl" a14 agent GOVERN_AGENT_SUPERVISION=1 GOVERN_EVENTS=1 \
-  GOVERN_EVENTS_FILE="$events14")"
-assert_eq "$out14" "" "the idle path still never blocks"
-assert_contains "$(cat "$events14")" "agent_progress_alarm" "the idle alarm IS surfaced, on the fleet event log"
 
 # ── 15. TREE CHANGED — the heredoc worker, blocked while clean and allowed once it writes ──────
 # Same turn count as the STALL transcript and the same absence of any Edit tool_use. Run twice

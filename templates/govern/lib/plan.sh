@@ -11,7 +11,6 @@
 #     blocks this -- fail-open, the same posture every gate in this file takes)
 #   - batch size at most GOVERN_GROUP_MAX (default 6)
 #   - a batch with NO shared measured path across any pair of its members (an "unrelated" tiny
-#     batch) may only carry `stated`-precision tickets naming 1-2 measured files
 # It does NOT try to verify "same code area" -- that is the advisor's own judgment,
 # trusted, not a text pattern a script can confirm.
 #
@@ -117,44 +116,6 @@ _pdc_check_size() {
   _PDC_SURVIVORS="$survivors"
 }
 
-# An "unrelated" batch (no measured path shared by ANY pair of its members -- rule 1's "same code
-# area" does not hold) may only carry `stated`-precision members naming 1-2 measured files (rule 2).
-# A batch where at least one pair DOES share a path is left alone: rule 1 already covers it, judged
-# by the advisor before it named the batch.
-_pdc_check_unrelated_precision() {
-  local bi="$1"; shift
-  local a b p q related=0 survivors=""
-  for a in "$@"; do
-    for b in "$@"; do
-      [[ "$a" != "$b" ]] || continue
-      for p in $(_pdc_measured_paths "$a"); do
-        for q in $(_pdc_measured_paths "$b"); do
-          if [[ "$p" == "$q" ]]; then related=1; fi
-        done
-      done
-    done
-  done
-  if [[ "$related" -eq 1 ]]; then
-    _PDC_SURVIVORS="$*"
-    return 0
-  fi
-  local m prec nfiles
-  for m in "$@"; do
-    prec="$(govern::ticket_precision "$m" "$TICKETS_FILE" || true)" # rc 3 stale / rc 2 ambiguous degrade to the scoped default
-    # `grep -c .` prints 0 and exits 1 on empty input: unguarded here, the caller's set -e
-    # (pre-dispatch-check.sh) plus this file's pipefail abort the whole multi-batch plan
-    # between batch 1's verdicts and batch 2's evaluation, silently.
-    nfiles="$(_pdc_measured_paths "$m" | grep -c . || true)"
-    if [[ "$prec" == "stated" && "${nfiles:-0}" -ge 1 && "${nfiles:-0}" -le 2 ]]; then
-      survivors="$survivors $m"
-    else
-      printf '#%s: dropped from batch %s: an unrelated batch (no shared measured path) needs stated precision naming 1-2 measured files (precision=%s, files=%s)\n' \
-        "$m" "$bi" "${prec:-none}" "${nfiles:-0}"
-    fi
-  done
-  _PDC_SURVIVORS="$survivors"
-}
-
 # pdc_plan <batch1> [<batch2> ...] -- each <batchN> is a comma-separated list of ticket numbers
 # (a bare N with no comma is a batch of one). Prints the full plan-mode transcript to stdout.
 pdc_plan() {
@@ -191,7 +152,6 @@ pdc_plan() {
       proceeding="$_PDC_SURVIVORS"
     fi
     if [[ "$(printf '%s\n' $proceeding | grep -c .)" -ge 2 ]]; then
-      _pdc_check_unrelated_precision "$bi" $proceeding
       proceeding="$_PDC_SURVIVORS"
     fi
 

@@ -73,9 +73,7 @@ Parked decisions used to be **write-only**: a worker appended a `## Open` entry 
 asked the operator, so they sat unanswered indefinitely. Now it closes itself, at SessionStart:
 - **Every SessionStart (`session-reconcile.sh`):** applies any answered escalations
   (`escalations-apply-answers.sh`) and regenerates `pending-escalations.json` from the current
-  unanswered `## Open` entries (`escalations-emit-pending.sh`), both runnable by hand too, and
-  `GOVERN_NOTIFY_CMD` still fires if set, so you are signalled even when the answer is needed
-  while you are away from the session.
+  unanswered `## Open` entries (`escalations-emit-pending.sh`), both runnable by hand too.
 - **Relay (the dispatching session):** presents all pending escalations in a **single batched
   `AskUserQuestion`** (≤4 questions per prompt; chunk if >4, never one prompt per ticket) and
   records each operator's **Answer** + a canonical **Disposition** (`do-the-work` | `defer` |
@@ -87,8 +85,7 @@ asked the operator, so they sat unanswered indefinitely. Now it closes itself, a
   accepted-current-state (harm already zero, NOT parked as still-todo), and a rule sentence is
   appended to `preferences.md`. Idempotent and committed the same way `land-resolution.sh` commits.
 
-`GOVERN_NOTIFY_CMD` (optional): a command fed the alert message on stdin when pending escalations
-exist (e.g. `GOVERN_NOTIFY_CMD='terminal-notifier -title Governor'` or a Slack webhook curl).
+
 
 ## Trust ladder (`GOVERN_AUTONOMY` in workspace.sh)
 One knob sets how far the governor goes on its own; graduate up a rung as trust builds (flip the value,
@@ -189,9 +186,6 @@ files an escalation and stops re-spawning that ONE ticket rather than retrying i
   `GOVERN_WORKER_SILENCE_GRACE_S`) or repeats the same failing Bash command (`GOVERN_WORKER_REPEAT_N`).
   The advisor can `SendMessage`, `TaskStop` or leave it. These alerts also cover Claude Code's built-in
   agent types, which carry no turn limit.
-- `GOVERN_WORKER_TIMEOUT` (3600s) is not an enforced bound and is not exported into a worker's
-  environment: only `flows-file.sh` reads it, as the budget a slow-provision flow is flagged against.
-
 ## Upstream-drift pre-gate (`GOVERN_PREGATE_DRIFT`, default `1` = on)
 
 If your workspace dogfoods this harness as one of its own sub-repos, a mechanism script under
@@ -269,33 +263,22 @@ dispatching it separately.
 - A clean interrupt (Ctrl-C / SIGTERM / sleep) leaves the in-flight ticket + worktree; re-running
   continues (resolved → gone from `queue/tickets.md`; parked → skipped via `escalations.md`).
 - There is no more run-end summary file, that was written by the retired run-level driver. A
-  worker's own outcome is the JSON report it returns, and `govern-health.sh` / `npm run govern:status`
-  read the durable history and event log instead of a per-run summary.
+  worker's own outcome is the JSON report it returns, and `governor/ticket-history.jsonl`
+  (the cross-run outcome log every resolve appends) holds the durable record.
 
 ## Self-ROI telemetry
-A governor-health summary is available on demand, no manual log spelunking, computed from
-`governor/ticket-history.jsonl` (the cross-run outcome log): **park rate**
-(resolved vs parked vs failed/timeout), **self-referential churn** (share of resolved tickets whose
-PR(s) only touched the harness / skill-template repos — governor self-work with near-zero product
-value, a known waste class), and **tokens-per-ticket** (from the worker's subagent transcript, folded
-into each history entry as `tokens` and `usageByModel` by `resolve-ticket.sh`; `costUsd` stays null
-for an in-session worker). `govern-health.sh` prints it to stdout, showing **a run vs the rolling
-all-time trend** so a waste class is visible *before* it dominates. Query it anytime:
-`<pm> run govern:health` (rolling), or `scripts/govern/govern-health.sh --json` / `--run <id>` /
-`--last <N>`. Token/churn columns populate
-going forward (older history rows predate the enrichment and show as "no data in scope"). Which
-repos count as self-referential is `GOVERN_SELFREF_REPOS` (defaults to the merge-universe repos
-outside `$REPOS` — the meta-repo + any skill-template repo).
+`governor/ticket-history.jsonl` (the cross-run outcome log every resolve appends) carries the
+material a per-run summary never did: **park rate** (resolved vs parked vs failed/timeout),
+and **tokens-per-ticket** (from the worker's subagent transcript, folded into each history entry as
+`tokens` and `usageByModel` by `resolve-ticket.sh`; `costUsd` stays null for an in-session worker).
+Older history rows predate the enrichment and show as "no data in scope".
 
 ### The sizing decision, not just the cost
 A row that says a ticket cost `$9.66` but not *what tier produced that* is unlearnable — "does this
 class of ticket actually succeed at sonnet?" has no answer, so any scope→tier table stays hand-tuned
 forever. So each history row also carries the **decision**: `model`, `effort`, `attempt` (1-based),
-and `usageSource`. `govern-health.sh` groups spend + resolve rate **by model** from those fields
-(`.byModel` in `--json`; a `by model :` block in the human output), which is the sizing table read off
-real runs. `resolve-ticket.sh` writes `model` from the worker's subagent transcript; `effort` and `attempt`
-stay null on every new row. `govern-health.sh`'s per-model breakdown stays correct against whatever
-rows do carry them. Mechanics:
+and `usageSource`. `resolve-ticket.sh` writes `model` from the worker's subagent transcript; `effort`
+and `attempt` stay null on every new row. Mechanics:
 
 - **A killed attempt records its usage too, when a stream exists.** The stream path below applies
   only to a worker that has a `worker.jsonl`; an in-session worker has none, and its usage comes from

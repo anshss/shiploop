@@ -67,8 +67,8 @@ dev_val="$(jq -r '.scripts.dev' "$W1/package.json")"
 assert_eq "$dev_val" "bash scripts/dev.sh" "1. missing harness key 'dev' added"
 wnew_val="$(jq -r '.scripts["worktree:new"]' "$W1/package.json")"
 assert_eq "$wnew_val" "bash scripts/worktree/new.sh" "1. missing harness key 'worktree:new' added"
-gval_val="$(jq -r '.scripts["govern:validations"]' "$W1/package.json")"
-assert_eq "$gval_val" "bash scripts/govern/govern-validations.sh" "1. missing harness key 'govern:validations' added"
+esc_val="$(jq -r '.scripts["govern:escalations-emit"]' "$W1/package.json")"
+assert_eq "$esc_val" "bash scripts/govern/escalations-emit-pending.sh" "1. missing harness key 'govern:escalations-emit' added"
 vf_val="$(jq -r '.scripts["vf"]' "$W1/package.json")"
 assert_eq "$vf_val" "bash scripts/govern/verify-filter.sh" "1. missing harness key 'vf' added"
 
@@ -89,13 +89,13 @@ WS_TARGET="$W3/scripts/lib/workspace.sh"
 
 # Remove one genuine, non-identity knob line entirely — simulates a workspace
 # scaffolded BEFORE the hub added this knob.
-grep -v '^export GOVERN_INDEX=' "$WS_TARGET" > "$WS_TARGET.tmp" && mv "$WS_TARGET.tmp" "$WS_TARGET"
-n0=$(grep -cE '^[[:space:]]*(export[[:space:]]+)?GOVERN_INDEX=' "$WS_TARGET")
+grep -v '^export GOVERN_VERIFY_FILTER=' "$WS_TARGET" > "$WS_TARGET.tmp" && mv "$WS_TARGET.tmp" "$WS_TARGET"
+n0=$(grep -cE '^[[:space:]]*(export[[:space:]]+)?GOVERN_VERIFY_FILTER=' "$WS_TARGET")
 assert_eq "$n0" "0" "3. knob genuinely absent before merge (sanity)"
 
 bash "$SCAFFOLD" --workspace-dir "$W3" --templates "$TEMPLATES" \
   --component workspace-sh-merge --yes >>/tmp/scaf-cfg-w3.log 2>&1
-n1=$(grep -cE '^[[:space:]]*(export[[:space:]]+)?GOVERN_INDEX=' "$WS_TARGET")
+n1=$(grep -cE '^[[:space:]]*(export[[:space:]]+)?GOVERN_VERIFY_FILTER=' "$WS_TARGET")
 assert_eq "$n1" "1" "3. absent knob appended exactly once"
 
 if bash -c "source '$WS_TARGET' && echo SOURCED_OK" 2>/tmp/scaf-cfg-source.log | grep -q SOURCED_OK; then
@@ -108,7 +108,7 @@ fi
 # Re-run merge — must not duplicate the knob it just appended.
 bash "$SCAFFOLD" --workspace-dir "$W3" --templates "$TEMPLATES" \
   --component workspace-sh-merge --yes >>/tmp/scaf-cfg-w3.log 2>&1
-n2=$(grep -cE '^[[:space:]]*(export[[:space:]]+)?GOVERN_INDEX=' "$WS_TARGET")
+n2=$(grep -cE '^[[:space:]]*(export[[:space:]]+)?GOVERN_VERIFY_FILTER=' "$WS_TARGET")
 assert_eq "$n2" "1" "3. re-running merge does not duplicate the knob"
 
 # 4. Remove an IDENTITY field (SLOT_PORT_STEP) and the placeholder-carrying knob

@@ -2,11 +2,10 @@
 # config-check.sh — cheap, no-auth smoke that sources the workspace's config +
 # common.sh, calls every helper with fake args, and prints resolved values.
 #
-# Motivated by the tokenjam convergence friction #5: dry-run.sh is the only
-# smoke path setup.md points at, but it invokes a live authenticated Claude
-# worker. A headless upgrade verifier with no OAuth can't complete it and can't
-# tell whether workspace.sh, common.sh, and the helpers are wired sanely. This
-# script fills that gap:
+# Motivated by the tokenjam convergence friction #5: the only smoke path setup.md
+# pointed at invoked a live authenticated Claude worker, so a headless upgrade
+# verifier with no OAuth couldn't tell whether workspace.sh, common.sh, and the
+# helpers are wired sanely. This script fills that gap:
 #
 #   - sources scripts/lib/workspace.sh (fails hard if it can't parse)
 #   - sources scripts/govern/lib/common.sh (fails hard on missing helpers)
@@ -121,7 +120,7 @@ fi
 # skill path, then a plugin-cache glob. Soft-fails to one advisory line when
 # none resolve (offline / a bare git clone with no plugin install) — the same
 # "graceful when unresolvable" contract render_update_channel already holds
-# to in govern-health.sh.
+# surfaced by config-check.sh.
 hub_ws_file=""
 for _cand in "${CLAUDE_PLUGIN_ROOT:-}" "${GOVERN_UPSTREAM_HARNESS_DIR:-}" \
              "$HOME/.claude/skills/shiploop" \
@@ -156,14 +155,12 @@ for k in GOVERN_MERGE_REPOS GOVERN_LOCAL_FIRST_REPOS \
          GOVERN_EXTERNALIZE_LANE GOVERN_EXTERNALIZE_REPO GOVERN_EXTERNALIZE_SUBREPO \
          GOVERN_EXTERNALIZE_LABELS WSP_LINT_FIX_CMD GOVERN_MIGRATE_CMD GOVERN_VERIFY_CMD \
          GOVERN_UPSTREAM_HARNESS_REPO GOVERN_UPSTREAM_HARNESS_DIR \
-         GOVERN_STALENESS_GATE GOVERN_STALENESS_RUN_TESTS GOVERN_STALENESS_TEST_TIMEOUT \
-         GOVERN_INDEX GOVERN_INDEX_DIR GOVERN_INDEX_MAX_FILES GOVERN_INDEX_CTAGS \
          GOVERN_VERIFY_FILTER GOVERN_VERIFY_FILTER_MAX_LINES \
          GOVERN_EARLY_ABORT_TURNS GOVERN_EARLY_ABORT_REPEATS \
          GOVERN_CI_LOG_MAX_LINES \
-         GOVERN_LESSON_SINK GOVERN_LESSON_LADDER GOVERN_LESSON_EVICT \
+         GOVERN_LESSON_SINK GOVERN_LESSON_EVICT \
          GOVERN_LESSON_MAX_CHARS GOVERN_LESSON_BUDGET_CHARS \
-         SHIPLOOP_LEARNINGS_TTL SHIPLOOP_LEARNINGS_TTL_DAYS SHIPLOOP_LEARNINGS_LINT; do
+         SHIPLOOP_LEARNINGS_MAX_ENTRIES SHIPLOOP_LEARNINGS_MAX_LINES; do
   eval "v=\${$k:-}"
   opt_seen+=("$k=$v")
 done
@@ -225,8 +222,7 @@ fi
 # With no GOVERN_MIGRATE_CMD configured, a migration-shaped ticket sitting in the backlog is a
 # silent gap today: the only existing detection is REACTIVE, resolve-ticket.sh's
 # mneeded/GOVERN_MIGRATE_CMD check, which fires AFTER a worker has already built and opened a PR
-# for it (confirmed via
-# preflight-main.sh/govern-health.sh: neither checks this pre-run). Surface it proactively here as a
+# for it (preflight-main.sh does not check this pre-run either). Surface it proactively here as a
 # dedicated notice — NOT buried among the ~9 neutral optional-knob lines below — so the operator sees
 # it before a worker is ever burned on it.
 if [[ -z "${GOVERN_MIGRATE_CMD:-}" && -f "${TICKETS_FILE:-}" ]]; then

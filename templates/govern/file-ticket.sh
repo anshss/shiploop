@@ -17,25 +17,21 @@
 # and can never be clobbered.
 #
 # Usage:
-#   scripts/govern/file-ticket.sh [--flow <id[,id…]>] [--flow-op validate|remove] \
-#     "Short title" [Severity] < body.md
+#   scripts/govern/file-ticket.sh "Short title" [Severity] < body.md
 #   printf 'Where: ...\nObserved: ...\nDone when: ...\n' | scripts/govern/file-ticket.sh "Title" Low
 #
-# `--model` / `--effort` are NOT filing-time inputs. Model choice is made at dispatch, by the advisor:
-# `npm run govern:dispatch -- <N> --model <alias>` (default sonnet with no model profile; under one,
-# `--model` takes a family model and the default is the profile's worker role), because only at dispatch is there
-# evidence of how hard the work is. Both flags are still ACCEPTED and ignored with one log line so an
-# older caller (or a `/setup` doc a fleet copied) degrades cleanly instead of consuming its value as
-# the ticket title; queue entries carrying `**Model:**` / `**Effort:**` are likewise inert: nothing on
-# the dispatch path reads them. Any OTHER leading `--flag` is rejected with a non-zero exit and
-# nothing filed: the title and severity are positional, so an unrecognized flag has no meaning here
-# and silently consuming it as the title files a broken ticket.
+# Any leading `--flag` is rejected with a non-zero exit and nothing filed: the title and severity
+# are positional, so an unrecognized flag has no meaning here and silently consuming it as the
+# title files a broken ticket. Model choice is made at dispatch, by the advisor
+# (`npm run govern:dispatch -- <N> --model <alias>`), never at filing time — there is no
+# `--model`/`--effort` here to accept.
 #
 # Prints the allocated ticket number to stdout. Commits tickets.md + governor/.ticket-seq and pushes
-# to origin/main by default. Set GOVERN_FILE_TICKET_NO_COMMIT=1 to revert to the legacy append-only
-# behavior (leaves the append uncommitted for the caller to stage inside a larger filing commit) —
-# but be aware that path reopens the race described above and must only be used when no governor
-# run is active.
+# to origin/main by default. Set GOVERN_FILE_TICKET_NO_COMMIT=1 for the append-only mode (leaves the
+# append uncommitted for the caller to stage inside a larger filing commit) — be aware that path
+# reopens the race described above and must only be used when no governor run is active. It is not
+# just a legacy convenience: escalations-apply-answers.sh sets it for its own batch filing, where
+# the caller owns the commit.
 # Honors GOVERN_NO_PUSH=1 (commit locally, skip the push) and no-ops the commit entirely outside a
 # git repo (tests / offline), in which case the append is left on disk like the legacy path.
 # Exit 12: in commit mode, queue/tickets.md already has uncommitted changes this script did not make
@@ -70,40 +66,12 @@ govern::_ft_exit() {
 trap 'govern::_ft_err "$?" "$LINENO" "$BASH_COMMAND"' ERR
 trap 'govern::_ft_exit' EXIT
 
-flow_field=""
-flow_op_field=""
-# --flow, --flow-op may appear in any order before the title. --flow <id[,id…]> tags this ticket as
-# a flow-registry validation; the worker is handed the flow block(s) and land-resolution.sh stamps
-# the registry. --flow-op remove marks it a KILL removal ticket (land-resolution.sh tombstones the
-# flow on resolve). --model/--effort are accepted-and-ignored (see the header).
+# Leading `--flag` handling: every flag is rejected loudly and exits non-zero BEFORE anything is
+# filed. The old fall-through broke out of the loop instead, so the flag was consumed as the title
+# (every later positional shifted by one) and the ticket filed "successfully" with the flag as its
+# heading. The title and severity are positional; there is no --title and no --body-file.
 while [[ "${1:-}" == --* ]]; do
-  case "$1" in
-    --model|--effort)
-      # Deprecated: sizing is measured, not guessed at filing time. Swallow the value so it can
-      # never be mistaken for the title, say so once, and carry on.
-      govern::log "file-ticket: $1 is not a filing-time input, the model is chosen at dispatch (govern:dispatch --model); ignoring '${2:-}'"
-      shift 2 ;;
-    --flow)
-      [[ -n "${2:-}" ]] || govern::die "--flow requires a value (flow-id[,flow-id…])"
-      # Normalize whitespace around commas → a clean comma-list; reject spaces inside the value.
-      flow_field="$(printf '%s' "$2" | tr -s ' ' | sed -E 's/ *, */,/g; s/^ +//; s/ +$//')"
-      shift 2 ;;
-    --flow-op)
-      case "${2:-}" in
-        validate) flow_op_field="" ;;                 # the default — no field emitted
-        remove)   flow_op_field="remove" ;;
-        "") govern::die "--flow-op requires a value (validate|remove)" ;;
-        *) govern::log "file-ticket: unknown flow-op '$2' — ignoring (allowlist: validate|remove)" ;;
-      esac
-      shift 2 ;;
-    *)
-      # Unknown leading --flag: reject loudly and exit non-zero BEFORE anything is filed. The old
-      # fall-through broke out of the loop instead, so the flag was consumed as the title (every
-      # later positional shifted by one) and the ticket filed "successfully" with the flag as its
-      # heading. The title and severity are positional; there is no --title and no --body-file.
-      govern::die "unknown flag '$1'. Positional usage: file-ticket.sh \"Short title\" [Severity] < body.md (there is no --title and no --body-file: the title and severity are positional args, the body arrives on stdin)"
-      ;;
-  esac
+  govern::die "unknown flag '$1'. Positional usage: file-ticket.sh \"Short title\" [Severity] < body.md (there is no --title and no --body-file: the title and severity are positional args, the body arrives on stdin)"
 done
 
 title="${1:?ticket title required (arg 1)}"
@@ -111,7 +79,7 @@ sev="${2:-Medium}"
 body="$(cat)"
 [[ -n "${body//[[:space:]]/}" ]] || govern::die "ticket body required on stdin"
 # Field markers are line-anchored: every extractor that reads one (govern::ticket_proposal,
-# govern::ticket_precision, the Flow: latch, the severity regex) anchors on line start, so a
+# the severity regex) anchors on line start, so a
 # bullet-prefixed marker (`- **Proposed solution:**`) was invisible to all of them, and a
 # fully-specified ticket read back as "no proposed solution" through the pre-dispatch gate. The
 # extractors stay STRICT; the filer normalizes instead: strip the bullet, keep the marker, so the
@@ -163,62 +131,34 @@ if [[ "$_ft_has_sev_field" -eq 1 ]]; then
   body="$(printf '%s\n' "$body" | awk 'NR==1 && $0 ~ /^[[:space:]]*$/ {next} {print}')"
   [[ -n "${body//[[:space:]]/}" ]] || govern::die "file-ticket: body was nothing but a **Severity:** field — give the ticket a real body"
 fi
-# Kept as an empty splice slot so the two printf call sites below (legacy append-only path and the
-# atomic path) stay identical in shape. No sizing field is ever emitted any more.
-model_block=""
-# Flow: field. Emitted in the leading field block so govern::ticket_flow_ids' anchored latch reads it.
-flow_block=""
-if [[ -n "$flow_field" ]]; then
-  flow_block="**Flow:** $flow_field
-"
-fi
-# Flow-op: field (only emitted for a non-default "remove" — a KILL removal ticket). Sits in the same
-# leading field block so that same anchored latch + land-resolution.sh's pre-capture read it.
-if [[ -n "$flow_op_field" ]]; then
-  flow_block="${flow_block}**Flow-op:** $flow_op_field
-"
-fi
-
-# Proposed-solution + Precision placeholder.
-# Filing is not specifying: the advisor fills these in AT DISPATCH TIME, after reading the ticket,
+# Proposed-solution placeholder.
+# Filing is not specifying: the advisor fills this in AT DISPATCH TIME, after reading the ticket,
 # never at filing time — so every newly filed ticket carries the placeholder, not a guess. The
-# sentinel text ("(advisor: fill in before dispatch") is what govern::ticket_proposal /
-# govern::ticket_precision (lib/common.sh) recognise as "still unfilled," so an untouched
-# placeholder reads as NO proposal to the pre-dispatch gate rather than as one. Appended AFTER
-# the body (unlike Flow/Flow-op above): the proposal is the advisor's decision layered on top of the
-# problem description, not part of the filer's own field block, and this placement keeps it well
-# clear of the leading-field-block scan the Model:/Effort:/Flow: latches use.
+# sentinel text ("(advisor: fill in before dispatch") is what govern::ticket_proposal
+# (lib/common.sh) recognises as "still unfilled," so an untouched placeholder reads as NO proposal
+# to the pre-dispatch gate rather than as one.
 #
 # A body that already carries its own `**Proposed solution` field gets NO proposal placeholder:
 # the placeholder would sit beside a real proposal in one block, and the pre-dispatch gate's
 # extractor (govern::ticket_proposal) refuses a block holding more than one real proposal: an
 # unfilled placeholder reads as absent there, so the duplicate would turn a gate-passing body into
-# a ticket the gate refuses at dispatch. The Precision placeholder follows the same rule so a body
-# stating its own precision keeps it. Detection reuses the pure-bash line scan of the Severity
+# a ticket the gate refuses at dispatch. Detection reuses the pure-bash line scan of the Severity
 # strip above (never a body piped into a quiet-mode grep: the consumer's early exit SIGPIPEs the
 # producer on exactly the large bodies most likely to carry the field), and the header regex is the
 # same one govern::ticket_proposal matches, so what files as "has its own" is what the gate reads.
 _ft_proposed_re='^\*\*Proposed solution[^A-Za-z]'
-_ft_precision_re='^\*\*Precision[^A-Za-z]'
 _ft_has_prop=0
-_ft_has_prec=0
 while IFS= read -r _ft_line || [[ -n "$_ft_line" ]]; do
   [[ "$_ft_line" =~ $_ft_proposed_re ]] && _ft_has_prop=1
-  [[ "$_ft_line" =~ $_ft_precision_re ]] && _ft_has_prec=1
 done <<< "$body"
 proposal_block=""
 if [[ "$_ft_has_prop" -eq 1 ]]; then
   govern::log "file-ticket: body carries its own Proposed solution; placeholder not appended"
 else
   proposal_block="
-**Proposed solution:** _(advisor: fill in before dispatch — filing is not specifying)_"
-fi
-if [[ "$_ft_has_prec" -ne 1 ]]; then
-  proposal_block="$proposal_block
-**Precision:** _(advisor: stated | scoped | open — filled at dispatch time)_"
-fi
-proposal_block="$proposal_block
+**Proposed solution:** _(advisor: fill in before dispatch — filing is not specifying)_
 "
+fi
 
 commit_dir="$(cd "$(dirname "$TICKETS_FILE")" && pwd)"
 SEQ_FILE="${GOVERN_TICKET_SEQ_FILE:-$GOVERNOR_DIR/.ticket-seq}"
@@ -236,11 +176,11 @@ govern::_ft_verify_appended() { # $1 = allocated number
 }
 
 if [[ "${GOVERN_FILE_TICKET_NO_COMMIT:-0}" == "1" ]]; then
-  # Legacy append-only path (explicit opt-in). Still routes numbering through the shared allocator
+  # Append-only path (explicit opt-in, not legacy: escalations-apply-answers.sh files through it). Still routes numbering through the shared allocator
   # (which takes the bookkeep lock itself) so the number stays collision-safe; just leaves the
   # append uncommitted for the caller to stage. Prefer the default atomic path while a run is active.
   n="$(govern::next_ticket_number "$TICKETS_FILE")"
-  printf '\n## #%s — %s\n\n**Severity:** %s\n%s%s\n%s\n%s\n---\n' "$n" "$title" "$sev" "$model_block" "$flow_block" "$body" "$proposal_block" >> "$TICKETS_FILE"
+  printf '\n## #%s — %s\n\n**Severity:** %s\n%s\n%s\n---\n' "$n" "$title" "$sev" "$body" "$proposal_block" >> "$TICKETS_FILE"
   govern::_ft_verify_appended "$n"
   echo "$n"
   exit 0
@@ -369,7 +309,7 @@ if [[ -n "$dup_of" ]]; then
 $body"
 fi
 
-printf '\n## #%s — %s\n\n**Severity:** %s\n%s%s\n%s\n%s\n---\n' "$n" "$title" "$sev" "$model_block" "$flow_block" "$body" "$proposal_block" >> "$TICKETS_FILE"
+printf '\n## #%s — %s\n\n**Severity:** %s\n%s\n%s\n---\n' "$n" "$title" "$sev" "$body" "$proposal_block" >> "$TICKETS_FILE"
 govern::_ft_verify_appended "$n"
 
 # Commit tickets.md + .ticket-seq and CAS-push to origin/main with rebase-retry, so the filed ticket

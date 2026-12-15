@@ -17,7 +17,7 @@
 # direction), every member resolves to the same sub-repo (a ticket with no determinable sub-repo
 # never blocks this, fail-open), batch size at most GOVERN_GROUP_MAX (default 6), and a batch with
 # no shared measured path across its members (an "unrelated" tiny batch) may only carry
-# `stated`-precision tickets naming 1-2 measured files. Plan-mode output: one line per named ticket
+# Plan-mode output: one line per named ticket
 # (`#N: <verdict>`), one line per member a composition check drops (`#N: dropped from batch <i>:
 # <reason>`), then a final `plan: <batch1>|<batch2>|...` line naming exactly what still proceeds,
 # comma-joined per batch, omitting a batch left empty.
@@ -44,19 +44,16 @@
 #   2. already-a-public-issue    (govern::tickets_already_issues,
 #                                 GOVERN_SKIP_ISSUE_TICKETS, default on)
 #   3. cross-driver re-verify    (govern::ticket_present_on_origin) still on origin/main? A block
-#                                 gone from origin/main never bare-skips: a Fix-Files-Contain
-#                                 fingerprint on the trunk skips as resolved; anything else prints
-#                                 an explicit resolved-unverified line (confirm before trusting).
+#                                 gone from origin/main never bare-skips: it prints one explicit
+#                                 resolved-unverified line (confirm before trusting).
 #   3b. merged-PR mirror probe   (govern::ticket_merged_pr; GOVERN_MERGED_PR_PROBE=0 off) an open
 #                                 block whose PR is already MERGED on origin skips as
 #                                 bookkeeping-only instead of re-implementing merged work.
 #   4. depends-on gate           (govern::ticket_deps) every **Depends on:** #K landed?
-#   5. staleness gate            (staleness-gate.sh; GOVERN_STALENESS_GATE=0 by default, ships
-#                                 inert)
-#   6. failure-streak breaker    (GOVERN_MAX_TICKET_FAILS default 2) an item that failed /
+#   5. failure-streak breaker    (GOVERN_MAX_TICKET_FAILS default 2) an item that failed /
 #                                 timed out / blew its budget on the last N attempts is escalated
 #                                 as a systemic blocker instead of burning another worker
-#   7. proposed-solution gate    (govern::ticket_proposal) refuses a ticket with no **Proposed
+#   6. proposed-solution gate    (govern::ticket_proposal) refuses a ticket with no **Proposed
 #                                 solution:**; the advisor must decide what the change is before
 #                                 dispatching a worker on it. Ships ON, GOVERN_PROPOSAL_GATE=0 is
 #                                 the kill switch. THIS GATE APPLIES ONLY TO A NUMBERED-TICKET
@@ -66,9 +63,9 @@
 #                                 "dispatching a worker on ticket N", and so never calls this
 #                                 script at all. Nothing here needs to distinguish the two; the
 #                                 non-overlap is structural, not a runtime check.
-#   8. upstream-drift pregate    (govern::pregate_hub_ahead, lib/pregate.sh)
-#   9. overlap nudge             (govern::overlap_nudge) advisory only, stderr, never a verdict
-#  10. preserved-worktree note   a registered worktree named t<N> or t<N>-<slug> still on disk,
+#   7. upstream-drift pregate    (govern::pregate_hub_ahead, lib/pregate.sh)
+#   8. overlap nudge             (govern::overlap_nudge) advisory only, stderr, never a verdict
+#   9. preserved-worktree note   a registered worktree named t<N> or t<N>-<slug> still on disk,
 #                                 stderr only, never a verdict; worktree/new.sh --adopt is what
 #                                 acts on it
 #
@@ -152,17 +149,12 @@ pdc_gate_one() {
   # (govern::ticket_present_on_origin). Absence alone used to bare-skip as "resolved+pushed by a
   # concurrent session", which burned real work twice (hunt #125: unimplemented tickets skipped
   # while their blocks were PRESENT on origin; this workspace 2026-11-24: fresh tickets skipped
-  # because the queue existed only locally). So absence now splits on the fix-presence probe: a
-  # Fix-Files-Contain fingerprint found on the trunk is positive evidence of resolution (skip),
-  # anything else is resolved-UNVERIFIED — still a skip verdict, but printed explicitly so a
-  # dispatching session confirms before trusting it; it is never a bare silent drop.
+  # because the queue existed only locally). So absence prints one explicit resolved-UNVERIFIED
+  # verdict — still a skip, but never a bare silent drop; a dispatching session confirms before
+  # trusting it.
   local META_DIR; META_DIR="$(govern::meta_root)"
   if ! govern::ticket_present_on_origin "$META_DIR" "$N"; then
-    if govern::ticket_fix_on_trunk "$N" "$TICKETS_FILE" "$META_DIR"; then
-      echo "skip: #$N no longer on origin/main and a Fix-Files-Contain signature is on the trunk (resolved): no worker burned"
-    else
-      echo "skip: #$N resolved-unverified: block gone from origin/main but no trunk signature found; confirm before skipping"
-    fi
+    echo "skip: #$N resolved-unverified: block gone from origin/main; confirm before skipping"
     return 0
   fi
 
@@ -195,19 +187,7 @@ pdc_gate_one() {
     return 0
   fi
 
-  # ── 5. staleness gate (ships inert by default) ─────────────────────────────────────────────
-  local _sg_out _sg_rc
-  if [[ "${GOVERN_STALENESS_GATE:-0}" == "1" ]]; then
-    _sg_out=""
-    _sg_rc=0
-    _sg_out="$("$DIR/staleness-gate.sh" "$N" 2>/dev/null)" || _sg_rc=$?
-    if [[ "$_sg_rc" -eq 10 ]]; then
-      echo "skip: ${_sg_out:-confidently stale}: no worker burned"
-      return 0
-    fi
-  fi
-
-  # ── 6. failure-streak breaker ─────────────────────────────────────────────────────────────
+  # ── 5. failure-streak breaker ─────────────────────────────────────────────────────────────
   # Trailing CONSECUTIVE failed / timeout / budget-exceeded / early-abort outcomes for THIS ticket
   # across the cross-run history (a resolved or parked outcome resets the streak). Its data source,
   # governor/ticket-history.jsonl, is written on every resolve (resolve-ticket.sh's
@@ -242,7 +222,7 @@ pdc_gate_one() {
     return 0
   fi
 
-  # ── 7. proposed-solution gate ──────────────────────────────────────────────────────────────────
+  # ── 6. proposed-solution gate ──────────────────────────────────────────────────────────────────
   # An inert-by-default gate risks shipping silently off, exactly the failure to avoid, so this
   # ships ON: the kill switch must be set explicitly, not assumed. Reads the ticket exactly once,
   # through the one shared implementation (govern::ticket_proposal). Nothing else on this path
@@ -264,7 +244,7 @@ pdc_gate_one() {
     fi
   fi
 
-  # ── 8. upstream-drift pregate ───────────────────────────────────────────────────────────────
+  # ── 7. upstream-drift pregate ───────────────────────────────────────────────────────────────
   local DRIFT _dpaths _dpairs
   if declare -F govern::pregate_hub_ahead >/dev/null 2>&1; then
     DRIFT="$(govern::pregate_hub_ahead "$N" "$TICKETS_FILE" 2>/dev/null || true)"
@@ -276,7 +256,7 @@ pdc_gate_one() {
     fi
   fi
 
-  # ── 9. dispatch-time overlap nudge (zero model calls, stderr only) ─────────────────────────
+  # ── 8. dispatch-time overlap nudge (zero model calls, stderr only) ─────────────────────────
   # A non-blocking hint that some OTHER queued-but-unnamed ticket touches the files this one does, so
   # the operator can expect overlapping exploration if both get worked. It never changes the verdict
   # and never touches the queue. GOVERN_OVERLAP_NUDGE=0 silences it.
@@ -286,7 +266,7 @@ pdc_gate_one() {
   # drops out of its plan batch.
   govern::overlap_nudge "$N" "$TICKETS_FILE" >&2 || true
 
-  # ── 10. preserved-worktree note (informational only, stderr; never a verdict) ──────────────
+  # ── 9. preserved-worktree note (informational only, stderr; never a verdict) ──────────────
   # A prior attempt's worktree survives on disk when that attempt failed or timed out
   # (worker-prompt.md has a worker preserve it, and keep appending findings to .governor-notes.md
   # there as it works). Surface one for THIS ticket so the caller can hand it to

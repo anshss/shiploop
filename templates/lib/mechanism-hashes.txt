@@ -51,19 +51,6 @@ dc98b43b8e35cb9f148133cd92069a96ed1eafa62397b5a55df5cfc963179d9e  .claude/agents
 de408893f4ce5580c2d4fb55492809f4f5a5798ef54c2ab697c2c9e97650f4ef  .claude/agents/worker.md
 fe25f4d234e6137f4f7d4720249f83b63eb97b224b844218d14863acd42dbdc1  .claude/agents/worker.md
 
-# -- .claude/commands/flows.md --
-371231a7ad0a1bcebb0a899889d78f9f8c1bf37f11c32d19a36b7831a2d0aa3a  .claude/commands/flows.md
-707c868bf9e90fbf091c898ad15839b3ec84c1d7e0e374df5ac1c4cd57ddb4cb  .claude/commands/flows.md
-714942e97b9ae1daa3c33cc8b55d4af3da55729931d146f33d2f36a857cc3e4a  .claude/commands/flows.md
-86d328eb89eb6e19bff84f9579d8672bc65b91bfc41fee497b401d9ec2d816d2  .claude/commands/flows.md
-97bd854dd48711ffccaffbae78ae1bbebf3ec70ef9cb49015a2cbc876c2a5954  .claude/commands/flows.md
-a5914ffe717d7e39749c45b60e78a3ae9ed49fa1d51d537aa2a777f5129df702  .claude/commands/flows.md
-a85a38ffac7e130ed8dc6d04cd90e64112205d4d9359d3637c0b4d8e8dc8b133  .claude/commands/flows.md
-b23e9139b4dac595a6dd7ab2a3dc2d685e61d945043359952cab11c7c14bf5d6  .claude/commands/flows.md
-c0f9cabf6b6a4656b7639ac371718eefd900f4891e892da1468861ee2e01a7fc  .claude/commands/flows.md
-cd0306577f5e0145aea6c3f4db7532569115d716e2e054b97554e4aff87af77f  .claude/commands/flows.md
-d7b5aa44644f829c5b0767312600e2fb7b6416d190b745605e0ed7d19fe9ce75  .claude/commands/flows.md
-
 # -- .claude/commands/validated.md --
 39d6892b7559bcc5cc99d31f401bb6176cd829f9bb12d09e100eb66a58402dc7  .claude/commands/validated.md
 6ca3f750ef8b3014f8163ab9c8415fc9cec7c361e9bef0c081447d5e7f89b78b  .claude/commands/validated.md
@@ -97,6 +84,7 @@ f10ec05eb6dd014bf82bc9f4a23237052b4aac5c27f97d6fd0279c82ab66f8c2  dev.sh
 9fb5cab9b14f99e86b83e220873ce44d0e8c4fa06bcec57f052d1515ee1f5218  doctor.sh
 a70210ef4782a733a2f05b6113b7fa276cb0448cce0a079dcaf0fc7317df3bac  doctor.sh
 b5c401635d62ab72b88e78976f084e9fa9a1847012dc022c7619cf15f8cf5dc9  doctor.sh
+c0621809013f8c01c724f86ffc66d711f860ec98dc95049bcdfbfcfa88bc818d  doctor.sh
 c86dffe0998ca7fc7f49a5a9b422a647c10d32e244a864d6dc7802c026ebef45  doctor.sh
 c9f176d4ff81d5f44f03aa580b1b1922a2bd9bffd40845d531c4e28a556d5380  doctor.sh
 d2a6dec176481da6464a965d743b93fe3e89f608a61270beded0c0d57ad4513b  doctor.sh
@@ -147,18 +135,13 @@ da1bfb6bdfb545d76c01f73ada099fb941a2eb023226250fa208d8247808740f  govern/ci-log.
 57a19a9c0d1d7e238760f1f771399ce4936c53ed650d6638ba4f55ffdbd555e7  govern/claudemd-trim.sh
 b62c0b7de23d729fea4238a5ef98079c22df6bfa402cf4a98410740c1e381d23  govern/claudemd-trim.sh
 
-# -- govern/codebase-index.sh --
-05233d8dc2673ab7c40bdcf19934670864a52b7c5d3b4e4a1ac997de38cf7b97  govern/codebase-index.sh
-3109dd3ddfa69c8190d3affa4a3fdc7ff06dec63d50621a31efb6793293793d2  govern/codebase-index.sh
-8ea96c0a1b23616c88832247a80b24a1dbaf62900c7a09501b07271c149e158f  govern/codebase-index.sh
-8ec664e175cd9ebaf2bd89e4b8fa781b8352d0f286ecf91e23fef347e2971e5e  govern/codebase-index.sh
-
 # -- govern/config-check.sh --
 0f9c82e0d989a8dd9d7656db457d9ec1b64043fbc04c5d45e4e84acd3fe3933b  govern/config-check.sh
 1857a3164675179b656e385fa3cf8d7f0b0e3e9fbd05a455cee913b7f6488a89  govern/config-check.sh
 23842929113dd0be226706e46adef619a66e51f24bad330e488f9a380fc39fa7  govern/config-check.sh
 23a7f7d35b8e13d91ae634d3fec994fe92801f4a9cb741f9d340942027efd5aa  govern/config-check.sh
 2ae52cf21abb1dd7d5d4313d9d398b67a664542e4483006c471ecd10991bb6a1  govern/config-check.sh
+2b94afeb6294ff0dc36694baff5b857e6a757ff15406d648984e489e2dbe14b1  govern/config-check.sh
 5daadb8fd360769bfb56b9a1a5649ac0be32af79240f5705ab6755f66ebe2903  govern/config-check.sh
 6ba2eabe61c48805c7749eff0750a25e69f403b4696716e2973408f292f66ac9  govern/config-check.sh
 75441a292d442b42271f69118585172100206d893718c424560fa3192eb5d461  govern/config-check.sh
@@ -178,11 +161,13 @@ f463d4ad1714ff2beb9d75b258154e043a91d4cdbe55609179a1ebb56e4e7b81  govern/config-
 
 # -- govern/context-budgets.sh --
 2f47a4da54746f19c94a11de1e8ad82da9e598fc9bf15cef1e785dab3abcd20a  govern/context-budgets.sh
+6f47cc143379eae77f8d09dbb34292f2c803df9808bc5898cca40156202c83bc  govern/context-budgets.sh
 a4986eafe0a67354958ef0a1bb4c4149980ce9f8de916b8faf5b2ff05ba334c8  govern/context-budgets.sh
 e0ed78df21bb5aef20dae77ddf6e32eef4b1245849f3789cc16487d02c96f1a2  govern/context-budgets.sh
 
 # -- govern/dispatch-packet.sh --
 0111b6eab10d56c5b1102f5da2c364911be282b13430bf5f6c936f5d4667746b  govern/dispatch-packet.sh
+02402449f1fbff302d35dcbcd133ce4f831d8fad9a5e9594802ab41c41c5ed46  govern/dispatch-packet.sh
 2ac2fa15f2abda2e7c7a1cf2ed5f342ca66afe5216b4e17b0878489f0718f298  govern/dispatch-packet.sh
 2c1a51149273df33a615568934bf63c46b85850f24e7778d75bdd99eb470753d  govern/dispatch-packet.sh
 88c687cbbdb6a748edfc43be3d3d52cd0bfb07392364c9371945e51f14b7dbb9  govern/dispatch-packet.sh
@@ -202,14 +187,6 @@ f89de5cb253c6da424ac7ab967efb2cb9775a33f0aba81705cfc32d44974a92b  govern/dispatc
 d285db7fe024ed664ecc9afbd04e54596ed94f18440d78a190b179019bc77aa9  govern/dispatch.sh
 ea147fc1b9aadeb2926a0e0c31ab8215d2fb28ccab805b9bd0f7a44423c94750  govern/dispatch.sh
 
-# -- govern/dry-run.sh --
-0015d84ea60644df89e7ade98511d64a8328e747b386b2dd43b16ee6cfd85da9  govern/dry-run.sh
-689761372db04ffd04a9b0d433c54164e3528d092ab0069f3c631b23df4e103b  govern/dry-run.sh
-700f76a959b44bb44ffc7610a65d1682a41855140b3071c2679675edebe2bef2  govern/dry-run.sh
-8e98795f883c9d924b6a2f35b78bedd5a4f6d74a4f71e299bd525aaab370a7fe  govern/dry-run.sh
-a38090ad66e7962272a4b14034ec8139d487ba1c056b958026463c47b26c8213  govern/dry-run.sh
-dffbdd6be957e7ea051555b1caf3a700d0200691b141f76a8904501f5894a7e7  govern/dry-run.sh
-
 # -- govern/escalations-apply-answers.sh --
 0004807467cc25cc18c79dec891fb33f8fed071314b6e939c5e090be09cc9da9  govern/escalations-apply-answers.sh
 010c6d5e750859d80dc5922760acd26ff0b15a4eb4b84c33d365201276764d88  govern/escalations-apply-answers.sh
@@ -222,6 +199,7 @@ dffbdd6be957e7ea051555b1caf3a700d0200691b141f76a8904501f5894a7e7  govern/dry-run
 72e9936545a8c3373edbf808c1968aaf1879df6d5499b7e8f75a90805bf6c1c4  govern/escalations-apply-answers.sh
 7d36dc2ebb410e5da3e1ca9b9edea1aa7ad5520c9b9ea2c2e546b24923ffeede  govern/escalations-apply-answers.sh
 833fbf350ae2aca28839af1987389776731051ab31d89f64939690093c2a693d  govern/escalations-apply-answers.sh
+93899b690b81a68011fb58f940204b0ce3464e63a56cd2bd7c63f3ca7fee8066  govern/escalations-apply-answers.sh
 9f9c27352871d2c2b0e60c80b1314285344d0b9b4d8e56a2afe09c709dd0a774  govern/escalations-apply-answers.sh
 a04f9263946e24868a8f89cd923d7c14d7f80397ab49138a0a29ccecf16f244d  govern/escalations-apply-answers.sh
 adcecdbc1e28db500cd15c558d04d2baebd34faf4099e56f4f64170604a67367  govern/escalations-apply-answers.sh
@@ -231,6 +209,7 @@ fa454664105bfe50d93423d18c9e671582dd9eb40f6c081f9ad987f826df808e  govern/escalat
 # -- govern/escalations-emit-pending.sh --
 0665826916edf8e3cddf6fbd2b5ce2f0877c355301094dc9c9a7cc5665696757  govern/escalations-emit-pending.sh
 2b127e7c02029365c8f250f7edb288fafbc6e185d45c52940f02b0b87a54a034  govern/escalations-emit-pending.sh
+4aa987c99fc57f5e86f9086266a0d4c95444178feb518fb1e25fbce53e1d9f9e  govern/escalations-emit-pending.sh
 92f5c40778244dae0d220f73561e832afdc8e9cf51e51fe45c753976771b6630  govern/escalations-emit-pending.sh
 9cf8f55bb8b397d4f3170dd53ef94a77e14ef262e6b914fe1e92f6821ad9a2c4  govern/escalations-emit-pending.sh
 afc67a5bbb8b943bca441b89b5f341571bf07eca3f80679746cb016d4018b264  govern/escalations-emit-pending.sh
@@ -258,6 +237,7 @@ e88da520280108b592884cd3c79503d74dcbe4bd7d217f43094e1e59d9bbf0e8  govern/externa
 3dcc4f9d6504770468647c1822a97fd6fdaea8612f6b51d58ae191dc6806f37f  govern/file-ticket.sh
 418adedb295eec96293115dd1289670a73629f539fd4c2c1f81b601782cb7c33  govern/file-ticket.sh
 42a2efc8fc54774d9076cb74f5e3debe93e0dce0fb40d9daeebed2b56d3404c7  govern/file-ticket.sh
+4674fee8387584cd463f66f976281f57be46dc001485092bc5add62ff538ee2b  govern/file-ticket.sh
 57f8cb8539ebea67da051f8f6c319912a30f6b53854cec625ceda8360b5442bc  govern/file-ticket.sh
 5c794ea04e260665ec3180bab345e9498711c830bc8d4869e56effe447f70ee5  govern/file-ticket.sh
 72ddc845bcdaa5eb46c07056fcf0527d3657a69072cf64869a11ff61a8076355  govern/file-ticket.sh
@@ -273,45 +253,11 @@ d955592b3a0518c7c12ec478ebfa7e1c230cc1c7238fa7fd585d29fb9838abc9  govern/file-ti
 e95aae2d2aaa0425c7d255c0035dfb11284cab1e602f9de70a98211df2f814a3  govern/file-ticket.sh
 f35dab6174fd576cebd4cf6572dd13f35288cb8761464e584bf97574a2dd4706  govern/file-ticket.sh
 
-# -- govern/flows-extract-merge.sh --
-6049749507b137a40896479979c3e5b3762d9363eea0d13c28c4048c84f0be09  govern/flows-extract-merge.sh
-6c728e17bb00872ec500df440aae40d4ced5b65b506548b31fe9de51efdfb9a5  govern/flows-extract-merge.sh
-c206b7f2d766dc781a809efc227ebf75906ef9bed74350269389b7b4f6f26cbf  govern/flows-extract-merge.sh
-efa77b2d0936aa44500e9103b40fd1df20d3e51205b733b260645cce31852caf  govern/flows-extract-merge.sh
-
-# -- govern/flows-file.sh --
-01a8af9ccc25b50b7013323f3cb47f91ab77e42a5345fc798521fa44a1277fd7  govern/flows-file.sh
-2a4563fc336a24bdf4a4529ca08e2dd7c9a1af90d72968c1f5f1c9eef9356923  govern/flows-file.sh
-7450eeebaac735a14621b3cf0d503b02074f99947824548f7eb5838f6e6fdf67  govern/flows-file.sh
-96f53a06b81385c808f91321bdf1620163a54e255c94c4a7780ea44caab6a6b7  govern/flows-file.sh
-9b1ccf7f92d48a5a9a14ba2d33d125c6523e944d6264d736d411b3ccb7f855ad  govern/flows-file.sh
-cec035edcd35f43c0cfeb4fa36d4dd1adfd695da85235b5fbb9cd48add4a43b8  govern/flows-file.sh
-
-# -- govern/flows-list.sh --
-3b23fccb10260721899c8f22a124931d9dd10f98d718f776155733cb0d691905  govern/flows-list.sh
-bc4d04db9d96334e199bb7baad4c576b1e56808d42686b8b87a379b9d9075de9  govern/flows-list.sh
-
 # -- govern/gotchas-for-paths.sh --
 326aa1c1f142792d7dc7fda713dcdd8a4975d591e4639e05ac6931166a0354fa  govern/gotchas-for-paths.sh
 71e5c89a970e732c043fe57377e9bec60f399cf5c7d5c73c373957bc5b4c4ea4  govern/gotchas-for-paths.sh
 e68b455bdbb5214eb97702cb217139d8dcc30c8559bc528f93b76067db41c1c1  govern/gotchas-for-paths.sh
 e7dc5147113dc51c868c267d84d168cf02f1b4ebfc3b01455792168524829bba  govern/gotchas-for-paths.sh
-
-# -- govern/govern-health.sh --
-00826241b7ea2228391629bedacc93879951db0ee9d13762143bcedbe285a588  govern/govern-health.sh
-21bcec3b64907c7080183d6fa0c1439adb00237e69405cd79175a5f59d44a3e6  govern/govern-health.sh
-68043bea2485bb94f5fc2925772828aacda6c444bf004260de79879d71753470  govern/govern-health.sh
-969bac81d18ee4873e8b52cbaedf5f77ff0731f4832ef77a37814e08526c0504  govern/govern-health.sh
-b4a19ed1a5100f3c1fd2c8c83664110958ecea51ee729417d772a7a481f73198  govern/govern-health.sh
-bc5d5f02453438986ead74182ced2fdc2f5893cb3eeb2b545729f7a4718dd260  govern/govern-health.sh
-ce6d79d143af06071417c10f5f9f5d6e642be02e958233ba843e654c8212dc5f  govern/govern-health.sh
-f3b655f2d85d96fa7b1d7d645a0ff7a4fc31f5ad406a525910c1d043e6e4d2bd  govern/govern-health.sh
-f85d0bba11ac5383e5030d37f460b02676e460141339f9dbff4b87bdce7dcbad  govern/govern-health.sh
-
-# -- govern/govern-validations.sh --
-0c884d2ad70b4c21f5662694a64a3c698ad784ddf08f64c76bea8a3bf1189c21  govern/govern-validations.sh
-cbece3e79c7f91abb57f508103846927b67f989a4cd8f46f459d16a0ba8e6b50  govern/govern-validations.sh
-f3ba0e7d9241e31ba2ed585988e6a2f694fdeaaa22125cda6e72356ff9797b35  govern/govern-validations.sh
 
 # -- govern/land-resolution.sh --
 04a8c08068498d8293da224847d54b98001b06767e2fb61903818efa0c9333d1  govern/land-resolution.sh
@@ -324,6 +270,7 @@ f3ba0e7d9241e31ba2ed585988e6a2f694fdeaaa22125cda6e72356ff9797b35  govern/govern-
 a9f8f537a9ba631b5c75bdf40bca898ec98621e5a5c246825a8cc2607bd04994  govern/land-resolution.sh
 d487a95beb0460a7c8f466eeb1b9e66dc0b4577069276459dee3ce4b3ef7c7b2  govern/land-resolution.sh
 e3e99a1d5d15d9bc27dc7253c486866da47a704c9019013e0afed55e9dac7309  govern/land-resolution.sh
+f599e0eb21188777793b7dca223da58db4c0a5028534c2e4efcd878ddba4ff32  govern/land-resolution.sh
 ff792699b8abb32433cf0243006449140b2f15de17a7e45903655bf39e9421c4  govern/land-resolution.sh
 
 # -- govern/lib/common.sh --
@@ -412,6 +359,7 @@ ac0940dff48ff65a3bf9757e73c28ad0a972d54578f5cad40a19285a5ff971f5  govern/lib/com
 afea48774111c03ea7c6bc24ee80dbbf9b79c0aaa7d93c750891d29bfee96573  govern/lib/common.sh
 b005ea120edefbe525dbb64852198cd2cb217c5ef1a934f30cce13348c937401  govern/lib/common.sh
 b61f164d56265af97c3ede0a4d21a5e620d64dbdcc11e1430ee12707495e1e9c  govern/lib/common.sh
+b6270eb082f5fbd97eff09afe6102f368a1ed94d00cb3932a0218ac613689924  govern/lib/common.sh
 b894838aa322f4d4aff9e2f34bf478a60e75fa1e9c4490ea277b216e76e8c02e  govern/lib/common.sh
 b89c29872c53b667b9befe34a382aa60c2c2babced876a71d1e89511d7485215  govern/lib/common.sh
 b9575caa68685ace8095fde44b45ca564447f4b471746bd6eb8c1bf1cbdd3717  govern/lib/common.sh
@@ -448,64 +396,30 @@ f634057ae05b3417f5d4492e9095b16a05b8668a934faadb7b5b555ba7cdf5af  govern/lib/com
 f884cbaaa3cdcfe39e784ca28ab85c5d9d33bf8f101daadc1fd3695acfdb3884  govern/lib/common.sh
 fc1b62d7f6ad48ed0b889fdec8fe06ef05af04d22995a8e16f8b974804505636  govern/lib/common.sh
 
-# -- govern/lib/flows.sh --
-0b4ed2b283d5a84ff1dc1a1076e2a01e7d9b64a1fa5b112426396ff2795fd7d8  govern/lib/flows.sh
-13df9d442354a4499f3dacb0e150af59f6b2e60ebcbd7cff27cdb0ea05946e34  govern/lib/flows.sh
-53c12be0970b8b185a34dff0dbbeeedd2294588ec4f696f8d4f648e0f6d6067d  govern/lib/flows.sh
-568ce43b1dff681a44d44650d8633cf9facbce3d80f5acb6f1edd0f55410b4d4  govern/lib/flows.sh
-8373a7afbab6cfe3c0aa8305165eeda7a45179ca4ae3a5f3014b1ccca46ed0b9  govern/lib/flows.sh
-888f568826f797718339a94bc75c61b067369c58d2a09f9afe33dae6789534f0  govern/lib/flows.sh
-aae4e34504e09f2058244081f8013e11b74fbf4f3bbd294d1c7c334fd415d161  govern/lib/flows.sh
-acccc3b01eedaef563573860504d651798f825c67f532098968784290a660acc  govern/lib/flows.sh
-b2262a412ec70bdd29d92e99bb03d30774dc3e6d5862b712923c65261e92bd15  govern/lib/flows.sh
-b8daefb9034420f11f52060d85881441c2332fab434fb3c5a66eb0215d4409bf  govern/lib/flows.sh
-c26761dd4f6946a53f417270aa06a91709a28629cdf9e8c239e8cc2f960eacf7  govern/lib/flows.sh
-d2c6ecc74e6a6f9e0af459af17aee7e7a72f507906858884f4a9008c6c0007d4  govern/lib/flows.sh
-df9b31a4498b253dbee26fa73f277d46ea56bcdaa144e3cef0b7eae04c106e89  govern/lib/flows.sh
-e58c15ababb0eb7404dbdb13e8a00a304476382c57a10a9b84995493b43b8862  govern/lib/flows.sh
-ecf43046f53ad5629e4c2b5a0ecd00a233905f25351ef69d60b74b84a4227d7d  govern/lib/flows.sh
-f7a4863cf1c1188c5e6f057abb410a4f0be58c7a19cc8ad91a83b81a9ce605bb  govern/lib/flows.sh
-fe01ab1043e6bfd7cad5babd83b15d47ef48299d75aacb57e963bcd5deafdfd7  govern/lib/flows.sh
-
 # -- govern/lib/landed.sh --
 7077916159252c4603f806094ac952900a9e0e0789cd36094c7a62df0d8a46f0  govern/lib/landed.sh
 
 # -- govern/lib/plan.sh --
 041c4f83e20379855897aaf50b76a77a1dbfae7446b8c62c1595f5178fc00d61  govern/lib/plan.sh
+645cfdabeb935eb7318ad28e86bf7a363ea3202fb17d76b127d62cf1311f348a  govern/lib/plan.sh
 945aa9a8e74b5bde385491ef01d166270077fb4a94b85fad84ef5d0b767cda2c  govern/lib/plan.sh
 cb8ad3051835a44cc8321537f8b1a4be18664ad939dc2449863e1045aebc627b  govern/lib/plan.sh
 
 # -- govern/lib/pregate.sh --
 6d66143d01e7616e2b5e81e3d1c1650f86435c78fca8bd5c9e0ba63927443633  govern/lib/pregate.sh
+c5a162992f967b5bf0076d3b6cf50e423b061cfe06bc099eb5a9a18b41dae72b  govern/lib/pregate.sh
 d42147a472aa9c5ce7bf0531c3f638a6fe4e4288cbb5d9038940773f46075f43  govern/lib/pregate.sh
-
-# -- govern/lib/valjob.sh --
-1f54320da8952fee2011b5e58cbc0d80ecfe84f7a92a6aadedb954c784249ce3  govern/lib/valjob.sh
-b0e2067159d2d4630102169e3244c56b1b20efbbadaa4e183da9ef8079773ca3  govern/lib/valjob.sh
-d38afa000d36fdf8f8e9af12fbc7c71752d601d3eb706644b316d7775b969fd7  govern/lib/valjob.sh
-
-# -- govern/lib/valpending.sh --
-39f27f23957a9c70e8290f6a1c555f9e8bfec9d8f3df7c974fbac64fbb326e28  govern/lib/valpending.sh
-5f694bb6b6a11f21db92e82c09713772e5550fbdf91d41e669b0fef72baf22b2  govern/lib/valpending.sh
-67cfa2e15ac46e194115419f819e51e577b4b5485f8ed2f2749463e1cd42c76a  govern/lib/valpending.sh
-b4ec994cf4a027de5826f07217e7cf766634a2c4280ecaf8e995d53a6b729f69  govern/lib/valpending.sh
 
 # -- govern/lint-tickets.sh --
 1a317c2e31492558f6a5b57a10cd2d78598e65ade3ffe60b2b721d63662e954d  govern/lint-tickets.sh
 46f4b44e7b1c4af36a05068fbf12af15d267da221d1b250e330a679f90cfe291  govern/lint-tickets.sh
 6acabd737acc0798c8efa1a18ed2bb243356ad9183ebdf3377037ac8e7f9331c  govern/lint-tickets.sh
+9143c7868d9f5a226b4c3b6c21880dae5bcb18048e8dcd298fe1f832245466d5  govern/lint-tickets.sh
 95a045d6a4aa653b2ea9c23b9697b754400ff99889600101a74f952225242d1f  govern/lint-tickets.sh
 c0e4a1655436304f3c392b7e7106335212cd72aa2892e80158932f37c8715721  govern/lint-tickets.sh
 c18d0d2f7c211c855173f219315a561c57ab10684a780c4e9bfcecd3f500d5e4  govern/lint-tickets.sh
 cfb158526059f9b0eaf780f0c508a2ad6db4f452e1c618141049d6adb2bfceeb  govern/lint-tickets.sh
 f86b4257f032fe0734a5f6eb6dde54e28c105cddc421725028bd72309c53fbc0  govern/lint-tickets.sh
-
-# -- govern/lint-validation-refs.sh --
-017956af5e3f94fccf6f3786d1ed6ed3850826ba2f10da48afcb9ebb445d4f96  govern/lint-validation-refs.sh
-19802731d41f2b88516944ff92a988c268ec8be090f73dd64aa3c955194ca67b  govern/lint-validation-refs.sh
-6e4d4b3c9ed81bd521bd04617bb677516d8746cccb01018b6fda7fc42ca033e3  govern/lint-validation-refs.sh
-b3ea765414f240b7a5bca05fc20ce0acfb028f11080bacaeab7281eea70473fd  govern/lint-validation-refs.sh
-cbf275e8f4afb9b5101896bb57e5a08c0a25033680bb3dd37cd38c9b8e2e99a8  govern/lint-validation-refs.sh
 
 # -- govern/merge-pr.sh --
 07ef102202b596b126e7642c65167441a454533fa3509b84169abae233a8a197  govern/merge-pr.sh
@@ -530,6 +444,7 @@ f25ff7d1dbdf577e91db929b872899e5fd0378db41aff3b53b0e6b1d79c75242  govern/merge-p
 6e1eaceb1683be327497511bcf5490b95ed0f5d73a47a5c3415a44348c965db8  govern/post-merge-check.sh
 7481861830950aa7de62c9f574fe469ec6b16dc9ef890f3c7e42231e5cf8980f  govern/post-merge-check.sh
 8d41e7eb80b3be787ad0445e6de01bbcccea27cdc5b06eaf478cab5d1c59197e  govern/post-merge-check.sh
+988eca8db92a00df63fb1955a52cbf7fdb8f371ad34603e5a33655721a69e583  govern/post-merge-check.sh
 d9f0c21928c6c0fca136fe4dd25a9e85164bfd7cc96ea85286d458c699145160  govern/post-merge-check.sh
 f28183edda940a1a8f962f9a6e130eb6086025e377a7da1c5bf847184ef172ba  govern/post-merge-check.sh
 
@@ -547,6 +462,7 @@ f28183edda940a1a8f962f9a6e130eb6086025e377a7da1c5bf847184ef172ba  govern/post-me
 a81070cdccbceb3f43080737ea38496d1f61b10edff21eaa7c51552e1f9a98e5  govern/pre-dispatch-check.sh
 ba83ec1cf2eb21847a8b24a4b5e7bcc93022eae48e873b0261943ffa2a042df2  govern/pre-dispatch-check.sh
 baf4393561d0bbbb4f43760a7279711692f0170ff7efe56217098343f06c9ca8  govern/pre-dispatch-check.sh
+dbbeaeeff9efb5d850ddde5514902fef4e0a23fb99bd95844f1d40a32edf1d19  govern/pre-dispatch-check.sh
 df2f58c877dc05107aceaf2afd1fa041409ab79581a9a2b0c67c3ea077af6a02  govern/pre-dispatch-check.sh
 df5018bb4a73f2492299fdd9e9db3643fe397b7e60104cc8f3e6ac05bce3a5a1  govern/pre-dispatch-check.sh
 ea66047389c5b8efdd41909eecb7c76d068f2e4b06234af620266510d56d25f7  govern/pre-dispatch-check.sh
@@ -588,31 +504,20 @@ d76ddceca7b60f9832dcc50ed358ffdaea116b8d599bec9dbeec540289d127f7  govern/preflig
 a02a2f7364055e498f7bcf8ac3cacb8e8f993369b6021d4d71fabc218ba934ed  govern/resolve-ticket.sh
 ba29e57556028498dc7be537a7e41f82732ea25ccc23dc5360c8561d222cf88c  govern/resolve-ticket.sh
 c4d82d6541e1fb84312e66cbad32f36cf3b22d79956bbc73e0468011a9201da8  govern/resolve-ticket.sh
+c82d499f098ebf711b2b561a10839a3b16a212d545ffc2260cad4bb5fb9f669c  govern/resolve-ticket.sh
 c9ce53e1750cfd51bb050e81faabf573afe0c3af73af67a5819b853486f36763  govern/resolve-ticket.sh
 dd3853aca272b063ac622a577ac90306b1cec6af31f4635624cbcc4cc1b7ac88  govern/resolve-ticket.sh
 f79353555fab34366cbe4b8fa698b41b792c5109487c0eba32951246fc4628ae  govern/resolve-ticket.sh
 f8bde3c5c8540c970d565c68b67b6c4e4e046008354722eed2a8d653106fbe69  govern/resolve-ticket.sh
-
-# -- govern/run-validation.sh --
-93af558542fbde16ca4c97b82451cc99086cedda709a551dac30adafe5b3b8b9  govern/run-validation.sh
-b73da2696cf448fbe0d1ef6b2ccc7d1fc9b7f92a672c5578e872143b24286903  govern/run-validation.sh
 
 # -- govern/ship.sh --
 21fb1f7e569720c4e5bfc9df48205b5f48622364df497e8bd6483b2c986131eb  govern/ship.sh
 34149738fc8862a34299d9995eacd77a91a173bf726d4f7fbe38d4a4d6bf74c9  govern/ship.sh
 3e37a981975980c66d3bbef92a59963c67762be5ba7102d34a3846139a9a191c  govern/ship.sh
 5ec20e803ce3c643ca76d0b10fc6ad77c5bb72cb5536dd09b1e4962d02fd3aee  govern/ship.sh
+714562d5f150651287f707b8e40019abc06870c18e6e1d84bc2b8edf649260de  govern/ship.sh
 91ac571cdbb82a43626f09f9e836e4111b8f1d9ec55371690e5f3762dd71ecf5  govern/ship.sh
 b02069259ebb98e0e2224c61958974d0939897650d2891ba62fa2a70ab25f338  govern/ship.sh
-
-# -- govern/staleness-gate.sh --
-032d12ddfd16a09dc808d96a5f11afbe2d2f153f442a25dd7ee4cfe2c6f569ae  govern/staleness-gate.sh
-1b97971261c3badf3b4e7e4f13ccb6ba94087f9ae804befa5c7d9e4ac16064fc  govern/staleness-gate.sh
-379b36c51c9b9595c0d62c3f9478d145cd1a71db13870bd6aa70c792434fcbc9  govern/staleness-gate.sh
-3b15af477509fea947a6c77b33df09f3cd537b5271d4a7cfd51c96b66d0c859d  govern/staleness-gate.sh
-3ee54f21dd91d1b4b1a55f36c640d11aabe5d2f14f82c614094919c2ce49887a  govern/staleness-gate.sh
-6d607878657b52fbee0c92c6bd80e25ad9225f8ad20150f025ef7bd89f4cc3a2  govern/staleness-gate.sh
-ee413508a5be0bab7c90f1511d005380f2fac1b69755a1c01963a1a45339765b  govern/staleness-gate.sh
 
 # -- govern/status.sh --
 14aa2aaf0d3f6abc78081be7311508003700f97e6f0194ae323da54b3bb18405  govern/status.sh
@@ -621,22 +526,9 @@ ee413508a5be0bab7c90f1511d005380f2fac1b69755a1c01963a1a45339765b  govern/stalene
 8b6a4b486c44687aaad1f66b0776b55e8a037947b0865f3f5a34a66765c377cd  govern/status.sh
 927ad872441d7a0e0d212f0557bfbd4acacee3a996c6edee23a932eeb2caedea  govern/status.sh
 e19771cfa6fd6d1676586b97a55730c81f336a286fdaed6fd5bb530a7211fd83  govern/status.sh
+e4368ee2c7c8d23420c9df43f5d624646f98d6b0743f1d01f58bc63391bf08f7  govern/status.sh
 e51c866c4ef25cc86c72a0a51cc390a9b4460d563e03e157dbd9a8b15b734955  govern/status.sh
 e642f15725fcbab62a72ca49699f83e9fdaea18d6b3bad2b06cb39548b8d2d60  govern/status.sh
-
-# -- govern/statusline-chain.sh --
-e84a398f9a3103da5dafb6493721f191881da7d2a6044b45f69bbd4609d73993  govern/statusline-chain.sh
-
-# -- govern/statusline-install.sh --
-f07953f4bc9976fc70c1bd2f4a5fe358fa79404253f9664e456cbce0cd8dfea9  govern/statusline-install.sh
-
-# -- govern/statusline-segment.sh --
-4fcc734c8089d9154fc382204f2bb5cfa59713c1e96dfdfaaeecf0f4c8caffff  govern/statusline-segment.sh
-8146794c9dca15dab77d41bb4db22e5e3b4f0ba3b258a89c182e127457226804  govern/statusline-segment.sh
-96177414d423d6ed511af16d3541eba0bdb048e73ec2dff91a381004c5a848f8  govern/statusline-segment.sh
-96e7fe25f3b16bd7e3fde09a9c7c126f292a88cfee1b99b6ec009313bbd87d08  govern/statusline-segment.sh
-c4745a2f4e927ce3175d841f456e0805791012a1d38ce92cbf99dbe076eb1921  govern/statusline-segment.sh
-ed583a87ac63d5b129cb9a9a75a74904f6fdc6b6eb02a8e404e4167049971612  govern/statusline-segment.sh
 
 # -- govern/sync-port.sh --
 359dd65a6aa3de43c5bdeabd60fa44e7aa93157f8b0045a20e6e678931b4086d  govern/sync-port.sh
@@ -667,6 +559,7 @@ d47b23701e868d0d04ed99a6d05ed7b991cf2e989b04bf3895ecd60307b0482e  govern/sync-te
 45dbf2f8a554ee64ebcdc9f5def1e57498056305889960bb8fa19b22f69e9660  govern/ticket-proposal.sh
 6a857a937fc1b3845d931bdf460f8c666e63e93dad19382e15aba571136e4e29  govern/ticket-proposal.sh
 89028c20bae15963d6e0ea738f6c5a827f9ccbda8ff9ddbf87ab079cd7477e94  govern/ticket-proposal.sh
+b2b591db7b5d4e0b91373dd0909b9ba1a81a9c1a875f480d2ada52a21eced550  govern/ticket-proposal.sh
 d12d06f54a8d197010f63e5e3429adf215c6cf92b2d0b748771041b6b98c3b2a  govern/ticket-proposal.sh
 
 # -- govern/validation-record.sh --
@@ -674,12 +567,6 @@ d12d06f54a8d197010f63e5e3429adf215c6cf92b2d0b748771041b6b98c3b2a  govern/ticket-
 2a611aa0acd9f8da40afcdbe2d5106ef3dd5594c26d0618723d927097c9f8534  govern/validation-record.sh
 8a0465d82c39f4a55057edac8871c9481a0b8603de77773c9e2b29d7c06ab79d  govern/validation-record.sh
 dbbb57e0ec91e67131c6299543ccba460bcd7e83d0214fe8a58f2267ef925d53  govern/validation-record.sh
-
-# -- govern/validations-pending-apply.sh --
-1648867e25699d2ca706f433631790500b308887b58dcd9d14db01677a0fd31c  govern/validations-pending-apply.sh
-58ee7dfa939c56079fbac3b557b17a47567813012c202516b0d4028d8282626d  govern/validations-pending-apply.sh
-5a6ac0f1db6949631d6e5882a3d6461c37d4081f3cb5f775a19c526e814621e3  govern/validations-pending-apply.sh
-6a2bb3e88ff27019792fd9cc77d7325b0b622a9cb0211bcac452a7560e749ed0  govern/validations-pending-apply.sh
 
 # -- govern/verify-filter.sh --
 3978b271e6674da24f2b6633c3b3071747062af366ae778f5d7c68dfcfc82c18  govern/verify-filter.sh
@@ -697,6 +584,7 @@ af3c211456d4fe66829951c7f7de0c83cf11ab17866c566c83b21b50e781e786  hooks/advisor-
 0e572300a85fad7abd61593ce2343cc24ec53c83be9395170c864212e14a58e4  hooks/agent-progress-guard.sh
 2a415a8a3f32ff4ffcbc89eaaea899b604a86c2a7895faaf7888059cc4781e09  hooks/agent-progress-guard.sh
 2c2e0a71af2c215f99535fa42a925119e17fc087589107e02504c0aa2359f68c  hooks/agent-progress-guard.sh
+3aa0794a0dc94839cfab58f0285a8e52529312ae38bf54125971718b0532eda9  hooks/agent-progress-guard.sh
 3ca57c17c9bf2e037ece10b56555df40bed6411510c12bf99e8a2b21f191549b  hooks/agent-progress-guard.sh
 45368384fe871a9c48f26dae0cc633ad957bf9b347979ebe67b1456693b39659  hooks/agent-progress-guard.sh
 658b2f787aed695483a90b9c5fe6a46eaa7af26038ce130de945ec29c5da2c52  hooks/agent-progress-guard.sh
@@ -726,6 +614,7 @@ e95aa78c0e6aeec26b6fe621c77420c7350a2b1789d1118e26b52a3562cf03c2  hooks/child-us
 74f7d6ee72e53b47381e0f4cdb4c1ee67509a8de6400906bd216a14920113e63  hooks/learnings-digest.sh
 75e3633bba0cb633d924df38e7107425a1df1acc217c850b44cb2440d3b29663  hooks/learnings-digest.sh
 7bf85bf0fdd1bae386ae93783f0d0306333c6aff84b8e5129c0bd7ae93c4a0a0  hooks/learnings-digest.sh
+806580f3e5328b1214165d80db68e755e8c58101b697bb47e49ad771faea630a  hooks/learnings-digest.sh
 d8650d54676be587084766254a39afe075cf8b862dae3f3189fa78bd0be7d6ca  hooks/learnings-digest.sh
 f86a3d0d3b3db1e2ef8d169dbe637db5dc34b4ee407ef0e85e4cfbc02da36b97  hooks/learnings-digest.sh
 
@@ -790,6 +679,7 @@ f6dcd99017140455c6dbd769993bed95a880e8bca773f48e1a98b0dbc0d9aea0  hooks/router-p
 091b6c578aaa4c655b2b0cfbd20ae87d2728d75cb152094348aa93706013299f  hooks/rules-on-touch.sh
 18ddb58f7f999390d170f97af8e52ff9dff3d3a677fbf09a6452b1b4e795c158  hooks/rules-on-touch.sh
 2051fa84a4695052b7d6428a146149ba0c25fd8bb64ad55969d0e98df7908860  hooks/rules-on-touch.sh
+6a21115ed4ee0fa3817e128be1d9b2421840c5ad945bf9ca31d92636ea9ef591  hooks/rules-on-touch.sh
 b3c8bd8c9adcb1df65d464bfd797bcb6b4c58e14f252e7f326b7d09127492fad  hooks/rules-on-touch.sh
 
 # -- hooks/session-reconcile.sh --
@@ -817,6 +707,7 @@ d1606478b0886a32b3ab4b8c8f3bc4a698e14d7c0f13ba49cebf0f7153e1d684  hooks/session-
 3ad29608d83a06469728188a0a778f8be69f3499c03501898d370c48a9e5b8cb  hooks/ticket-sweep-reminder.sh
 454997086378444efb55016df3e0b558b84db1dacda75929caf4651798561557  hooks/ticket-sweep-reminder.sh
 4a81ac8c7884ff328372cb144733cd029f954a3e5e4be7eaac64ceda05826336  hooks/ticket-sweep-reminder.sh
+55cdab0144b9016550bf8c6d76d718285dc147b05eade3131f662395404e5b40  hooks/ticket-sweep-reminder.sh
 60b43f1f414bed054231a5b2efa7f98d9c31e4c1d57de00c44336e3e7c55394d  hooks/ticket-sweep-reminder.sh
 7044a4ccfc22c38d6f0f65433e85aed8d76c5bbc42509651090bbe7ab472a3c2  hooks/ticket-sweep-reminder.sh
 742dec285965412394958000c73b1eda3c89a766f4c4af19fbe83ea7b609253a  hooks/ticket-sweep-reminder.sh
@@ -835,17 +726,6 @@ e7d627910f9890975b564750bc0f1fcb23924f0ed0c441563195640dea5c6bb1  hooks/ticket-s
 e8f4543fe3c23723a8da0fed3fec2df168068d35cd66b9fb07fb5d4163b13786  hooks/ticket-sweep-reminder.sh
 fd37a483dedbd077a5c7f218a0135332a693cdccf3f7d3b021f9f904da632e63  hooks/ticket-sweep-reminder.sh
 
-# -- hooks/validations-pending-hook.sh --
-a7717369ffd89bae4faeeb73de4974e05c67f0fd5ce172a4d8b63fec577dcef3  hooks/validations-pending-hook.sh
-bffa0589979f5b1408b09279415bcbd20cf5e71a1088cbb184f6554065c30c67  hooks/validations-pending-hook.sh
-c1ce96111b8cb8d612e6c802bd3df17bc0fface12c5e110b7d7af694325fea8d  hooks/validations-pending-hook.sh
-edc97a2c2c0f2779f87710ec846d008d6be455e461fd08a6a676324d648f75f4  hooks/validations-pending-hook.sh
-
-# -- hooks/worker-event-emit.sh --
-616070046ca61df53547bdac0e22fa13fe3d1f8ae2128737e1030d5fee0bb1c4  hooks/worker-event-emit.sh
-c1a24a9207ae1856cb935a4659ef13130995d01e977bf567b9fbf067dd90ba52  hooks/worker-event-emit.sh
-dccf4e06752103dedbc553085443a345614873b07eebabb46cbbde1b774c9b12  hooks/worker-event-emit.sh
-
 # -- hooks/worker-report-capture.sh --
 0d2c460c94509649ab0304f541f5ad87a1822c96acf2e4bc518ebb8ec9be80c1  hooks/worker-report-capture.sh
 395647d541746af0d1b10346cbd2cf9398d485f70837eb51f98b74b755880e86  hooks/worker-report-capture.sh
@@ -855,12 +735,6 @@ dccf4e06752103dedbc553085443a345614873b07eebabb46cbbde1b774c9b12  hooks/worker-e
 1075eae87a2382824772009a05bc42044961c6d73978e69eaedc45591fa34947  lib/githooks.sh
 33a3ae4c8f1fbd5048f8ea2b57a847760efd3fdfa6e6c2ec437f374c82d53cb6  lib/githooks.sh
 cbb11549ebf7e1ee467947def4d0f6bbe303c173776f31a4309187109b68f5c7  lib/githooks.sh
-
-# -- lib/install-semaphore.sh --
-18c245a84129b1b6e7cbc7c5a2b419c14e2c941b97a21f86bfbb12a0f2ccf12c  lib/install-semaphore.sh
-4345e9b4b154c85f74a5bb5a82bdeedb210636bee98be8b025a28e7c27cab05f  lib/install-semaphore.sh
-602b50964b664e25de985ab87202e96f564b9a6ab2097cf63aa363b3d01b8433  lib/install-semaphore.sh
-69c67af298c6d6738d404edd81abfdd107830c943c35798abab6ab0a11f97064  lib/install-semaphore.sh
 
 # -- lib/model-profiles/claude.conf --
 2b331e8ef37b8109bc67a6cd2b1af63fcee7bd24afdae64de395c68e90eec6b0  lib/model-profiles/claude.conf
@@ -896,14 +770,6 @@ b92a2f4769649143f53fd0317ab395c3a1d92386fdfc1ee0c816503c36fab11e  sync.sh
 c015d8d391520b60be38b216f755f49e1caa63ee067a885f648132253d0029b9  sync.sh
 e51c30ade2112b361c23616730c5508009f88754ad9ac85e6ec0e2d41d0899d0  sync.sh
 
-# -- tail.sh --
-74586514b3a5de6af0a38cc1848f73fd815a15615e6999b5bf7b4861d1f4ca18  tail.sh
-c7ed2bca6b3c0eb6f638b6a5e460603e6f28bf9d7f7f4f4c995c10871ab30e6d  tail.sh
-
-# -- worktree/exec.sh --
-0d798b0f1dfa3c6d4bf64618c10cce8f98cbb892227fcacc81f461c617f1a7e0  worktree/exec.sh
-699cee9b0eb4409f064c6bf77aded897fbeeccc2cf2f58096638a83f10bc0a30  worktree/exec.sh
-
 # -- worktree/lib/base-ref.sh --
 02ed56ee8d8803060efe9e7fbb89c20316cee23345a7ca895769478be348ad30  worktree/lib/base-ref.sh
 049fc56fcf8d6a8fe6186d284d21b51c8ce2823cebed2a5357ff1ce8f2a401a8  worktree/lib/base-ref.sh
@@ -925,9 +791,6 @@ d982570679186a37dabd6ef7cc88c6d342c49ea03d0a95f467767ef4a6ce5ff4  worktree/lib/r
 f729b0fa12fe2e5cac10ebb74a1d3b20acb5694feee65e9ebd8a3fdcb89549be  worktree/lib/registry.sh
 f9a54e03b0d3f6e0d4b643c4d009a4b119c58ac069c9aa6f34c9983300ee38e2  worktree/lib/registry.sh
 
-# -- worktree/main.sh --
-48c51c2185171d969a8df21d53c3f47cd3fc5e6be77f6c2b7b70850aab26cd4b  worktree/main.sh
-
 # -- worktree/new.sh --
 0244758a5692e7d179a5ab268be8ba1c6ce6a75bd354d8f8473fa53206e2705d  worktree/new.sh
 14adb4b075ab4ba29506756006e197798daa6d22efd4e358746fb020ac313f31  worktree/new.sh
@@ -944,6 +807,7 @@ d9d030f8bb639e9d855b22690370ea07ce7ff6255e212068056b072c1443d408  worktree/new.s
 eb9ee1be81ef9c96656c967cb6393ddfd6fa01ea8d19cc38ac1b61aabbbb6db4  worktree/new.sh
 ed3c73d8786543305a7a917a94119a189d4f6b18ab3d8753d85cd3d4eb9c954a  worktree/new.sh
 eed618debf5f22c53996d462c6010633aed537a067cefa5465e8ec6145c690c1  worktree/new.sh
+f7556e0a0bb69f7ad8db4396af327b10f8817cba6096c98a55af676806860552  worktree/new.sh
 
 # -- worktree/reap.sh --
 4e55c0bd5a38b50ef29be01069ca32b7edc02c7b9baca32d1e7fdf70e38c05c8  worktree/reap.sh
@@ -2237,4 +2101,163 @@ e532e30c0f1621d93f1683596727b3ef4704ba5dac84f0ac3c5916a78a70de20  scripts/govern
 
 # -- scripts/govern/test/test-model-family.sh --
 ee98fd08b707dce26884ff50772e7e3cd1b6beab1c6863d3401f417cb16a98f2  scripts/govern/test/test-model-family.sh
+
+# -- scripts/govern/run-validation.sh --
+93af558542fbde16ca4c97b82451cc99086cedda709a551dac30adafe5b3b8b9  scripts/govern/run-validation.sh
+b73da2696cf448fbe0d1ef6b2ccc7d1fc9b7f92a672c5578e872143b24286903  scripts/govern/run-validation.sh
+
+# -- scripts/govern/govern-validations.sh --
+0c884d2ad70b4c21f5662694a64a3c698ad784ddf08f64c76bea8a3bf1189c21  scripts/govern/govern-validations.sh
+cbece3e79c7f91abb57f508103846927b67f989a4cd8f46f459d16a0ba8e6b50  scripts/govern/govern-validations.sh
+f3ba0e7d9241e31ba2ed585988e6a2f694fdeaaa22125cda6e72356ff9797b35  scripts/govern/govern-validations.sh
+
+# -- scripts/govern/validations-pending-apply.sh --
+1648867e25699d2ca706f433631790500b308887b58dcd9d14db01677a0fd31c  scripts/govern/validations-pending-apply.sh
+58ee7dfa939c56079fbac3b557b17a47567813012c202516b0d4028d8282626d  scripts/govern/validations-pending-apply.sh
+5a6ac0f1db6949631d6e5882a3d6461c37d4081f3cb5f775a19c526e814621e3  scripts/govern/validations-pending-apply.sh
+6a2bb3e88ff27019792fd9cc77d7325b0b622a9cb0211bcac452a7560e749ed0  scripts/govern/validations-pending-apply.sh
+
+# -- scripts/govern/lint-validation-refs.sh --
+017956af5e3f94fccf6f3786d1ed6ed3850826ba2f10da48afcb9ebb445d4f96  scripts/govern/lint-validation-refs.sh
+19802731d41f2b88516944ff92a988c268ec8be090f73dd64aa3c955194ca67b  scripts/govern/lint-validation-refs.sh
+6e4d4b3c9ed81bd521bd04617bb677516d8746cccb01018b6fda7fc42ca033e3  scripts/govern/lint-validation-refs.sh
+b3ea765414f240b7a5bca05fc20ce0acfb028f11080bacaeab7281eea70473fd  scripts/govern/lint-validation-refs.sh
+cbf275e8f4afb9b5101896bb57e5a08c0a25033680bb3dd37cd38c9b8e2e99a8  scripts/govern/lint-validation-refs.sh
+
+# -- scripts/govern/flows-extract-merge.sh --
+6049749507b137a40896479979c3e5b3762d9363eea0d13c28c4048c84f0be09  scripts/govern/flows-extract-merge.sh
+6c728e17bb00872ec500df440aae40d4ced5b65b506548b31fe9de51efdfb9a5  scripts/govern/flows-extract-merge.sh
+c206b7f2d766dc781a809efc227ebf75906ef9bed74350269389b7b4f6f26cbf  scripts/govern/flows-extract-merge.sh
+efa77b2d0936aa44500e9103b40fd1df20d3e51205b733b260645cce31852caf  scripts/govern/flows-extract-merge.sh
+
+# -- scripts/govern/flows-file.sh --
+01a8af9ccc25b50b7013323f3cb47f91ab77e42a5345fc798521fa44a1277fd7  scripts/govern/flows-file.sh
+2a4563fc336a24bdf4a4529ca08e2dd7c9a1af90d72968c1f5f1c9eef9356923  scripts/govern/flows-file.sh
+7450eeebaac735a14621b3cf0d503b02074f99947824548f7eb5838f6e6fdf67  scripts/govern/flows-file.sh
+96f53a06b81385c808f91321bdf1620163a54e255c94c4a7780ea44caab6a6b7  scripts/govern/flows-file.sh
+9b1ccf7f92d48a5a9a14ba2d33d125c6523e944d6264d736d411b3ccb7f855ad  scripts/govern/flows-file.sh
+cec035edcd35f43c0cfeb4fa36d4dd1adfd695da85235b5fbb9cd48add4a43b8  scripts/govern/flows-file.sh
+
+# -- scripts/govern/flows-list.sh --
+3b23fccb10260721899c8f22a124931d9dd10f98d718f776155733cb0d691905  scripts/govern/flows-list.sh
+bc4d04db9d96334e199bb7baad4c576b1e56808d42686b8b87a379b9d9075de9  scripts/govern/flows-list.sh
+
+# -- scripts/govern/lib/flows.sh --
+0b4ed2b283d5a84ff1dc1a1076e2a01e7d9b64a1fa5b112426396ff2795fd7d8  scripts/govern/lib/flows.sh
+13df9d442354a4499f3dacb0e150af59f6b2e60ebcbd7cff27cdb0ea05946e34  scripts/govern/lib/flows.sh
+53c12be0970b8b185a34dff0dbbeeedd2294588ec4f696f8d4f648e0f6d6067d  scripts/govern/lib/flows.sh
+568ce43b1dff681a44d44650d8633cf9facbce3d80f5acb6f1edd0f55410b4d4  scripts/govern/lib/flows.sh
+8373a7afbab6cfe3c0aa8305165eeda7a45179ca4ae3a5f3014b1ccca46ed0b9  scripts/govern/lib/flows.sh
+888f568826f797718339a94bc75c61b067369c58d2a09f9afe33dae6789534f0  scripts/govern/lib/flows.sh
+aae4e34504e09f2058244081f8013e11b74fbf4f3bbd294d1c7c334fd415d161  scripts/govern/lib/flows.sh
+acccc3b01eedaef563573860504d651798f825c67f532098968784290a660acc  scripts/govern/lib/flows.sh
+b2262a412ec70bdd29d92e99bb03d30774dc3e6d5862b712923c65261e92bd15  scripts/govern/lib/flows.sh
+b8daefb9034420f11f52060d85881441c2332fab434fb3c5a66eb0215d4409bf  scripts/govern/lib/flows.sh
+c26761dd4f6946a53f417270aa06a91709a28629cdf9e8c239e8cc2f960eacf7  scripts/govern/lib/flows.sh
+d2c6ecc74e6a6f9e0af459af17aee7e7a72f507906858884f4a9008c6c0007d4  scripts/govern/lib/flows.sh
+df9b31a4498b253dbee26fa73f277d46ea56bcdaa144e3cef0b7eae04c106e89  scripts/govern/lib/flows.sh
+e58c15ababb0eb7404dbdb13e8a00a304476382c57a10a9b84995493b43b8862  scripts/govern/lib/flows.sh
+ecf43046f53ad5629e4c2b5a0ecd00a233905f25351ef69d60b74b84a4227d7d  scripts/govern/lib/flows.sh
+f7a4863cf1c1188c5e6f057abb410a4f0be58c7a19cc8ad91a83b81a9ce605bb  scripts/govern/lib/flows.sh
+fe01ab1043e6bfd7cad5babd83b15d47ef48299d75aacb57e963bcd5deafdfd7  scripts/govern/lib/flows.sh
+
+# -- scripts/govern/lib/valjob.sh --
+1f54320da8952fee2011b5e58cbc0d80ecfe84f7a92a6aadedb954c784249ce3  scripts/govern/lib/valjob.sh
+b0e2067159d2d4630102169e3244c56b1b20efbbadaa4e183da9ef8079773ca3  scripts/govern/lib/valjob.sh
+d38afa000d36fdf8f8e9af12fbc7c71752d601d3eb706644b316d7775b969fd7  scripts/govern/lib/valjob.sh
+
+# -- scripts/govern/lib/valpending.sh --
+39f27f23957a9c70e8290f6a1c555f9e8bfec9d8f3df7c974fbac64fbb326e28  scripts/govern/lib/valpending.sh
+5f694bb6b6a11f21db92e82c09713772e5550fbdf91d41e669b0fef72baf22b2  scripts/govern/lib/valpending.sh
+67cfa2e15ac46e194115419f819e51e577b4b5485f8ed2f2749463e1cd42c76a  scripts/govern/lib/valpending.sh
+b4ec994cf4a027de5826f07217e7cf766634a2c4280ecaf8e995d53a6b729f69  scripts/govern/lib/valpending.sh
+
+# -- scripts/validations-pending-hook.sh --
+a7717369ffd89bae4faeeb73de4974e05c67f0fd5ce172a4d8b63fec577dcef3  scripts/validations-pending-hook.sh
+bffa0589979f5b1408b09279415bcbd20cf5e71a1088cbb184f6554065c30c67  scripts/validations-pending-hook.sh
+c1ce96111b8cb8d612e6c802bd3df17bc0fface12c5e110b7d7af694325fea8d  scripts/validations-pending-hook.sh
+edc97a2c2c0f2779f87710ec846d008d6be455e461fd08a6a676324d648f75f4  scripts/validations-pending-hook.sh
+
+# -- scripts/worker-event-emit.sh --
+616070046ca61df53547bdac0e22fa13fe3d1f8ae2128737e1030d5fee0bb1c4  scripts/worker-event-emit.sh
+c1a24a9207ae1856cb935a4659ef13130995d01e977bf567b9fbf067dd90ba52  scripts/worker-event-emit.sh
+dccf4e06752103dedbc553085443a345614873b07eebabb46cbbde1b774c9b12  scripts/worker-event-emit.sh
+
+# -- scripts/govern/statusline-segment.sh --
+4fcc734c8089d9154fc382204f2bb5cfa59713c1e96dfdfaaeecf0f4c8caffff  scripts/govern/statusline-segment.sh
+8146794c9dca15dab77d41bb4db22e5e3b4f0ba3b258a89c182e127457226804  scripts/govern/statusline-segment.sh
+96177414d423d6ed511af16d3541eba0bdb048e73ec2dff91a381004c5a848f8  scripts/govern/statusline-segment.sh
+96e7fe25f3b16bd7e3fde09a9c7c126f292a88cfee1b99b6ec009313bbd87d08  scripts/govern/statusline-segment.sh
+c4745a2f4e927ce3175d841f456e0805791012a1d38ce92cbf99dbe076eb1921  scripts/govern/statusline-segment.sh
+ed583a87ac63d5b129cb9a9a75a74904f6fdc6b6eb02a8e404e4167049971612  scripts/govern/statusline-segment.sh
+
+# -- scripts/govern/statusline-chain.sh --
+e84a398f9a3103da5dafb6493721f191881da7d2a6044b45f69bbd4609d73993  scripts/govern/statusline-chain.sh
+
+# -- scripts/govern/statusline-install.sh --
+f07953f4bc9976fc70c1bd2f4a5fe358fa79404253f9664e456cbce0cd8dfea9  scripts/govern/statusline-install.sh
+
+# -- scripts/govern/codebase-index.sh --
+05233d8dc2673ab7c40bdcf19934670864a52b7c5d3b4e4a1ac997de38cf7b97  scripts/govern/codebase-index.sh
+3109dd3ddfa69c8190d3affa4a3fdc7ff06dec63d50621a31efb6793293793d2  scripts/govern/codebase-index.sh
+8ea96c0a1b23616c88832247a80b24a1dbaf62900c7a09501b07271c149e158f  scripts/govern/codebase-index.sh
+8ec664e175cd9ebaf2bd89e4b8fa781b8352d0f286ecf91e23fef347e2971e5e  scripts/govern/codebase-index.sh
+
+# -- scripts/govern/staleness-gate.sh --
+032d12ddfd16a09dc808d96a5f11afbe2d2f153f442a25dd7ee4cfe2c6f569ae  scripts/govern/staleness-gate.sh
+1b97971261c3badf3b4e7e4f13ccb6ba94087f9ae804befa5c7d9e4ac16064fc  scripts/govern/staleness-gate.sh
+379b36c51c9b9595c0d62c3f9478d145cd1a71db13870bd6aa70c792434fcbc9  scripts/govern/staleness-gate.sh
+3b15af477509fea947a6c77b33df09f3cd537b5271d4a7cfd51c96b66d0c859d  scripts/govern/staleness-gate.sh
+3ee54f21dd91d1b4b1a55f36c640d11aabe5d2f14f82c614094919c2ce49887a  scripts/govern/staleness-gate.sh
+6d607878657b52fbee0c92c6bd80e25ad9225f8ad20150f025ef7bd89f4cc3a2  scripts/govern/staleness-gate.sh
+ee413508a5be0bab7c90f1511d005380f2fac1b69755a1c01963a1a45339765b  scripts/govern/staleness-gate.sh
+
+# -- scripts/govern/govern-health.sh --
+00826241b7ea2228391629bedacc93879951db0ee9d13762143bcedbe285a588  scripts/govern/govern-health.sh
+21bcec3b64907c7080183d6fa0c1439adb00237e69405cd79175a5f59d44a3e6  scripts/govern/govern-health.sh
+68043bea2485bb94f5fc2925772828aacda6c444bf004260de79879d71753470  scripts/govern/govern-health.sh
+969bac81d18ee4873e8b52cbaedf5f77ff0731f4832ef77a37814e08526c0504  scripts/govern/govern-health.sh
+b4a19ed1a5100f3c1fd2c8c83664110958ecea51ee729417d772a7a481f73198  scripts/govern/govern-health.sh
+bc5d5f02453438986ead74182ced2fdc2f5893cb3eeb2b545729f7a4718dd260  scripts/govern/govern-health.sh
+ce6d79d143af06071417c10f5f9f5d6e642be02e958233ba843e654c8212dc5f  scripts/govern/govern-health.sh
+f3b655f2d85d96fa7b1d7d645a0ff7a4fc31f5ad406a525910c1d043e6e4d2bd  scripts/govern/govern-health.sh
+f85d0bba11ac5383e5030d37f460b02676e460141339f9dbff4b87bdce7dcbad  scripts/govern/govern-health.sh
+
+# -- scripts/govern/dry-run.sh --
+0015d84ea60644df89e7ade98511d64a8328e747b386b2dd43b16ee6cfd85da9  scripts/govern/dry-run.sh
+689761372db04ffd04a9b0d433c54164e3528d092ab0069f3c631b23df4e103b  scripts/govern/dry-run.sh
+700f76a959b44bb44ffc7610a65d1682a41855140b3071c2679675edebe2bef2  scripts/govern/dry-run.sh
+8e98795f883c9d924b6a2f35b78bedd5a4f6d74a4f71e299bd525aaab370a7fe  scripts/govern/dry-run.sh
+a38090ad66e7962272a4b14034ec8139d487ba1c056b958026463c47b26c8213  scripts/govern/dry-run.sh
+dffbdd6be957e7ea051555b1caf3a700d0200691b141f76a8904501f5894a7e7  scripts/govern/dry-run.sh
+
+# -- scripts/lib/install-semaphore.sh --
+18c245a84129b1b6e7cbc7c5a2b419c14e2c941b97a21f86bfbb12a0f2ccf12c  scripts/lib/install-semaphore.sh
+4345e9b4b154c85f74a5bb5a82bdeedb210636bee98be8b025a28e7c27cab05f  scripts/lib/install-semaphore.sh
+602b50964b664e25de985ab87202e96f564b9a6ab2097cf63aa363b3d01b8433  scripts/lib/install-semaphore.sh
+69c67af298c6d6738d404edd81abfdd107830c943c35798abab6ab0a11f97064  scripts/lib/install-semaphore.sh
+
+# -- scripts/tail.sh --
+74586514b3a5de6af0a38cc1848f73fd815a15615e6999b5bf7b4861d1f4ca18  scripts/tail.sh
+c7ed2bca6b3c0eb6f638b6a5e460603e6f28bf9d7f7f4f4c995c10871ab30e6d  scripts/tail.sh
+
+# -- scripts/worktree/exec.sh --
+0d798b0f1dfa3c6d4bf64618c10cce8f98cbb892227fcacc81f461c617f1a7e0  scripts/worktree/exec.sh
+699cee9b0eb4409f064c6bf77aded897fbeeccc2cf2f58096638a83f10bc0a30  scripts/worktree/exec.sh
+
+# -- scripts/worktree/main.sh --
+48c51c2185171d969a8df21d53c3f47cd3fc5e6be77f6c2b7b70850aab26cd4b  scripts/worktree/main.sh
+
+# -- .claude/commands/flows.md --
+371231a7ad0a1bcebb0a899889d78f9f8c1bf37f11c32d19a36b7831a2d0aa3a  .claude/commands/flows.md
+707c868bf9e90fbf091c898ad15839b3ec84c1d7e0e374df5ac1c4cd57ddb4cb  .claude/commands/flows.md
+714942e97b9ae1daa3c33cc8b55d4af3da55729931d146f33d2f36a857cc3e4a  .claude/commands/flows.md
+86d328eb89eb6e19bff84f9579d8672bc65b91bfc41fee497b401d9ec2d816d2  .claude/commands/flows.md
+97bd854dd48711ffccaffbae78ae1bbebf3ec70ef9cb49015a2cbc876c2a5954  .claude/commands/flows.md
+a5914ffe717d7e39749c45b60e78a3ae9ed49fa1d51d537aa2a777f5129df702  .claude/commands/flows.md
+a85a38ffac7e130ed8dc6d04cd90e64112205d4d9359d3637c0b4d8e8dc8b133  .claude/commands/flows.md
+b23e9139b4dac595a6dd7ab2a3dc2d685e61d945043359952cab11c7c14bf5d6  .claude/commands/flows.md
+c0f9cabf6b6a4656b7639ac371718eefd900f4891e892da1468861ee2e01a7fc  .claude/commands/flows.md
+cd0306577f5e0145aea6c3f4db7532569115d716e2e054b97554e4aff87af77f  .claude/commands/flows.md
+d7b5aa44644f829c5b0767312600e2fb7b6416d190b745605e0ed7d19fe9ce75  .claude/commands/flows.md
 

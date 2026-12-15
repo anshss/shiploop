@@ -67,10 +67,6 @@ A tool call's real cost is `bytes × turns_remaining` — everything you pull in
 PR bodies included, is re-sent every remaining turn. Budget BYTES, never WORK: dropping a step or a
 test to be brief is a failed ticket.
 
-- **Read the index before exploring.** `scripts/govern/codebase-index.sh query <symbol>` /
-  `path <file>` — a deterministic index (file→symbols, test→files covered, module→dependents) in
-  `governor/index/`, from git/grep/ctags. Query it instead of discovering cold; coverage rows are a
-  heuristic, so rows are evidence to check, not instructions.
 - **Bound your reads.** `Read` is 7.7% of a worker's tool calls but 31% of its returned bytes, at
   6,145 B/call — unbounded whole-file reads. Grep/Glob to locate, then `Read` with `offset`/`limit`
   on the region you need. A whole-file read needs a reason.
@@ -279,16 +275,14 @@ SILENTLY — a worker marks a destructive migration destructive:false and it aut
 <!-- GOVERN:SECTION validation -->
 - `validation`: set for a **validation / test / spike** ticket. `required:true` + `ranLiveTest:true`
   + a concrete `evidence` string ONLY if you actually ran the test this run; otherwise
-  `ranLiveTest:false` and PARK. `null` for ordinary tickets. Extra fields when the ticket carries a
-  **`Flow:`** field (stamped into `.claude/shiploop/validation/flows.md`):
-  - `gatePassed` (bool) — did the flow's declared gate pass? `false` = a measured NEGATIVE (parked
-    as gate-failed for the operator's ship-vs-kill call). Omit if the flow has no gate.
+  `ranLiveTest:false` and PARK. `null` for ordinary tickets. Extra fields a validation report may
+  carry:
+  - `gatePassed` (bool) — did the ticket's declared gate pass? `false` = a measured NEGATIVE
+    (parked as gate-failed for the operator's ship-vs-kill call). Omit if there is no gate.
   - `measured` (string) — the value an effectiveness gate measured, e.g. `"+2.1%, n=140"`.
   - `validatedShas` (object) — sub-repo folder name → the `git rev-parse HEAD` you validated
     against, per mapped repo, at validation time; each must be reachable from `origin/main`.
-  - `environment` (`"local"`|`"prod"`) — a local pass is NOT a prod-liveness claim; a flow marked
-    `Env-required: prod` only stamps PASS on a prod run.
-  - `flowIds` (array) — the `Flow:` ids you validated.
+  - `environment` (`"local"`|`"prod"`) — a local pass is NOT a prod-liveness claim.
 <!-- GOVERN:END validation -->
 - `null` for `pr`/`prs`/`rootScope`/`lessonPatch`/`escalation`/`migration`/`validation`/`tickets`
   when N/A; `[]` for empty arrays. An EMPTY or absent `tickets` array is the single-ticket path,

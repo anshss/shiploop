@@ -3,7 +3,7 @@
 # agent definition, and must not re-add a template .gitignore line the workspace removed.
 #
 # Contract (mechanism_install_component + component_gitignore in scaffold.sh):
-#   a. an edited .githooks/pre-commit, .claude/agents/worker.md and .claude/commands/flows.md
+#   a. an edited .githooks/pre-commit, .claude/agents/worker.md and .claude/commands/validated.md
 #      survive an update, each with the hub version beside it as .shiploop-new, a KEPT block, and
 #      the .harness-version stamp held
 #   b. an unedited older shipped version of each is upgraded, silently
@@ -46,7 +46,7 @@ assert_eq "$(stamp "$W")" "$v" "0. fresh converged workspace is stamped with the
 Wa="$ROOT/wsa"; cp -R "$W" "$Wa"
 printf '\n# LOCAL HOOK\n' >> "$Wa/.githooks/pre-commit"
 printf '\n# LOCAL AGENT\n' >> "$Wa/.claude/agents/worker.md"
-printf '\n# LOCAL COMMAND\n' >> "$Wa/.claude/commands/flows.md"
+printf '\n# LOCAL COMMAND\n' >> "$Wa/.claude/commands/validated.md"
 printf '0.0.1\n' > "$Wa/scripts/lib/.harness-version"
 outa=""
 for c in githooks agents commands; do
@@ -55,12 +55,12 @@ for c in githooks agents commands; do
 done
 assert_contains "$(tail -c 100 "$Wa/.githooks/pre-commit")" "LOCAL HOOK" "a. edited githook is kept"
 assert_contains "$(tail -c 100 "$Wa/.claude/agents/worker.md")" "LOCAL AGENT" "a. edited agent is kept"
-assert_contains "$(tail -c 100 "$Wa/.claude/commands/flows.md")" "LOCAL COMMAND" "a. edited project command is kept"
+assert_contains "$(tail -c 100 "$Wa/.claude/commands/validated.md")" "LOCAL COMMAND" "a. edited project command is kept"
 cmp -s "$Wa/.githooks/pre-commit.shiploop-new" "$TEMPLATES/githooks/pre-commit" && r=hub || r=other
 assert_eq "$r" "hub" "a. hub githook written beside the kept one"
 cmp -s "$Wa/.claude/agents/worker.md.shiploop-new" "$TEMPLATES/.claude/agents/worker.md" && r=hub || r=other
 assert_eq "$r" "hub" "a. hub agent written beside the kept one"
-cmp -s "$Wa/.claude/commands/flows.md.shiploop-new" "$TEMPLATES/.claude/commands/flows.md" && r=hub || r=other
+cmp -s "$Wa/.claude/commands/validated.md.shiploop-new" "$TEMPLATES/.claude/commands/validated.md" && r=hub || r=other
 assert_eq "$r" "hub" "a. hub command written beside the kept one"
 [ -x "$Wa/.githooks/pre-commit" ] && r=exec || r=noexec
 assert_eq "$r" "exec" "a. kept githook is still executable"
@@ -71,7 +71,7 @@ assert_eq "$(stamp "$Wa")" "0.0.1" "a. stamp NOT advanced while files are kept"
 T2="$ROOT/tpl2"; cp -R "$TEMPLATES" "$T2"
 printf '\n# newer hub hook\n' >> "$T2/githooks/pre-commit"
 printf '\n# newer hub agent\n' >> "$T2/.claude/agents/worker.md"
-printf '\n# newer hub command\n' >> "$T2/.claude/commands/flows.md"
+printf '\n# newer hub command\n' >> "$T2/.claude/commands/validated.md"
 Wb="$ROOT/wsb"; cp -R "$W" "$Wb"
 outb=""
 for c in githooks agents commands; do
@@ -82,7 +82,7 @@ cmp -s "$Wb/.githooks/pre-commit" "$T2/githooks/pre-commit" && r=upgraded || r=s
 assert_eq "$r" "upgraded" "b. unedited older githook is upgraded"
 cmp -s "$Wb/.claude/agents/worker.md" "$T2/.claude/agents/worker.md" && r=upgraded || r=stale
 assert_eq "$r" "upgraded" "b. unedited older agent is upgraded"
-cmp -s "$Wb/.claude/commands/flows.md" "$T2/.claude/commands/flows.md" && r=upgraded || r=stale
+cmp -s "$Wb/.claude/commands/validated.md" "$T2/.claude/commands/validated.md" && r=upgraded || r=stale
 assert_eq "$r" "upgraded" "b. unedited older command is upgraded"
 assert_not_contains "$outb" "KEPT" "b. no kept summary on a clean upgrade"
 [ -x "$Wb/.githooks/pre-commit" ] && r=exec || r=noexec

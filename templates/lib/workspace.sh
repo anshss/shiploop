@@ -73,9 +73,6 @@ GOVERN_MERGE_REPOS="${GOVERN_MERGE_REPOS:-__GOVERN_MERGE_REPOS__}"   # space-sep
 # ── Levers added in v1.17.0 — all default to the pre-v1.17.0 behaviour ───────
 # Every one is deterministic (no model call) and ships INERT, so enabling each is a deliberate act.
 # Flip one at a time and read `npm run govern:health` between changes.
-export GOVERN_STALENESS_GATE="${GOVERN_STALENESS_GATE:-0}"                 # 1 = skip tickets whose named paths are gone (fail-open; positive evidence only)
-export GOVERN_STALENESS_RUN_TESTS="${GOVERN_STALENESS_RUN_TESTS:-0}"       # 1 = ALSO execute a test command read out of tickets.md. Separate opt-in on purpose: the queue is partly machine-written and a stat() is not a `bash -c`.
-export GOVERN_INDEX="${GOVERN_INDEX:-1}"                                   # 0 = stop rebuilding the deterministic codebase index after each resolved ticket
 export GOVERN_VERIFY_FILTER="${GOVERN_VERIFY_FILTER:-1}"                   # 0 = stop collapsing a passing build/test run to one line
 
 # ── Trust ladder (GOVERN_AUTONOMY) ───────────────────────────────────────────
@@ -189,14 +186,8 @@ export GOVERN_POST_MERGE_SYNC="${GOVERN_POST_MERGE_SYNC:-0}"
 export GOVERN_GATE_ENV_STRIP="${GOVERN_GATE_ENV_STRIP:-}"
 # Seed examples, COMMENTED on purpose: arming the gate is a per-workspace decision and convergence
 # must never append an activation here. GOVERN_POST_MERGE_CMD runs in a fresh temp checkout of the
-# merged ref (dependency-free commands only). GOVERN_POST_MERGE_LABS_SELECT overrides the
-# conventional eval/labs/select.js selector with any shell command run in that same checkout, with
-# `--changed <file>` appended to the command string; it prints the selected test names on stdout.
-# The shiploop hub's own selector is tools/resolve-labs-select.sh, and tools/run-suite.sh consumes
-# its output through GOVERN_LABS_FILE (a subset run of the listed test files; a FULL line, an empty
-# file, or unrecognized names falls back to the whole suite).
+# merged ref (dependency-free commands only).
 # export GOVERN_POST_MERGE_CMD="bash tools/run-suite.sh --suite-dir templates/govern/test --jobs 8"
-# export GOVERN_POST_MERGE_LABS_SELECT="bash tools/resolve-labs-select.sh"
 
 # ── Live-run probe and queue integrity ───────────────────────────────────────
 # GOVERN_RUN_PROBE: a path, relative to the workspace root, to an executable this workspace provides,
