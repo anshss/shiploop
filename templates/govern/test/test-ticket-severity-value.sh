@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# Severity is ranked by its VALUE, never by substring over the whole line: the old matcher sorted
-# `**Severity:** Medium — downgraded from High` as High because "high" appeared in the annotation.
-# value-first-word matching makes everything after the level inert. Also proves the duplicate
-# `**Severity:**` field detector: a ticket carrying two fields is flagged, a clean queue passes.
-# Negative controls: every tolerant field form still ranks correctly, and a clean file returns rc 0.
+# Proves the duplicate `**Severity:**` field detector: a ticket carrying two fields is flagged,
+# a clean queue passes. Negative controls: prose and backticked mentions of the field marker
+# never match the LINE-ANCHORED regex, and a clean file returns rc 0.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -12,20 +10,6 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"
 source "$DIR/../lib/common.sh"
 set +e   # rc-expecting calls below (duplicate_severity_fields returns 1 on a hit) need -e off
-
-# severity_rank: first-word-of-value matching.
-assert_eq "$(govern::severity_rank "**Severity:** High")" "2" "High ranks 2"
-assert_eq "$(govern::severity_rank "**Severity:** Medium")" "3" "Medium ranks 3"
-assert_eq "$(govern::severity_rank "**Severity:** Low")" "4" "Low ranks 4"
-assert_eq "$(govern::severity_rank "**Severity**: Severe")" "1" "colon-outside-bold Severe ranks 1"
-assert_eq "$(govern::severity_rank "- **Severity:** Medium")" "3" "list form ranks 3"
-assert_eq "$(govern::severity_rank "**Severity:** Catastrophic")" "5" "unknown level ranks 5"
-
-# THE regression: an annotation naming another level must not outrank the field's own value.
-assert_eq "$(govern::severity_rank "**Severity:** Medium — downgraded from High")" "3" \
-  "annotated Medium ranks 3, not High (old substring matcher said High)"
-assert_eq "$(govern::severity_rank "**Severity:** High (was Low, escalated)")" "2" \
-  "annotated High ranks 2, not Low"
 
 # A prose or backticked mention of the field marker is NOT a field (a LINE STARTING with the bare
 # marker is one — the anchor matches the line, not the markdown).

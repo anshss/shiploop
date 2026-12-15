@@ -12,8 +12,6 @@
 #   wt_registry_read                          — cat registry.json (creates default if missing)
 #   wt_registry_write JSON                     — atomic write of JSON to registry.json
 #   wt_registry_with_lock CMD                  — run CMD while holding the slot-alloc lock
-#   wt_registry_alloc_slot                     — pick smallest free slot ≥ 1, print it
-#   wt_registry_add NAME PATH SLOT             — append slot entry, bump nextSlot
 #   wt_registry_alloc_and_register NAME PATH   — atomic alloc + add (wrap in with_lock);
 #                                                self-heals a STALE entry (registered path gone)
 #                                                but refuses a LIVE name collision; prints slot
@@ -176,20 +174,6 @@ wt_registry_with_lock() {
   return $ret
 }
 
-wt_registry_alloc_slot() {
-  local reg used i
-  reg=$(wt_registry_read)
-  used=$(printf '%s' "$reg" | jq -r '.slots | keys[]' | sort -n)
-  for i in $(seq 1 "$WT_MAX_SLOT"); do
-    if ! grep -qx "$i" <<<"$used"; then
-      echo "$i"
-      return 0
-    fi
-  done
-  echo "no free slot ≤ $WT_MAX_SLOT" >&2
-  return 1
-}
-
 # Orphan = a registered entry whose path no longer exists on disk: the worktree was
 # removed by hand (or by a git worktree remove outside worktree:rm) and the registry
 # entry outlived it. Shared detector; wt_registry_gc is the ONLY remover.
@@ -212,17 +196,6 @@ wt_registry_gc() {
     echo "freed slot $slot ($name)"
   done <<<"$orphans"
   return 0
-}
-
-wt_registry_add() {
-  local name="$1" path="$2" slot="$3"
-  local reg now
-  reg=$(wt_registry_read)
-  now=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-  reg=$(printf '%s' "$reg" | jq \
-    --arg slot "$slot" --arg name "$name" --arg path "$path" --arg now "$now" \
-    '.slots[$slot] = {name: $name, path: $path, createdAt: $now} | .nextSlot = (([.slots | keys[] | tonumber] | max) + 1)')
-  wt_registry_write "$reg"
 }
 
 wt_registry_alloc_and_register() {

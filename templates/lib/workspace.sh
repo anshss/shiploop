@@ -232,12 +232,6 @@ export GOVERN_HARNESS_AGENT_TYPES="${GOVERN_HARNESS_AGENT_TYPES:-}"
 #     resources the hook must close: an unreliable hook then blocks every
 #     teardown. Fleets without the hook are unaffected either way.
 # export GOVERN_RM_CLEANUP_GATE=1
-# GOVERN_MIGRATE_CMD / GOVERN_VERIFY_CMD  (env, optional)
-#     If a resolved ticket carries an ADDITIVE prod migration, resolve-ticket.sh runs
-#     MIGRATE then VERIFY after merge. Leave unset to disable auto-migration.
-export GOVERN_MIGRATE_CMD="${GOVERN_MIGRATE_CMD:-}"
-export GOVERN_VERIFY_CMD="${GOVERN_VERIFY_CMD:-}"
-
 # ── Derived helpers (bash 3.2 safe — index lookups, no associative arrays) ───
 # Index of <repo> in REPOS, or non-zero exit if absent.
 wsp_repo_index() {

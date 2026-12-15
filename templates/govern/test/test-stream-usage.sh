@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# govern::stream_usage / govern::cumulative_tokens, the usage extractor. Covers the ROOT CAUSE of
+# govern::stream_usage, the usage extractor. Covers the ROOT CAUSE of
 # a null tokens/costUsd row: a worker.jsonl whose JSON lines sit behind a run of NUL bytes (a
 # re-dispatch truncating the file while the prior attempt's fd was still open at a high offset)
 # makes plain `grep` treat the stream as BINARY and print NOTHING, so a perfectly intact `result`
@@ -64,11 +64,6 @@ printf '%s\n' "$RESULT_LINE" >> "$U/holed.jsonl"
 u="$(govern::stream_usage "$U/holed.jsonl")"
 assert_eq "$(jq -r '.usageSource' <<<"$u")" "result" "NUL-holed stream → result event still found (not silenced as binary)"
 assert_eq "$(jq -r '.tokens.total' <<<"$u")" "2000"  "NUL-holed stream → tokens recovered intact"
-
-# Same file through the live token-budget watchdog's reader: it must not read 0 forever (which would
-# silently disable the per-attempt token cap).
-printf '{"type":"assistant","message":{"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}\n' >> "$U/holed.jsonl"
-assert_eq "$(govern::cumulative_tokens "$U/holed.jsonl")" "15" "NUL-holed stream → cumulative_tokens still counts per-turn usage"
 
 # Kill-before-verdict: assistant events only, NO result event.
 {

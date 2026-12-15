@@ -230,7 +230,7 @@ Also write it to `{{REPORT_PATH}}` if you can write files:
   "pr": {"repo":"<sub-repo>","number":123,"url":"https://..."},
   "prs": [{"repo":"<sub-repo-a>","number":281,"url":"https://..."}],
   "rootScope": {"worktree":"<registry name>","commits":["<sha>","<sha>"]},
-  "lessonPatch": {"file":"CLAUDE.md","anchor":"## <existing heading>","text":"the RULE only, <=3 lines / ~600 chars","alwaysOn":false,"frequency":"<how often it fires>","reversibility":"<cost when missed>","rung":"guard|lint|appendix|always-on","rungWhyNot":"<why a lower rung can't>","evicts":"<rule line displaced>"},
+  "lessonPatch": {"file":"CLAUDE.md","anchor":"## <existing heading>","text":"the RULE only, <=3 lines / ~600 chars","alwaysOn":false,"frequency":"<how often it fires>","reversibility":"<cost when missed>","rung":"guard|lint|appendix|always-on","evicts":"<rule line displaced>"},
   "newTickets": [{"title":"short title","severity":"High|Medium|Low","body":"Where/Observed/Fix/Done when"}],
   "tickets": [{"ticket":41,"status":"resolved|parked|failed","note":"string"}],
   "crossRefs": {"overlaps":[14],"dependsOn":[9]},
@@ -246,7 +246,7 @@ Field rules:
   never touch it**.
   - **The ladder:** make-it-impossible (a guard) > make-it-caught (a lint/test) > make-it-retrievable
     (appendix) > make-it-always-on. Default `rung` is `appendix`; `always-on` must be argued, needing
-    `alwaysOn:true` + `frequency` + `reversibility` + `rungWhyNot`, and `evicts` at budget.
+    `alwaysOn:true` + `frequency` + `reversibility`, and `evicts` at budget.
   - **The bar is frequency × severity, never frequency alone.** An always-on entry costs ~270–450
     effective tokens in EVERY session — break-even is ~a 2.3% hit rate, 1 session in 44. A rare but
     silent/irreversible failure earns the slot; a frequent, loud, recoverable one does not.
@@ -268,10 +268,13 @@ Field rules:
 <!-- Left always-on deliberately: no reliable pre-dispatch classifier, and a false negative fails
 SILENTLY — a worker marks a destructive migration destructive:false and it auto-applies to prod. -->
 - `migration`: set if the ticket needs a **prod DB schema change**; create it in your PR and
-  classify it. `destructive:false` = additive/backward-compatible (ADD nullable-or-default COLUMN,
-  ADD TABLE, CREATE INDEX) — auto-applied to prod after merge if a migrate command is configured.
-  `destructive:true` = DROP/rename/type-change/NOT-NULL-without-default/backfill — never
-  auto-merged. **If unsure, `destructive:true`.** `null` if no schema change.
+  classify it. There is no migrate command and no auto-apply: a resolve whose report carries
+  `migration.needed:true` refuses with ONE message — apply the migration by hand, then re-run with
+  `--no-merge` (a local-first repo's additive migration ships as code in the merged PR and never
+  refuses). `destructive:false` = additive/backward-compatible (ADD nullable-or-default COLUMN,
+  ADD TABLE, CREATE INDEX); `destructive:true` = DROP/rename/type-change/NOT-NULL-without-default/
+  backfill. **If unsure, `destructive:true`** — the field labels the migration for the human who
+  applies it. `null` if no schema change.
 <!-- GOVERN:SECTION validation -->
 - `validation`: set for a **validation / test / spike** ticket. `required:true` + `ranLiveTest:true`
   + a concrete `evidence` string ONLY if you actually ran the test this run; otherwise

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Regression for the lessonPatch overflow gate: CLAUDE.md is re-sent every turn, so an oversized
 # lessonPatch.text inserted verbatim is a PERMANENT per-turn tax. Past GOVERN_LESSON_MAX_CHARS,
-# land-resolution.sh must keep only the LEAD paragraph in CLAUDE.md (with a pointer) and move the
+# lesson-route.sh must keep only the LEAD paragraph in CLAUDE.md (with a pointer) and move the
 # FULL text into CLAUDE-APPENDIX.md under its own heading — but only when CLAUDE-APPENDIX.md
 # actually exists at the meta-repo root; otherwise it must fall back to the pre-existing
 # insert-everything behavior rather than lose the lesson.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
-BK="$DIR/../land-resolution.sh"
+BK="$DIR/../lesson-route.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"
@@ -47,7 +47,7 @@ printf '# <workspace>\n\nsome existing root content.\n' > "$T/CLAUDE.md"
 rm -f "$T/CLAUDE-APPENDIX.md"
 ( cd "$T" && git add -A && git commit -q -m reset1 >/dev/null 2>&1 || true )
 printf '%s' "$rpt_short" \
-  | GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" GOVERN_LESSON_MAX_CHARS=600 bash "$BK" 9 >/dev/null 2>&1
+  | GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" GOVERN_LESSON_MAX_CHARS=600 bash "$BK" 9 --title "some fixed bug" >/dev/null 2>&1
 assert_contains "$(cat "$T/CLAUDE.md")" "$short_text" "under-threshold: full text inserted into CLAUDE.md verbatim"
 assert_eq "$(test -f "$T/CLAUDE-APPENDIX.md" && echo y || echo n)" "n" "under-threshold: CLAUDE-APPENDIX.md not created"
 
@@ -57,7 +57,7 @@ printf '# <workspace>\n\nsome existing root content.\n' > "$T/CLAUDE.md"
 printf '# Appendix\n' > "$T/CLAUDE-APPENDIX.md"
 ( cd "$T" && git add -A && git commit -q -m reset2 >/dev/null 2>&1 || true )
 printf '%s' "$rpt_long" \
-  | GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" GOVERN_LESSON_MAX_CHARS=50 bash "$BK" 9 >/dev/null 2>&1
+  | GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" GOVERN_LESSON_MAX_CHARS=50 bash "$BK" 9 --title "some fixed bug" >/dev/null 2>&1
 assert_contains "$(cat "$T/CLAUDE.md")" "$long_lead" "overflow+appendix-present: lead rule kept in CLAUDE.md"
 assert_not_contains "$(cat "$T/CLAUDE.md")" "$long_rest" "overflow+appendix-present: full continuation NOT duplicated into CLAUDE.md"
 assert_contains "$(cat "$T/CLAUDE.md")" "CLAUDE-APPENDIX.md" "overflow+appendix-present: CLAUDE.md carries a pointer to the appendix"
@@ -72,7 +72,7 @@ printf '# <workspace>\n\nsome existing root content.\n' > "$T/CLAUDE.md"
 rm -f "$T/CLAUDE-APPENDIX.md"
 ( cd "$T" && git add -A && git commit -q -m reset3 >/dev/null 2>&1 || true )
 printf '%s' "$rpt_long" \
-  | GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" GOVERN_LESSON_MAX_CHARS=50 bash "$BK" 9 >/dev/null 2>&1
+  | GOVERN_NO_PUSH=1 GOVERN_TICKETS_FILE="$T/tickets.md" GOVERN_LESSON_MAX_CHARS=50 bash "$BK" 9 --title "some fixed bug" >/dev/null 2>&1
 assert_contains "$(cat "$T/CLAUDE.md")" "$long_rest" "overflow+no-appendix: falls back to full text in CLAUDE.md (never loses the lesson)"
 assert_eq "$(test -f "$T/CLAUDE-APPENDIX.md" && echo y || echo n)" "n" "overflow+no-appendix: no CLAUDE-APPENDIX.md conjured up"
 
