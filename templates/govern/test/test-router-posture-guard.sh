@@ -55,4 +55,22 @@ payload 'echo hello' "$PL"
 out="$(env -u GOVERN_RUN bash "$GUARD" < "$PL")"
 assert_eq "$out" "" "no GOVERN_RUN + unrelated command: silent (nothing to warn about)"
 
+# ── 4. The delegation advice names what the shipped types run on. With no profile it is the Claude
+#        aliases; under a profile it is the profile's own models, capped at the session's model,
+#        with where every other type runs and how to name a model. Skipped when the profiles are
+#        not reachable from this layout (a hub checkout has them, a bare scaffold may not).
+PROFILES="$DIR/../../lib/model-profiles"
+[ -d "$PROFILES" ] || PROFILES="$GOVERN_HOOKS_DIR/lib/model-profiles"
+if [ -d "$PROFILES" ]; then
+  payload 'npm run build' "$PL"
+  out="$(env -u GOVERN_RUN -u SHIPLOOP_MODEL_PROFILE bash "$GUARD" < "$PL")"
+  assert_contains "$out" "(haiku=mechanical, sonnet=search/edits, inherit=judgment-heavy)" \
+    "4. no profile: the inline-work advice is today's alias table"
+  out="$(env -u GOVERN_RUN SHIPLOOP_MODEL_PROFILE=glm GOVERN_MODEL_PROFILE_DIR="$PROFILES" bash "$GUARD" < "$PL")"
+  assert_contains "$out" "lookup=glm-5.3-flash mechanical, investigator=glm-5.4 search/edits, each capped at your model; any other type runs on your own model" \
+    "4. glm profile: the inline-work advice names glm models, capped, and where other types run"
+  assert_contains "$out" "Model: <id>" "4. glm profile: the advice says how a model is picked by name"
+  case "$out" in *haiku*|*sonnet*) assert_eq "alias" "none" "4. glm profile: no Claude alias in the advice" ;; *) assert_eq "none" "none" "4. glm profile: no Claude alias in the advice" ;; esac
+fi
+
 assert_done

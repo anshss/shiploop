@@ -154,6 +154,35 @@
 # the tool (no permissionDecision => normal permission flow is untouched).
 set -uo pipefail
 
+# What a subagent's size is called in the advice below. With no profile it is the Claude aliases the
+# agent definitions carry; under SHIPLOOP_MODEL_PROFILE it is the profile's own models for the two
+# shipped read-only types, each capped at the session's model, plus where every other type runs and
+# how a model is picked by name. Called only where a text that names the table is about to print,
+# never on a pass-through call.
+size_table='haiku/sonnet'
+size_note=''
+size_delegation='haiku=mechanical, sonnet=search/edits, inherit=judgment-heavy'
+resolve_size_text() {
+  [ -n "${SHIPLOOP_MODEL_PROFILE:-}" ] || return 0
+  local root common models lk inv
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  common="$root/scripts/govern/lib/common.sh"
+  [ -f "$common" ] || common="$root/govern/lib/common.sh"
+  models="$( (
+    export GOVERN_WS_ROOT="$root"
+    # shellcheck source=/dev/null
+    source "$common" 2>/dev/null || exit 0
+    set +e
+    govern::model_profile_size_models
+  ) 2>/dev/null )"
+  [ -n "$models" ] || return 0
+  lk="${models%% *}"; inv="${models##* }"
+  size_table="lookup=$lk / investigator=$inv"
+  size_note=' (each capped at your model; any other agent type runs on your own model, and a `Model: <id>` first prompt line picks any family model, up or down)'
+  size_delegation="lookup=$lk mechanical, investigator=$inv search/edits, each capped at your model; any other type runs on your own model, and a \`Model: <id>\` first prompt line picks any family model, up or down"
+  return 0
+}
+
 # --- tuning knobs -----------------------------------------------------------
 READ_LINE_THRESHOLD=1000   # a Read spanning >= this many lines counts as "large"
 MAX_WARNS_PER_SESSION=3    # after this many warns in a session, stay quiet
@@ -682,6 +711,7 @@ print(json.dumps({
       fi
     fi
     if [ "$route_confirmed" = 1 ]; then
+      resolve_size_text
       deny="$(cat <<EOF
 [ROUTER POSTURE] Denied: this is ticket-shaped work, and ticket-shaped work goes to a WORKER, never to a stock subagent. A worker is the trim, ticket/group session: sonnet floor, trimmed tools, its own workspace worktree, ending at PR-open plus a structured report. A stock subagent doing the same ticket carries the driver's posture and none of the worker doctrine, and costs multiples of a worker for the same result.
 
@@ -698,7 +728,7 @@ Paste this instead, one ticket or group:
 
 A worker STOPS at PR-open plus the report. Landing it is the same last step: pipe that report into \`npm run govern:resolve -- ${tnum}\`, which awaits CI, merges, and edits the queue file. Never delete the queue block before merge. A worker that fails reports it, honest \`status\` plus \`escalation\`, rather than retrying; you own the one retry.
 
-Not ticket work after all (an investigation, a sweep, a diagnosis feeding an answer, or drafting/authoring prose about a ticket rather than resolving one)? Say so in the prompt -- a read-only framing ("audit", "investigate", "explain", "report back") or an authoring framing ("draft"/"author" plus what you're producing: "prose", "write-up", "entries") with no SURVIVING write marker is already exempt; a write verb inside a prohibition ("do not open a PR", "never commit") does not count against you. Otherwise drop the dispatch verb, the ticket reference, and any item-shaped name/description (t<N>, ticket-<N>, w<N>), and size the subagent per the haiku/sonnet table, or set GOVERN_TICKET_ROUTE_GUARD=0 to turn this guard off for the session.
+Not ticket work after all (an investigation, a sweep, a diagnosis feeding an answer, or drafting/authoring prose about a ticket rather than resolving one)? Say so in the prompt -- a read-only framing ("audit", "investigate", "explain", "report back") or an authoring framing ("draft"/"author" plus what you're producing: "prose", "write-up", "entries") with no SURVIVING write marker is already exempt; a write verb inside a prohibition ("do not open a PR", "never commit") does not count against you. Otherwise drop the dispatch verb, the ticket reference, and any item-shaped name/description (t<N>, ticket-<N>, w<N>), and size the subagent per the ${size_table} table${size_note}, or set GOVERN_TICKET_ROUTE_GUARD=0 to turn this guard off for the session.
 EOF
 )"
       deny_json="$(emit_deny_json "$deny")"
@@ -890,7 +920,8 @@ printf '%s' "$((count + 1))" > "$counter" 2>/dev/null || true
 # --- emit the non-blocking warn ---------------------------------------------
 warn=""
 if [ -n "$reason" ]; then
-  warn="[ROUTER POSTURE] About to do ${reason} inline. Delegate it to a subagent (run_in_background if long); relay only its verdict. Size the subagent per CLAUDE.md's delegation table (haiku=mechanical, sonnet=search/edits, inherit=judgment-heavy), reaching for the shipped \`lookup\` or \`investigator\` agent types when they fit. If this is ticket-shaped work it belongs to a worker instead: \`npm run govern:pre-dispatch -- <N>\` for the verdict, then \`Agent(subagent_type: \"worker\")\` for that one ticket. Proceed inline only for a quick one-off check."
+  resolve_size_text
+  warn="[ROUTER POSTURE] About to do ${reason} inline. Delegate it to a subagent (run_in_background if long); relay only its verdict. Size the subagent per CLAUDE.md's delegation table (${size_delegation}), reaching for the shipped \`lookup\` or \`investigator\` agent types when they fit. If this is ticket-shaped work it belongs to a worker instead: \`npm run govern:pre-dispatch -- <N>\` for the verdict, then \`Agent(subagent_type: \"worker\")\` for that one ticket. Proceed inline only for a quick one-off check."
 fi
 if [ -n "$vf_reason" ]; then
   vf_warn="[ROUTER POSTURE] ${vf_reason}: wrap it as \`npm run vf -- <cmd>\` (or \`bash scripts/govern/verify-filter.sh -- <cmd>\`) so a passing run emits nothing into context and a failing run still shows its bounded tail."

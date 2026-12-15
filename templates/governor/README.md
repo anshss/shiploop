@@ -115,9 +115,12 @@ Backward compat: a workspace.sh predating this knob has no `GOVERN_AUTONOMY` lin
   for a manual apply — it never merges code ahead of a schema it needs and forgets).
 
 ## Which model runs (chosen at dispatch, never escalated)
-- The worker subagent runs `sonnet` by default (`model:` in `.claude/agents/worker.md`). The advisor
-  raises it for one dispatch with `npm run govern:dispatch -- <N>[,<N>...] --model <haiku|sonnet|opus>`
-  when the work needs it, and the choice is recorded in the dispatch packet as a `Model:` line.
+- With no model profile the worker subagent runs `sonnet` by default (`model:` in
+  `.claude/agents/worker.md`). The advisor raises it for one dispatch with
+  `npm run govern:dispatch -- <N>[,<N>...] --model <haiku|sonnet|opus>` when the work needs it, and
+  the choice is recorded in the dispatch packet as a `Model:` line. Under a profile
+  (`SHIPLOOP_MODEL_PROFILE`) the worker runs on the profile's model for its role, `--model` takes a
+  family model instead of an alias, and the packet records a `Role:` line.
 - **Nothing escalates automatically.** No failure class buys a bigger model. A worker that cannot
   finish reports an honest `status` plus `escalation`; the advisor reads it and decides whether to
   re-dispatch with a corrected proposal (and a different `--model` if the work calls for one), split
@@ -142,9 +145,10 @@ Backward compat: a workspace.sh predating this knob has no `GOVERN_AUTONOMY` lin
 - The tier set is deliberately **coarse**: the prompt cache is per-model and an effort change
   invalidates the tools+system prefix, so spreading tickets across many `(model, effort)`
   combinations fragments the cross-worker shared prefix.
-- **A session may never spawn above its own tier.** Every `--model` the harness assembles (the
-  sync porter) is clamped to `max(opus, the model of the
-  session that spawned it)`. Opus is the FLOOR of that ceiling, not the ceiling itself, so a haiku or
+- **A session may never spawn above its own tier.** With no profile, every `--model` the harness
+  assembles (the sync porter) is clamped to `max(opus, the model of the
+  session that spawned it)`. Under a profile the ceiling is the session's own place on the profile's
+  `PICKER` ladder, and a session whose model cannot be detected gets the top role's model. Opus is the FLOOR of that ceiling, not the ceiling itself, so a haiku or
   sonnet driver can still be configured to dispatch opus; what the rail forbids is a driver
   buying a tier ABOVE the one it is itself running at, which is the only way a cheap session could
   quietly dispatch the most expensive model in the fleet. A session whose own model sits in a family
@@ -387,7 +391,9 @@ exactly as change-controlled as everything else in this repo.
 
 ## Shipped agents (`.claude/agents/`)
 The scaffold installs three agent definitions so the driver's delegation posture (router-posture
-hooks + CLAUDE.md) has a pre-sized destination instead of "spawn something generic":
+hooks + CLAUDE.md) has a pre-sized destination instead of "spawn something generic". The model named
+beside each type is what its definition carries with no model profile; under `SHIPLOOP_MODEL_PROFILE`
+the type runs on the profile's model for its role, capped at the session's own model:
 - **`worker`** (sonnet): one `## #N` ticket end to end, in its own workspace worktree, stopping at
   PR-open plus the structured JSON report. It carries no doctrine of its own: it reads
   `governor/worker-prompt.md` by reference rather than restating it (the ticket arrives in the task

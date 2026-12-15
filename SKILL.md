@@ -154,8 +154,8 @@ inside YOUR session, one ticket at a time; the gates and the landing are scripts
 3. `npm run govern:resolve -- <N>` reads the worker's report (`governor/reports/<N>.json`), awaits CI,
    merges, and lands the resolution, deleting the ticket's queue block as it does.
 
-Named dispatch is the only front door: you name the ticket, the pipeline works exactly that one, at
-the least spend, with every gate on. There is no backlog sweep and no grind-until-empty loop.
+Named dispatch is the only front door: you name the ticket, the pipeline works exactly that one, with
+every gate on. There is no backlog sweep and no grind-until-empty loop.
 
 | You say | Run |
 |---|---|

@@ -3690,6 +3690,32 @@ govern::model_profile_picker_entry() { # <id> -> the PICKER entry, "" when not a
   return 0
 }
 
+# A model's list price under the active profile, "<input>/<cached input>/<output>" in USD per 1M
+# tokens, or "" when the profile carries none for it. The key is PRICE_ plus the id without its
+# [1m] suffix, lowercased, every non-alphanumeric run as one underscore (glm-5.3-flash is
+# PRICE_glm_5_3_flash). The date the prices were read is the profile's PRICES_READ.
+govern::model_profile_price() { # <id> -> "<in>/<cached>/<out>", "" when no profile or no price
+  local id key
+  id="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')"
+  id="${id%%\[*}"
+  key="$(printf '%s' "$id" | sed -E 's/[^a-z0-9]+/_/g')"
+  [[ -n "$key" ]] || { echo ""; return 0; }
+  govern::model_profile_get "PRICE_${key}"
+}
+
+# The models the two shipped read-only types run on under the active profile, bare ids (no [1m])
+# on one line: "<lookup model> <investigator model>". "" when no profile is active or either role
+# is unset. A role never runs above the session's own model, so every reader says "capped at your
+# model" beside what it prints.
+govern::model_profile_size_models() { # -> "<lookup> <investigator>", "" when no profile or a role is unset
+  local lk inv
+  lk="$(govern::model_profile_role lookup)"
+  inv="$(govern::model_profile_role investigator)"
+  [[ -n "$lk" && -n "$inv" ]] || { echo ""; return 0; }
+  printf '%s %s' "${lk%%\[*}" "${inv%%\[*}"
+  return 0
+}
+
 # ── model ladder, session ceiling, and the clamp ────────────────────────────────────────────────
 # Under an active model profile the ladder is the profile's PICKER: a model's rank is its position
 # on that list, highest first, the same order the model-router mod caps a spawn against. Every
@@ -3753,31 +3779,6 @@ govern::model_rank() { # model alias OR full model id -> total-ordered int (0 = 
   echo "$(( base * 10000 + major * 100 + minor ))"
 }
 
-# Same lowercase-and-strip-the-[…]-suffix pass govern::model_rank runs above, kept as its own
-# function (not a mode on model_rank, which is rank-only and has its own dedicated callers/tests)
-# because a stamp needs the bare FAMILY NAME, not a comparable integer. Duplicated, not shared, on
-# purpose: model_rank's case list is stable and documented as such ("the old ordering is preserved
-# exactly"), so copying it here is lower-risk than adding a second caller into that function's
-# internals.
-govern::model_family() { # model alias OR full model id -> haiku|sonnet|opus|fable|"" (unknown)
-  local m
-  m="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')"
-  m="${m%%\[*}"                       # claude-opus-5[1m] -> claude-opus-5
-  case "$m" in
-    *haiku*)  echo haiku ;;
-    *sonnet*) echo sonnet ;;
-    *opus*)   echo opus ;;
-    *fable*)  echo fable ;;
-    *) echo "" ;;
-  esac
-  return 0
-}
-# NOTE: this has NO caller as of the removal of automatic tier escalation. Its only production use
-# was the dispatch-time "raise to at least the ceiling" step, which is gone because no failure class
-# raises a tier any more. Kept, not deleted: it is a public primitive on a
-# hub template that downstream fleets and forks may call, and govern::model_rank (which it wraps) is
-# still used by config-check.sh and the model ceiling. Delete it in a deliberate contract change, not
-# as a drive-by of this one.
 govern::model_max() { # a b -> the HIGHER-ranked of the two (b wins ties and unrankable a)
   local ra rb; ra="$(govern::model_rank "${1:-}")"; rb="$(govern::model_rank "${2:-}")"
   if [[ "$ra" -gt "$rb" ]]; then printf '%s' "$1"; else printf '%s' "$2"; fi

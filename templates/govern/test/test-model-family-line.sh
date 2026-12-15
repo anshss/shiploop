@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # The SessionStart hook that names the session's model family (hooks/model-family-line.sh):
-#   1. under SHIPLOOP_MODEL_PROFILE=glm it prints two lines: the family and its PICKER models
-#      highest first, ending with the spawn-by-type instruction, then the operator's /model hint;
+#   1. under SHIPLOOP_MODEL_PROFILE=glm it prints three lines: the family and its PICKER models
+#      highest first, ending with the spawn-by-type instruction; each priced model's cost relative
+#      to the top model with the date the prices were read (one ratio when the input, cached-input
+#      and output ratios agree within 10%, all three when they do not, none for an unpriced model);
+#      then the operator's /model hint. A profile with no prices prints two lines;
 #   2. with no profile, an unreadable profile or a name that is no plain name it prints nothing;
 #   3. a scaffolded workspace installs the hook, wires it at SessionStart, and installs the
 #      investigator-retry agent definition.
@@ -31,8 +34,24 @@ out="$(run SHIPLOOP_MODEL_PROFILE=glm)"
 assert_eq "$(printf '%s\n' "$out" | sed -n '1p')" \
   'Model family: glm. Models, highest first: glm-5.4[1m], glm-5.3[1m], glm-5.3-flash[1m]. Spawn by type; never pass `model`; to choose a model, name one of these.' \
   "1. the first line names the family and its PICKER models, highest first"
-assert_contains "$(printf '%s\n' "$out" | sed -n '2p')" 'Switch models with `/model` and press `s` (this session only).' "1. the second line tells the operator how to switch"
-assert_eq "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" "2" "1. exactly two lines"
+assert_eq "$(printf '%s\n' "$out" | sed -n '2p')" \
+  'Cost relative to glm-5.4 (vendor list prices read 2026-12-15): glm-5.4 1x · glm-5.3 1x · glm-5.3-flash 0.11x.' \
+  "1. the second line gives each model's cost relative to the top model, with the date read"
+assert_contains "$(printf '%s\n' "$out" | sed -n '3p')" 'Switch models with `/model` and press `s` (this session only).' "1. the second line tells the operator how to switch"
+assert_eq "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" "3" "1. exactly three lines"
+assert_eq "$(run SHIPLOOP_MODEL_PROFILE=claude | wc -l | tr -d ' ')" "2" "1. a profile with no prices prints no cost line"
+# A priced profile whose ratios disagree prints all three; a model with no price prints no ratio.
+PD="$ROOT/profiles"; mkdir -p "$PD"
+cat > "$PD/mix.conf" <<'CONF'
+FAMILY=mix
+PICKER="m-top[1m]|m-skew|m-bare"
+PRICES_READ="2026-01-02"
+PRICE_m_top="10/2/40"
+PRICE_m_skew="5/2/4"
+CONF
+assert_eq "$(run SHIPLOOP_MODEL_PROFILE=mix GOVERN_MODEL_PROFILE_DIR="$PD" | sed -n '2p')" \
+  'Cost relative to m-top (vendor list prices read 2026-01-02): m-top 1x · m-skew in 0.5x, cached 1x, out 0.1x.' \
+  "1. disagreeing ratios print all three; an unpriced model prints none"
 assert_contains "$(run SHIPLOOP_MODEL_PROFILE=claude)" "Models, highest first: claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5." "1. the claude family prints its own models"
 assert_eq "$(run SHIPLOOP_MODEL_PROFILE=)" "" "2. no profile: nothing is printed"
 assert_eq "$(env -u SHIPLOOP_MODEL_PROFILE bash "$W/scripts/model-family-line.sh")" "" "2. profile variable unset: nothing is printed"
