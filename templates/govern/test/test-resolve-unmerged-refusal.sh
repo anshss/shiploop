@@ -15,7 +15,8 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 RT="$DIR/../resolve-ticket.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"
-mkdir -p "$T/queue" 2>/dev/null || true "alpha"
+mk_ws_stub "$T" "alpha"
+mkdir -p "$T/queue" 2>/dev/null || true
 mkdir -p "$T/bin/lib" "$T/queue" "$T/bin"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 git -C "$T" remote add origin https://github.com/acme/harness.git

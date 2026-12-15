@@ -69,6 +69,20 @@ prints nothing at all when there is no fleet.
 |---|---|---|
 | `GOVERN_MIN_FREE_GB` | `5` | Free-disk floor checked by `pre-dispatch-check.sh` before spawning; below it, dispatch refuses rather than filling the volume |
 
+### Doctor and health
+
+| Knob | Default | Turns on |
+|---|---|---|
+| `GOVERN_DOCTOR_BASE_CI` | `1` (on) | The base-branch-CI advisory in `doctor`'s summary: a red `origin/main` gets one warning line before a session builds on it. `0` silences it |
+| `GOVERN_DOCTOR_WORKTREE_TRUST` | `1` (on) | The worktree-base trust check in `doctor` (reads `~/.claude.json` for the trust-dialog state when the worktree base sits outside the workspace root). `0` skips it |
+| `GOVERN_CLAUDE_SCRIPT_IGNORE` | empty | Space-separated npm script keys `doctor`'s govern-config section may see named in CLAUDE.md without existing in `package.json` (the declared-exemption escape for optional modules) |
+| `GOVERN_CONFIG_DRIFT_ACK` | empty | Space-separated knob names the hub-default knob-drift advisory in `doctor` should stop warning about (a fleet pinning a deliberate value the hub no longer defaults to) |
+| `GOVERN_SKIP_BASE_CHECK` | `0` (off) | `1` skips the base-branch CI refusal in `preflight-base-ci.sh` (the ticket being worked IS the fix for the red base) |
+| `GOVERN_BASE_BRANCH` | `main` | Branch name `preflight-base-ci.sh` treats as the base |
+| `GOVERN_RESOLVE_TICKET` | `1` (on) | Kill switch for `resolve-ticket.sh` entirely: `0` refuses to run before any landing |
+| `GOVERN_SESSION_RECONCILE` | `1` (on) | Kill switch for the SessionStart reconcile hook (`templates/hooks/session-reconcile.sh`). `0` disables it |
+| `GOVERN_SEQ_PEEK` | unset | Read-only contract for `govern::next_ticket_number`: set to `1`, the allocator computes and prints the next number WITHOUT bumping `governor/.ticket-seq` (health probes must never mutate the operator's tree) |
+
 ### CI and cadence
 
 | Knob | Default | Turns on |

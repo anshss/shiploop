@@ -41,6 +41,8 @@ file_one() { # <file-ticket.sh> <queue-dir> <seq-file(unused: derived now)> <tit
 
 mkdir -p "$T/locks" "$T/outside"
 T2="$(mktemp -d)"; T3="$(mktemp -d)"
+mk_ws_stub "$T2"
+mk_ws_stub "$T3"
 
 
 # 1. Seq file outside the tickets repo (the queue dir is itself the repo, the way a queue-only

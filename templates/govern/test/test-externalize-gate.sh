@@ -80,7 +80,7 @@ EOF
 commit_fixtures() { ( cd "$1" && git add -A >/dev/null 2>&1 && git commit -qm fixtures >/dev/null 2>&1 ) || true; }
 
 two_foo_tickets() { # writes #10 + #11 (Low foo, eligible)
-  cat > "$1/tickets.md" <<'EOF'
+  cat > "$1/queue/tickets.md" <<'EOF'
 # Tickets
 ---
 ## #10 — low foo alpha

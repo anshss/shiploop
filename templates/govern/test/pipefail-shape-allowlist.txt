@@ -9,7 +9,7 @@
 # construction (a few KB at most, far under the ~64KB pipe buffer where SIGPIPE bites). Rewriting
 # them would churn harness code without changing any live behavior; a row here records that
 # reasoning so the line's text is pinned and any edit re-earns review.
-govern/test/test-bookkeep-overlap-autostash-pop.sh	printf '%s' "$(cat "$V/tickets.md")" | grep -q '## #50 ' && f=1 || f=0
+govern/test/test-bookkeep-overlap-autostash-pop.sh	printf '%s' "$(cat "$V/queue/tickets.md")" | grep -q '## #50 ' && f=1 || f=0
 govern/test/test-config-check.sh	if printf '%s' "$out" | grep -q "migration-shaped entry"; then
 govern/test/test-config-check.sh	if printf '%s' "$out" | grep -q "diverges from hub default"; then
 govern/test/test-config-check.sh	if printf '%s' "$out" | grep -q "references 'npm run dev'"; then

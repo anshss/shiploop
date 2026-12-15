@@ -27,7 +27,8 @@ RT="$DIR/../resolve-ticket.sh"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"
-mkdir -p "$T/queue" 2>/dev/null || true "alpha,api"   # alpha + api auto-mergeable; web is the human-merge PR-only repo
+mk_ws_stub "$T" "alpha,api"   # alpha + api auto-mergeable; web is the human-merge PR-only repo
+mkdir -p "$T/queue" 2>/dev/null || true
 mkdir -p "$T/bin/lib" "$T/queue"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 
@@ -79,7 +80,8 @@ body1
 TIX
 ( cd "$T" && git add -A && git commit -qm init )
 
-HIST="$T/history.jsonl"
+mkdir -p "$T/governor"
+HIST="$T/governor/ticket-history.jsonl"
 # The worker reports api#66 via `.pr` but ALSO names its two siblings via `.prs[]` (a worker that
 # DOES report all its PRs, the discovery-from-gh path is covered by govern::find_all_prs directly,
 # not re-proven here).
