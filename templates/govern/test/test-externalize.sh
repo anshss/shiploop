@@ -59,6 +59,7 @@ wsp_repo_localdir() { printf '%s/%s' "\$META_ROOT" "\$1"; }
 EOF
 }
 mk_ext_ws_stub "$TMP"
+mkdir -p "$TMP/governor" "$TMP/queue"
 export GOVERN_EXTERNALIZE_REPO="acme/foo"
 export GOVERN_EXTERNALIZE_SUBREPO="foo"
 export GOVERN_EXTERNALIZE_LANE="1"

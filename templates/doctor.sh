@@ -326,10 +326,11 @@ fi
 # so common.sh's `set -e` never leaks into this script's continue-on-error flow.
 if [ -f "$ROOT/governor/escalations.md" ]; then
   section "escalations"
-  _esc_n="$(printf 'x' | bash -c '
-    source "'"$ROOT"'/scripts/govern/lib/common.sh" >/dev/null 2>&1
-    govern::escalations_open_ndjson 2>/dev/null | jq -s "[.[] | select((.answer // \"\") == \"\" or (.answer | test(\"\\\\(operator\\\\)\")))] | length" 2>/dev/null || echo 0
-  ' 2>/dev/null || echo 0)"
+  # The count runs in a subshell so common.sh's `set -e` can never leak into this script's
+  # continue-on-error flow; every failure mode degrades to a count of 0.
+  _esc_n="$( { source "$ROOT/scripts/govern/lib/common.sh" >/dev/null 2>&1 || true
+               govern::escalations_open_ndjson 2>/dev/null \
+                 | jq -s '[.[] | select((.answer // "") == "" or (.answer | test("\\(operator\\)")))] | length' 2>/dev/null; } || echo 0 )"
   _esc_n="${_esc_n:-0}"
   case "$_esc_n" in (*[!0-9]*|"") _esc_n=0 ;; esac
   if [ "$_esc_n" -gt 0 ]; then

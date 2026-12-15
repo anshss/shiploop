@@ -41,7 +41,7 @@ cp "$DIR/../../doctor.sh" "$T2/scripts/doctor.sh"
 cp "$DIR/../../lib/hub-resolve.sh" "$T2/scripts/lib/hub-resolve.sh" 2>/dev/null || true
 ( cd "$T2" && git init -q -b main && git config user.email t@t && git config user.name t \
   && printf '# Tickets\n' > queue/tickets.md && git add -A && git commit -qm init ) >/dev/null 2>&1
-out="$( cd "$T2" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
+out="$( cd "$T2" && GOVERN_WS_ROOT="$T2" GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
 assert_eq "$rc" "0" "2. a missing remote still exits 0 (warning, not a problem)"
 assert_contains "$out" "root has no remote" "2. the no-remote warning is printed"
 assert_contains "$out" "DISABLED" "2. and names what is disabled (CAS + ticket sync)"
@@ -53,15 +53,15 @@ secs = "\n".join("## Section %d\n\n- rule %d: filler filler filler filler filler
 open(sys.argv[1], "w").write("# Workspace rules\n\n" + secs + "\n")
 PY
 printf -- '- `candidate one`\n- `candidate two`\n' > "$T2/governor/claudemd-trim-proposals.md"
-out="$( cd "$T2" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
+out="$( cd "$T2" && GOVERN_WS_ROOT="$T2" GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
 assert_eq "$rc" "1" "3. over budget is a FAIL (exit 1)"
 assert_contains "$out" "over the 14000 budget" "3. the fail names the budget"
 assert_contains "$out" "compression candidate(s) pending" "3. and surfaces the pending candidates"
 assert_contains "$out" "/shiploop:compress" "3. and points at the operator playbook"
 
 # ── 4. the per-section cap is informational, never a fail ───────────────────────────────────────
-out="$( cd "$T2" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 GOVERN_LESSON_BUDGET_CHARS=100000 GOVERN_LESSON_MAX_CHARS=50 bash scripts/doctor.sh 2>&1 )"; rc=$?
-assert_eq "$rc" "1" "4. the oversized-section run still fails on the total budget (control)"
+out="$( cd "$T2" && GOVERN_WS_ROOT="$T2" GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 GOVERN_LESSON_BUDGET_CHARS=100000 GOVERN_LESSON_MAX_CHARS=50 bash scripts/doctor.sh 2>&1 )"; rc=$?
+assert_eq "$rc" "0" "4. an under-total-budget file with oversized sections exits 0 (informational, never a fail)"
 assert_contains "$out" "section(s) exceed GOVERN_LESSON_MAX_CHARS=50" "4. the per-section cap is reported informationally"
 
 # ── 5. a required knob empty is a FAIL; a package.json script naming a missing file too ─────────
@@ -97,7 +97,7 @@ cat > "$T2/governor/escalations.md" <<'EOF'
 
 ## Resolved
 EOF
-out="$( cd "$T2" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 GOVERN_LESSON_BUDGET_CHARS=100000 bash scripts/doctor.sh 2>&1 )"
+out="$( cd "$T2" && GOVERN_WS_ROOT="$T2" GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 GOVERN_LESSON_BUDGET_CHARS=100000 bash scripts/doctor.sh 2>&1 )"
 assert_contains "$out" "1 open escalation(s) awaiting an operator answer" "6. the escalations count is reported"
 
 # ── 7. the SessionStart digest no longer prints the CLAUDE.md budget line ────────────────────────

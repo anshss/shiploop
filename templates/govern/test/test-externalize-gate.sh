@@ -100,10 +100,11 @@ EOF
 
 # ══════════════════════════ Scenario A — approve-all (+ generic co-escalation regression) ══════════
 TA="$(mktemp -d)"; trap 'rm -rf "$TA"' EXIT
+mkdir -p "$TA/queue" "$TA/governor" 2>/dev/null || true
 setup_sandbox "$TA"; ENVA=("${ENVV[@]}")
 two_foo_tickets "$TA"
 # A generic (non-externalize) High ticket #20 with a do-the-work escalation — NOT eligible for staging.
-cat >> "$TA/tickets.md" <<'EOF'
+cat >> "$TA/queue/tickets.md" <<'EOF'
 ## #20 — generic high bug
 
 **Severity:** High — real.
@@ -114,58 +115,60 @@ EOF
 # Stage the two Low foo tickets → questionnaire (anchor #10).
 commit_fixtures "$TA"
 env "${ENVA[@]}" bash "$STAGE" >/dev/null 2>&1
-assert_eq "$(grep -cE '^## #1[01] ' "$TA/review.md")" "2" "A: staging moved #10 + #11 into the review queue"
-assert_eq "$(grep -cF '**Kind:** externalize-review' "$TA/escalations.md")" "1" "A: one externalize-review questionnaire filed (anchor #10)"
+assert_eq "$(grep -cE '^## #1[01] ' "$TA/queue/tickets-externalize-review.md")" "2" "A: staging moved #10 + #11 into the review queue"
+assert_eq "$(grep -cF '**Kind:** externalize-review' "$TA/governor/escalations.md")" "1" "A: one externalize-review questionnaire filed (anchor #10)"
 # File the GENERIC do-the-work escalation for #20 (separate from the review gate).
 env "${ENVA[@]}" bash -c 'source "'"$DIR"'/../lib/common.sh"; govern::file_open_escalation 20 "generic high bug" "needs retry" "retry?" "do-the-work|defer"' >/dev/null 2>&1
 # Operator answers BOTH: #10 approve-all, #20 do-the-work.
-record_answer "$TA/escalations.md" 10 "approve-all" "approve-all"
-record_answer "$TA/escalations.md" 20 "yes retry it" "do-the-work"
+record_answer "$TA/governor/escalations.md" 10 "approve-all" "approve-all"
+record_answer "$TA/governor/escalations.md" 20 "yes retry it" "do-the-work"
 # Apply.
 outA="$(env "${ENVA[@]}" bash "$APPLY" 2>&1)"
 assert_eq "$(wc -l < "$GH_COUNT" | tr -d ' ')" "2" "A: approve-all filed BOTH staged tickets as public issues (2 gh calls)"
-assert_contains "$(cat "$TA/externalized.md")" "#10 — low foo alpha" "A: ledger records #10"
-assert_contains "$(cat "$TA/externalized.md")" "#11 — low foo beta" "A: ledger records #11"
-assert_eq "$(grep -cE '^## #1[01] ' "$TA/review.md")" "0" "A: both tickets removed from the review queue after filing"
+assert_contains "$(cat "$TA/queue/externalized.md")" "#10 — low foo alpha" "A: ledger records #10"
+assert_contains "$(cat "$TA/queue/externalized.md")" "#11 — low foo beta" "A: ledger records #11"
+assert_eq "$(grep -cE '^## #1[01] ' "$TA/queue/tickets-externalize-review.md")" "0" "A: both tickets removed from the review queue after filing"
 assert_contains "$outA" "externalized 1" "A: apply summary counts the externalize disposition"
 # REGRESSION: the generic do-the-work escalation is STILL processed alongside the review gate.
 assert_contains "$outA" "un-parked 1" "A (REGRESSION): the generic do-the-work lifecycle still runs (un-parked 1) — kind-gate did not break it"
-assert_contains "$(cat "$TA/tickets.md")" "## #20 " "A (REGRESSION): un-parked #20 remains in tickets.md"
-assert_eq "$(grep -c '### #10' "$TA/escalations.md")" "1" "A: the #10 questionnaire block still present (moved to Resolved)"
-assert_contains "$(awk '/^## Resolved/{f=1} f' "$TA/escalations.md")" "### #10" "A: #10 questionnaire moved under ## Resolved"
+assert_contains "$(cat "$TA/queue/tickets.md")" "## #20 " "A (REGRESSION): un-parked #20 remains in tickets.md"
+assert_eq "$(grep -c '### #10' "$TA/governor/escalations.md")" "1" "A: the #10 questionnaire block still present (moved to Resolved)"
+assert_contains "$(awk '/^## Resolved/{f=1} f' "$TA/governor/escalations.md")" "### #10" "A: #10 questionnaire moved under ## Resolved"
 
 # ══════════════════════════ Scenario B — move-back:<id> (restore + never-flag; remainder re-nudged) ═
 TB="$(mktemp -d)"; trap 'rm -rf "$TA" "$TB"' EXIT
+mkdir -p "$TB/queue" "$TB/governor" 2>/dev/null || true
 setup_sandbox "$TB"; ENVB=("${ENVV[@]}")
 two_foo_tickets "$TB"
 commit_fixtures "$TB"
 env "${ENVB[@]}" bash "$STAGE" >/dev/null 2>&1
-record_answer "$TB/escalations.md" 10 "move these back: 10" "move-back:10"
+record_answer "$TB/governor/escalations.md" 10 "move these back: 10" "move-back:10"
 env "${ENVB[@]}" bash "$APPLY" >/dev/null 2>&1
 assert_eq "$(wc -l < "$GH_COUNT" | tr -d ' ')" "0" "B: move-back files NO public issue"
-assert_eq "$(grep -cE '^## #10 ' "$TB/tickets.md")" "1" "B: #10 returned to tickets.md"
-assert_contains "$(cat "$TB/tickets.md")" "**Externalize:** never" "B: #10 stamped Externalize: never"
-assert_eq "$(grep -cE '^## #10 ' "$TB/review.md")" "0" "B: #10 removed from the review queue"
-assert_eq "$(grep -cE '^## #11 ' "$TB/review.md")" "1" "B: #11 (not listed) STAYS staged"
+assert_eq "$(grep -cE '^## #10 ' "$TB/queue/tickets.md")" "1" "B: #10 returned to tickets.md"
+assert_contains "$(cat "$TB/queue/tickets.md")" "**Externalize:** never" "B: #10 stamped Externalize: never"
+assert_eq "$(grep -cE '^## #10 ' "$TB/queue/tickets-externalize-review.md")" "0" "B: #10 removed from the review queue"
+assert_eq "$(grep -cE '^## #11 ' "$TB/queue/tickets-externalize-review.md")" "1" "B: #11 (not listed) STAYS staged"
 # Re-stage: #10 is never-flagged (not re-staged); #11 still staged with no open questionnaire → re-nudge.
 env "${ENVB[@]}" bash "$STAGE" >/dev/null 2>&1
-assert_eq "$(grep -cE '^## #10 ' "$TB/review.md")" "0" "B: never-flagged #10 is NOT re-staged"
-assert_eq "$(awk '/^## Open/{f=1} /^## Resolved/{f=0} f' "$TB/escalations.md" | grep -cF '**Kind:** externalize-review')" "1" "B: exactly ONE OPEN questionnaire re-nudges the remaining #11 (no duplicate)"
+assert_eq "$(grep -cE '^## #10 ' "$TB/queue/tickets-externalize-review.md")" "0" "B: never-flagged #10 is NOT re-staged"
+assert_eq "$(awk '/^## Open/{f=1} /^## Resolved/{f=0} f' "$TB/governor/escalations.md" | grep -cF '**Kind:** externalize-review')" "1" "B: exactly ONE OPEN questionnaire re-nudges the remaining #11 (no duplicate)"
 
 # ══════════════════════════ Scenario C — decide-later (stay staged; re-nudged; no duplicate) ═══════
 TC="$(mktemp -d)"; trap 'rm -rf "$TA" "$TB" "$TC"' EXIT
+mkdir -p "$TC/queue" "$TC/governor" 2>/dev/null || true
 setup_sandbox "$TC"; ENVC=("${ENVV[@]}")
 two_foo_tickets "$TC"
 commit_fixtures "$TC"
 env "${ENVC[@]}" bash "$STAGE" >/dev/null 2>&1
-record_answer "$TC/escalations.md" 10 "not now" "decide-later"
+record_answer "$TC/governor/escalations.md" 10 "not now" "decide-later"
 env "${ENVC[@]}" bash "$APPLY" >/dev/null 2>&1
 assert_eq "$(wc -l < "$GH_COUNT" | tr -d ' ')" "0" "C: decide-later files NO public issue"
-assert_eq "$(grep -cE '^## #1[01] ' "$TC/review.md")" "2" "C: both tickets STAY staged"
-assert_contains "$(awk '/^## Resolved/{f=1} f' "$TC/escalations.md")" "### #10" "C: the answered questionnaire is Resolved"
-assert_eq "$(awk '/^## Open/{f=1} /^## Resolved/{f=0} f' "$TC/escalations.md" | grep -cF '**Kind:** externalize-review')" "0" "C: no OPEN externalize questionnaire remains right after decide-later"
+assert_eq "$(grep -cE '^## #1[01] ' "$TC/queue/tickets-externalize-review.md")" "2" "C: both tickets STAY staged"
+assert_contains "$(awk '/^## Resolved/{f=1} f' "$TC/governor/escalations.md")" "### #10" "C: the answered questionnaire is Resolved"
+assert_eq "$(awk '/^## Open/{f=1} /^## Resolved/{f=0} f' "$TC/governor/escalations.md" | grep -cF '**Kind:** externalize-review')" "0" "C: no OPEN externalize questionnaire remains right after decide-later"
 # Next run re-stages: no new candidates, staged tickets remain, no open questionnaire → re-file exactly ONE.
 env "${ENVC[@]}" bash "$STAGE" >/dev/null 2>&1
-assert_eq "$(awk '/^## Open/{f=1} /^## Resolved/{f=0} f' "$TC/escalations.md" | grep -cF '**Kind:** externalize-review')" "1" "C: decide-later re-nudges with exactly ONE fresh questionnaire (no duplicate)"
+assert_eq "$(awk '/^## Open/{f=1} /^## Resolved/{f=0} f' "$TC/governor/escalations.md" | grep -cF '**Kind:** externalize-review')" "1" "C: decide-later re-nudges with exactly ONE fresh questionnaire (no duplicate)"
 
 assert_done

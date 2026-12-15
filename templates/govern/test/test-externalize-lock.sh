@@ -94,6 +94,6 @@ assert_eq "$(grep -c '^## #1 ' "$T/queue/tickets.md")" "0" "race: #1 staged OUT 
 assert_eq "$(grep -c '^## #2 ' "$T/queue/tickets.md")" "0" "race: #2 resolved and deleted (NOT clobbered by the stage)"
 assert_eq "$(grep -c '^## #3 ' "$T/queue/tickets.md")" "1" "race: #3 untouched"
 assert_contains "$heads" "#3" "tickets.md still structurally intact after the concurrent stage + resolve"
-assert_contains "$(cat "$T/tickets-externalize-review.md")" "## #1 —" "race: #1's block landed in the review queue, not lost"
+assert_contains "$(cat "$T/queue/tickets-externalize-review.md")" "## #1 —" "race: #1's block landed in the review queue, not lost"
 
 assert_done

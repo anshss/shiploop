@@ -54,7 +54,8 @@ setup_origin() {
   git init -q "$seed"
   ( cd "$seed"; git config user.email t@t; git config user.name t; git checkout -q -b main
     mkdir -p governor; printf '99\n' > governor/.ticket-seq
-    TICKETS_BODY > tickets.md; git add -A; git commit -q -m init
+    mkdir -p queue
+    TICKETS_BODY > queue/tickets.md; git add -A; git commit -q -m init
     git remote add origin "$origin"; git push -q -u origin main ) >/dev/null 2>&1
   rm -rf "$seed"
   printf '%s' "$origin"
@@ -68,7 +69,7 @@ clone() {
   printf 'scripts/\n' > "$2/.git/info/exclude"
   printf '%s' "$2"
 }
-origin_tickets() { git -C "$1" show main:tickets.md 2>/dev/null; }
+origin_tickets() { git -C "$1" show main:queue/tickets.md 2>/dev/null; }
 dirty_count() { git -C "$1" status --porcelain 2>/dev/null | grep -c . | tr -d ' '; }
 
 file_ticket() { # clone title  -> prints allocated number ; commits + CAS-pushes

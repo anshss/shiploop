@@ -64,6 +64,7 @@ assert_eq "$phflag" "yes" "the Disposition placeholder is treated as unanswered 
 # ── integration: apply-answers respects the leading token ──────────────
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
+mkdir -p "$T/queue" "$T/governor"
 
 cat > "$T/queue/tickets.md" <<'EOF'
 # Tickets
