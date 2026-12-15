@@ -60,24 +60,4 @@ assert_contains "$out" "#701 ×2" "the offending ticket number is named with its
 assert_not_contains "$out" "#700" "the clean ticket is not flagged"
 assert_eq "$(govern::duplicate_severity_fields "$T/nope.md")" "" "missing file is silently clean"
 
-# select-ticket end-to-end: #2's annotated `Medium — downgraded from High` must rank MEDIUM, so the
-# plain High ticket wins. On the old substring matcher this file sorted #2 first (it read "high").
-cat > "$T/sel.md" <<'EOF'
-## #1 — plain High
-**Severity:** High
-body1
----
-## #2 — annotated Medium that the substring matcher read as High
-**Severity:** Medium — downgraded from High
-body2
----
-## #3 — plain Medium baseline
-**Severity:** Medium
-body3
----
-EOF
-: > "$T/none.md"
-win="$(GOVERN_TICKETS_FILE="$T/sel.md" GOVERN_ESCALATIONS_FILE="$T/none.md" "$DIR/../select-ticket.sh" "" "1,2,3" 2>/dev/null | head -1)"
-assert_eq "$win" "1" "annotated Medium no longer outranks a plain High (was sorted first before)"
-
 assert_done

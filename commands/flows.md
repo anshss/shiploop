@@ -82,7 +82,7 @@ scripts/govern/flows-file.sh deploy-gpu.vastai comfyui.vastai --yes  # actually 
   with the named blocker and excludes it, rather than queuing a runnable-then-billable ticket.
 - **`--all-*` preconditions:** batch filing refuses unless `GOVERN_DEPLOY_SWEEP_CMD` is wired (the
   post-worker orphan sweep is the safety net on the highest-spend path). Cheapest/fastest-provision
-  flows are ordered first (so a truncated governor run maximizes coverage); slow-provision flows near
+  flows are ordered first (so a truncated sweep maximizes coverage); slow-provision flows near
   `GOVERN_WORKER_TIMEOUT` are flagged.
 - **Never auto-file on staleness** — staleness is advisory, filing is a human act (the `--yes`).
 

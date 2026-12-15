@@ -32,7 +32,7 @@
 #   GOVERN_INDEX_FULL=1         force a full rebuild, skipping the incremental path.
 #
 # Never fails the caller: best-effort partial success exits 0; all diagnostics go to stderr. It is
-# invoked post-merge by the loop, so a hard failure here must never take the run down.
+# invoked post-merge by resolve-ticket.sh, so a hard failure here must never take the run down.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -233,7 +233,7 @@ idx::cov_by_name() { # <repo-root> <test-rel-path>
   stem="${stem#test_}"
   stem="${stem#test-}"
   # Each `<x>_test.<ext>` rule MUST be case-guarded: an unguarded `${stem%_test.py}.py` appends `.py`
-  # to every non-Python name (`select-ticket.sh` → `select-ticket.sh.py`) and the probe never hits.
+  # to every non-Python name (`status.sh` → `status.sh.py`) and the probe never hits.
   case "$base" in
     *_test.py)  stem="${base%_test.py}.py" ;;
     *_test.go)  stem="${base%_test.go}.go" ;;

@@ -6,9 +6,7 @@
 # session may still be configured to dispatch opus. What the rail forbids is a session buying a tier
 # it does not itself run at, so only a session ABOVE opus can dispatch above opus.
 #
-# This is the SESSION rail and it is unconditional. It is not the same thing as
-# GOVERN_WORKER_ESCALATION_MODEL, which since automatic escalation was removed is a cap on explicit
-# requests only.
+# This is the SESSION rail and it is unconditional.
 #
 # Two layers are covered here:
 #   1. govern::model_rank: the ladder now has to order a bare alias against a full model id, incl.

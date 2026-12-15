@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Driver→relay hand-off. Scan escalations.md "## Open" and write a machine-readable
+# Session hand-off. Scan escalations.md "## Open" and write a machine-readable
 # governor/pending-escalations.json listing the entries that STILL need an operator answer
-# (Answer field is the `_(operator)_` placeholder). The launching Claude session (the /govern
-# relay) reads this file, presents ALL entries in a single batched AskUserQuestion (≤4 per
+# (Answer field is the `_(operator)_` placeholder). The operator's Claude session reads this file, presents ALL entries in a single batched AskUserQuestion (≤4 per
 # prompt, chunk if >4, never one prompt per ticket), and writes the chosen Answer +
 # Disposition back into escalations.md — closing the write-only gap where parked decisions sat
 # unanswered indefinitely. Also fires the configured notification channel (GOVERN_NOTIFY_CMD)
-# when pending escalations exist and no session is watching (the driver is headless).
+# when pending escalations exist and no session is watching.
 #
 # Usage:  escalations-emit-pending.sh [run-id]
 #   prints the pending count to stdout; writes governor/pending-escalations.json
@@ -15,8 +14,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; source "$DIR/lib/common.sh"
 
 # Hard skip when a parent context has suppressed emit — its sub-tree (e.g. a nested porter
 # claude session) must NOT rewrite the parent run's pending-escalations.json against a partial /
-# nested view of state. The parent's authoritative emit-at-last reconciles against the FINAL
-# escalations.md ## Open once every run-end writer has fired. No-op silently, non-zero exit avoided
+# nested view of state. The parent's own emit reconciles against the FINAL
+# escalations.md ## Open once every writer has fired. No-op silently, non-zero exit avoided
 # so callers that `|| true` still see 0.
 if [[ "${GOVERN_SUPPRESS_EMIT_PENDING:-0}" == "1" ]]; then
   govern::log "emit-pending: SUPPRESSED (GOVERN_SUPPRESS_EMIT_PENDING=1 — parent will regenerate)"
@@ -53,9 +52,9 @@ else
   govern::log "no pending escalations → $OUT (count 0)"
 fi
 
-# Notification channel: the driver is headless, so a no-session run would
+# Notification channel: a run with no session watching would
 # otherwise leave the decisions silent. Fire GOVERN_NOTIFY_CMD when an escalation needs an answer
-# (best-effort, never fatal). Default unset → the run summary's "Needs you" section is the signal.
+# (best-effort, never fatal). Default unset → pending-escalations.json is the signal.
 if [[ -n "${GOVERN_NOTIFY_CMD:-}" ]] && [[ "$count" -gt 0 ]]; then
   msg="governor:"
   [[ "$count" -gt 0 ]] && msg="$msg $count escalation(s) need your answer (tickets: $(printf '%s' "$pending" | jq -r 'map(.ticket)|join(", ")'))."

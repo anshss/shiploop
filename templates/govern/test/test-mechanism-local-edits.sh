@@ -77,9 +77,9 @@ assert_contains "$(tail -c 200 "$W/scripts/doctor.sh")" "LOCAL FIX" "6. core-scr
 assert_eq "$r" "both" "6. .shiploop-new written for worktrees and core-scripts"
 
 # ── 3. an absent file is installed ──────────────────────────────────────────────────
-rm -f "$W/scripts/govern/select-ticket.sh"
+rm -f "$W/scripts/govern/status.sh"
 run_scaffold "$W" "$TEMPLATES" --component govern
-[ -f "$W/scripts/govern/select-ticket.sh" ] && r=present || r=absent
+[ -f "$W/scripts/govern/status.sh" ] && r=present || r=absent
 assert_eq "$r" "present" "3. absent mechanism file is installed"
 
 # ── 4. --overwrite-local-edits restores the old behaviour ───────────────────────────

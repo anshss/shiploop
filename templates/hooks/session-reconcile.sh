@@ -1,15 +1,11 @@
 #!/usr/bin/env bash
-# SessionStart hook — close the escalation lifecycle for a plain interactive session (shiploop
-# 1.19.2, the loop purge).
+# SessionStart hook — close the escalation lifecycle for a plain interactive session.
 #
 # escalations-apply-answers.sh (un-park / migrate-to-parked / mitigated / kill / rules an answered
 # escalation, commits + pushes) and escalations-emit-pending.sh (regenerate
-# governor/pending-escalations.json against the current escalations.md ## Open) used to run only
-# at run-start/run-end inside the autonomous dispatch loop (since retired). A plain interactive
-# session that never touched that loop never saw an operator's recorded answer take effect,
-# and never got a fresh pending-escalations.json either. Both are durable-file operations with
-# nothing loop-specific about them — wiring them here just runs them at the moment a session
-# actually exists to read the result.
+# governor/pending-escalations.json against the current escalations.md ## Open) are durable-file
+# operations: running them here, at SessionStart, makes an operator's recorded answer take effect
+# and refreshes pending-escalations.json at the moment a session exists to read the result.
 #
 # Fail-open + quiet on the common case: prints nothing when there is nothing to apply and no
 # escalation is awaiting an answer. Both scripts are also runnable by hand:

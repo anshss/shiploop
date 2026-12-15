@@ -10,8 +10,8 @@
 #
 #   - sources scripts/lib/workspace.sh (fails hard if it can't parse)
 #   - sources scripts/govern/lib/common.sh (fails hard on missing helpers)
-#   - resolves & prints every knob + helper output the governor reads
-#   - REQUIRES the set that governor cannot run without; exits nonzero if any
+#   - resolves & prints every knob + helper output the scripts read
+#   - REQUIRES the set the harness cannot run without; exits nonzero if any
 #     is missing (empty). Everything else is informational.
 #
 # Usage: scripts/govern/config-check.sh          # human summary
@@ -113,9 +113,8 @@ fi
 # templates/lib/workspace.sh whose default is neither empty nor an unfilled
 # `__PLACEHOLDER__` is a shared POLICY default (as opposed to per-workspace
 # identity like META_NAME/REPOS, which use `__PLACEHOLDER__` substitution and
-# so never match this pattern). Today that is GOVERN_WORKER_MODEL and
-# GOVERN_WORKER_ESCALATION_MODEL; the check stays correct if the hub adds
-# another self-referential policy default later with no code change here.
+# so never match this pattern). The check stays correct when the hub adds
+# a self-referential policy default, with no code change here.
 #
 # Hub resolution order matches /shiploop:update (commands/update.md): the
 # installed plugin, then an operator's local fork clone, then the legacy

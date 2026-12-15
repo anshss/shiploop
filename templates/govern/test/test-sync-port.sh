@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hermetic regression for the AUTO harness→template porter (sync-port.sh).
+# Hermetic regression for the operator-run harness→template porter (sync-port.sh).
 #
 # Fail-closed contract under test:
 #   1. no drift            → no-op (exit 0), no branch / porter / PR / merge.
@@ -131,6 +131,7 @@ tool_env() { # <sandbox>
   export GOVERN_TEMPLATE_DIR="$T/templates/govern"
   export GOVERN_TEMPLATE_REPO_DIR="$T"
   export GOVERN_NO_PUSH=1
+  export GOVERN_SYNC_PORT_NO_MERGE=0   # merging is opt-in; the merge path is what most cases exercise
   export GOVERN_SYNC_PORTER_TIMEOUT=60
   export GOVERN_SYNC_PORTER_PROMPT="$PORTER_PROMPT"
 }
@@ -438,5 +439,33 @@ run15 "$(mk_sandbox)" tfam "tf-top[1m]" "opus"
 assert_eq "$rc15" "1" "15. GOVERN_SYNC_PORTER_MODEL=opus under a profile is refused"
 assert_contains "$out15" "tf-top[1m] tf-mid tf-floor[1m]" "15. ...and the refusal lists the family's models"
 assert_eq "$args15" "" "15. ...before the porter is spawned"
+
+# ── Case 16: merging is opt-in. No knob, no flag → the PR opens, nothing merges, the marker holds ──
+s="$(mk_sandbox)"
+porter="$s/porter.sh"; mk_porter_stub "$porter" "$s/templates/templates/govern/spawn-worker.sh"
+gh="$s/gh.sh"; mk_gh_stub "$gh"
+mrec="$s/merge-record.txt"; merge="$s/merge.sh"; mk_merge_stub "$merge" "$mrec"
+out="$( tool_env "$s"
+  unset GOVERN_SYNC_PORT_NO_MERGE
+  export GOVERN_CLAUDE_BIN="$porter" GOVERN_GH_BIN="$gh" GOVERN_MERGE_CMD="$merge"
+  export GOVERN_SCAFFOLD_TEST_CMD="/usr/bin/true"
+  export STUB_STATUS=ported STUB_ADD_LINE='echo "run v2 generic mechanism"'
+  bash "$TOOL" 2>&1 )"; rc=$?
+assert_eq "$rc" "0" "16. default run → exit 0"
+assert_contains "$out" "[no-merge]" "16. default run stops at the open PR"
+assert_eq "$( [ -s "$mrec" ] && echo yes || echo no )" "no" "16. default run never invokes the merge"
+
+s="$(mk_sandbox)"
+porter="$s/porter.sh"; mk_porter_stub "$porter" "$s/templates/templates/govern/spawn-worker.sh"
+gh="$s/gh.sh"; mk_gh_stub "$gh"
+mrec="$s/merge-record.txt"; merge="$s/merge.sh"; mk_merge_stub "$merge" "$mrec"
+out="$( tool_env "$s"
+  unset GOVERN_SYNC_PORT_NO_MERGE
+  export GOVERN_CLAUDE_BIN="$porter" GOVERN_GH_BIN="$gh" GOVERN_MERGE_CMD="$merge"
+  export GOVERN_SCAFFOLD_TEST_CMD="/usr/bin/true"
+  export STUB_STATUS=ported STUB_ADD_LINE='echo "run v2 generic mechanism"'
+  bash "$TOOL" --merge 2>&1 )"; rc=$?
+assert_eq "$rc" "0" "16. --merge → exit 0"
+assert_eq "$( [ -s "$mrec" ] && echo yes || echo no )" "yes" "16. --merge opts in to the merge"
 
 assert_done

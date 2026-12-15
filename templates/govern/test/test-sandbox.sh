@@ -37,11 +37,11 @@ sweep_child="$TMP/sweep-child.sh"
 cat > "$sweep_child" <<'EOF'
 set -euo pipefail
 source "$1/assert.sh"
-printf 'knob=[%s] scout=[%s]' "${GOVERN_TEST_AMBIENT_KNOB-UNSET}" "${GOVERN_SCOUT-UNSET}"
+printf 'knob=[%s] events=[%s]' "${GOVERN_TEST_AMBIENT_KNOB-UNSET}" "${GOVERN_EVENTS-UNSET}"
 EOF
-sweep_out="$(env GOVERN_TEST_AMBIENT_KNOB=loose GOVERN_SCOUT=9 bash "$sweep_child" "$DIR" 2>&1)"
+sweep_out="$(env GOVERN_TEST_AMBIENT_KNOB=loose GOVERN_EVENTS=9 bash "$sweep_child" "$DIR" 2>&1)"
 assert_contains "$sweep_out" "knob=[UNSET]" "an ambient GOVERN_* knob beyond the suite defaults is unset at source"
-assert_contains "$sweep_out" "scout=[0]" "a pinned knob keeps the suite default, not the ambient value"
+assert_contains "$sweep_out" "events=[0]" "a pinned knob keeps the suite default, not the ambient value"
 
 # ── ambient META_ROOT sweep: the one non-GOVERN export a govern session leaks ─
 # lib/common.sh exports META_ROOT for its own children at source time, so a test

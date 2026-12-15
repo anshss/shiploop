@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────────────────────
-# sync-port.sh — AUTO harness→template porter (fail-closed).
+# sync-port.sh — operator-run harness→template porter (fail-closed).
 #
 # When the live harness drifts from the skill templates (sync-templates.sh
-# reports drift), this driver automatically ports the drift into the templates
-# via a HEADLESS worker, VALIDATES the result, and ONLY THEN opens + merges the
-# skill PR + advances the sync marker. On ANY failure or ambiguity it
+# reports drift), this driver ports the drift into the templates
+# via a HEADLESS worker, VALIDATES the result, and ONLY THEN opens the skill PR.
+# It merges that PR and advances the sync marker only when asked (--merge or
+# GOVERN_SYNC_PORT_NO_MERGE=0); by default it stops at the open PR for review. On ANY failure or ambiguity it
 # ESCALATES (files a note under governor/escalations.md ## Open) and exits
 # non-zero — it NEVER ships an unvalidated or identity-leaking template change.
-# This automates the manual detect → port → validate → PR → merge → mark loop
-# that replaced the 1:1 "port #N into templates" ticket amplification pattern.
+# One run covers detect → port → validate → PR, and with --merge also merge → mark,
+# instead of one "port #N into templates" ticket per drifted file.
 #
 # It reuses (does NOT reinvent): sync-templates.sh (drift), merge-pr.sh
 # (green-or-no-checks merge), lib/common.sh (locks, logging, workspace
@@ -31,8 +32,9 @@
 #   sync-port.sh --dry-run   # detect + print the plan (drifted files, forbidden
 #                            # strings, what it WOULD do). No branch / porter /
 #                            # PR / merge / marker write.
-#   sync-port.sh             # full run: branch → porter → VALIDATE → push → PR
-#                            # → merge → mark.
+#   sync-port.sh             # full run: branch → porter → VALIDATE → push → PR;
+#                            # stops at the open PR for review (no merge, marker held).
+#   sync-port.sh --merge     # the same, then merge the PR and advance the marker.
 #
 # Fail-closed decision points (each → escalate + exit non-zero; NEVER merge):
 #   • porter did not report status:"ported" (escalated / unparseable / timed
@@ -74,9 +76,7 @@ SYNC_TEMPLATES="$DIR/sync-templates.sh"
 MERGE_CMD="${GOVERN_MERGE_CMD:-$DIR/merge-pr.sh}"
 GH_BIN="${GOVERN_GH_BIN:-gh}"
 CLAUDE_BIN="${GOVERN_CLAUDE_BIN:-claude}"
-# Pinned to opus rather than inheriting GOVERN_WORKER_MODEL: that variable is now the cheap
-# FIRST-ATTEMPT floor for ticket workers (sonnet), and porting a mechanism fix across repos is a
-# judgment-heavy job that should not silently downgrade when the worker floor moves.
+# Pinned to opus: porting a mechanism fix across repos is a judgment-heavy job.
 PORTER_MODEL="${GOVERN_SYNC_PORTER_MODEL:-opus}"
 # Under an active model profile the porter runs on a model of the family, never an alias: it
 # defaults to the model of the profile's top role, and GOVERN_SYNC_PORTER_MODEL must name one of the
@@ -122,17 +122,18 @@ else TEMPLATES_ROOT="$TEMPLATE_REPO_DIR/templates"; fi
 META_SLUG="$(govern::repo_slug "$UPSTREAM_REPO")"
 
 DRY_RUN=0
-# --no-merge (or GOVERN_SYNC_PORT_NO_MERGE=1): port + validate + open the PR,
-# then STOP before merging — the safe-rollout mode for the first live runs, so
-# a human reviews the porter's actual genericization before it lands on the
-# global skill. Flip off (default) for full hands-off auto.
-NO_MERGE="${GOVERN_SYNC_PORT_NO_MERGE:-0}"
+# Default: port + validate + open the PR, then STOP before merging, so a human
+# reviews the porter's actual genericization before it lands on the global skill.
+# --merge (or GOVERN_SYNC_PORT_NO_MERGE=0) opts in to merging the PR and advancing
+# the marker; --no-merge (or GOVERN_SYNC_PORT_NO_MERGE=1) is the explicit default.
+NO_MERGE="${GOVERN_SYNC_PORT_NO_MERGE:-1}"
 case "${1:-}" in
   --dry-run) DRY_RUN=1 ;;
   --no-merge) NO_MERGE=1 ;;
+  --merge) NO_MERGE=0 ;;
   ""|--run) : ;;
   -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
-  *) govern::die "unknown arg '$1' (use --dry-run, --no-merge, or no arg)" ;;
+  *) govern::die "unknown arg '$1' (use --dry-run, --merge, --no-merge, or no arg)" ;;
 esac
 
 # >>> forbidden-token-gate (N3) >>> — keep edits inside this fenced region

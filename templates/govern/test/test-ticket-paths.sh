@@ -4,8 +4,7 @@
 #       interpolations and globs, and returns "" for a ticket whose only scope signal is `Where:`
 #       PROSE: prose is not a measurement, and keying on it forced a leaf-directory approximation
 #       that collapsed the backlog into a couple of buckets.
-# This is the same measured signal the deterministic-apply.sh path allowlist and the dispatch-time
-# overlap nudge both key off.
+# This is the same measured signal the dispatch-time overlap nudge keys off.
 # Sandboxed: temp tickets.md, hermetic workspace stub; no network, no worker spawned.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
