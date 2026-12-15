@@ -1510,6 +1510,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 8e9c7c19b83846db661ba83ce9f75a22fcc89506bce6a8552438bdae785f10de  scripts/govern/test/test-auto-budgets.sh
 8ec52ad87db741e97678c5ce270c4a4b1332f6218453c50421f724d0c6ff4943  scripts/govern/test/test-pre-push-guard.sh
 8ed77b41b572d34dd5616c0acf9e776d4d60a4b411f8e09217e2fcd84163c5d2  scripts/govern/test/test-govern-health.sh
+8ee93bec8660152768618d438a197a49f829ca795fad113a36ec2e57b1c95723  scripts/govern/test/test-router-posture-harness-agent-types.sh
 8ef0b50902495c5b1dff11f6a56da862aaff17e070b035ddfcbbeeb3fcd88dae  scripts/govern/test/test-precision-grade.sh
 8f73dd8adaf043fd58b5b16d92059297199ae687b94e9c56a7f67298d2d6799f  scripts/govern/test/test-flows-stamp-terminal.sh
 8f83b1772bfb23c0b4456e9e0745ef0676e2380db4656338a5de066f1d5b58fe  scripts/govern/test/test-wrap-in-place.sh

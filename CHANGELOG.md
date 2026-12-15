@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.20.43 - 2026-12-15
+
+### Changed
+
+**A worker goes only when the operator asks, and a chat running a harness keeps to the run.**
+
+- The seed `CLAUDE.md` now reads: lookups and investigations need no permission, a worker goes only when the operator names the ticket or says go, filing a ticket needs no permission and a ticket existing is not an ask, and in a chat that is running a harness the run is the job (note problems, stop and tell the operator if a harness defect blocks the run, the fix lands between runs). The routing row and the start-of-chat reminder say the same, so a `## #N` block existing no longer reads as a reason to send a worker. Existing workspaces carry their own `CLAUDE.md`, which an update never rewrites: copy the paragraph over by hand.
+- New `GOVERN_HARNESS_AGENT_TYPES` (comma list, default empty): saved subagent types a workspace defines itself. `router-posture-guard.sh` lets them through where it lets `lookup`, `investigator` and `investigator-retry` through, so a workspace no longer hand-edits the hook to add its own type. Nothing else reads it, and unset behaves as before.
+- `CONFIGURATION.md` gains a "Harness workspaces" section: who decides what may change during a run, when to set `GOVERN_RUN_PROBE` with `GOVERN_POST_MERGE_SYNC=1`, and where a workspace's own subagent types go.
+
 ## 1.20.42 - 2026-12-15
 
 ### Changed
