@@ -15,8 +15,7 @@
 # still runs once per named ticket exactly as it always has (a `skip`/`refuse`'d member just drops
 # out of its batch), then each batch is checked mechanically for composition: no dependency inside a batch (either
 # direction), every member resolves to the same sub-repo (a ticket with no determinable sub-repo
-# never blocks this, fail-open), batch size at most GOVERN_GROUP_MAX (default 6), and a batch with
-# no shared measured path across its members (an "unrelated" tiny batch) may only carry
+# never blocks this, fail-open), and batch size at most GOVERN_GROUP_MAX (default 6).
 # Plan-mode output: one line per named ticket
 # (`#N: <verdict>`), one line per member a composition check drops (`#N: dropped from batch <i>:
 # <reason>`), then a final `plan: <batch1>|<batch2>|...` line naming exactly what still proceeds,
@@ -25,11 +24,11 @@
 # Verdict on stdout, exactly one line, one of:
 #   proceed                — every gate passed (or was inconclusive); dispatch a worker.
 #   skip: <reason>         — this ticket needs no worker right now (NA-marked, already a public
-#                            issue, no longer on origin/main, an unmet dependency, or confidently
-#                            stale). Not an error.
-#   refuse: <reason>       — the upstream-drift pregate found the hub is ahead on a file this
-#                            ticket targets; port the diff down instead of spawning a fresh-fix
-#                            worker.
+#                            issue, merged PR, an unmet dependency, or a failure streak). Not an
+#                            error.
+#   refuse: <reason>       — the ticket carries no proposal, is folded, or its local copy is stale.
+# A block missing from origin/main and a hub-ahead file are `warning:` lines on stderr and never
+# change the verdict.
 # Exit code is always 0 unless the invocation itself is malformed or a required tool is missing —
 # the verdict text on stdout is what a caller branches on, not the exit code. The checks on
 # external state (disk, git, gh, the hub diff) are fail-open: an inconclusive one resolves to
@@ -46,8 +45,8 @@
 #   2. already-a-public-issue    (govern::tickets_already_issues,
 #                                 GOVERN_SKIP_ISSUE_TICKETS, default on)
 #   3. cross-driver re-verify    (govern::ticket_present_on_origin) still on origin/main? A block
-#                                 gone from origin/main never bare-skips: it prints one explicit
-#                                 resolved-unverified line (confirm before trusting).
+#                                 gone from origin/main prints a stderr warning and dispatch
+#                                 proceeds: an unpushed or failed-push filing reads the same.
 #   3b. merged-PR mirror probe   (govern::ticket_merged_pr; GOVERN_MERGED_PR_PROBE=0 off) an open
 #                                 block whose PR is already MERGED on origin skips as
 #                                 bookkeeping-only instead of re-implementing merged work.
@@ -65,7 +64,7 @@
 #                                 "dispatching a worker on ticket N", and so never calls this
 #                                 script at all. Nothing here needs to distinguish the two; the
 #                                 non-overlap is structural, not a runtime check.
-#   7. upstream-drift pregate    (govern::pregate_hub_ahead, lib/pregate.sh)
+#   7. upstream-drift pregate    (govern::pregate_hub_ahead, lib/pregate.sh) stderr warning only
 #   8. overlap nudge             (govern::overlap_nudge) advisory only, stderr, never a verdict
 #   9. preserved-worktree note   a registered worktree named t<N> or t<N>-<slug> still on disk,
 #                                 stderr only, never a verdict; worktree/new.sh --adopt is what
@@ -86,6 +85,13 @@ if [[ "${GOVERN_PRE_DISPATCH_CHECK:-1}" == "0" ]]; then
 fi
 
 [[ "$#" -ge 1 ]] || govern::die "usage: pre-dispatch-check.sh <N>[,<N>...] [<N>[,<N>...] ...]"
+
+# A run that only REPORTS (GOVERN_PDC_NO_RECORD=1, which the spawn hook sets) never bumps the
+# NA-skip counter or files an escalation: the verdict was already recorded by the run that cut the
+# packet, and a hook recomputing it on every spawn would count one verdict many times.
+pdc_records_state() {
+  [[ "${GOVERN_MODE:-live}" == "live" && "${GOVERN_PDC_NO_RECORD:-0}" != "1" ]]
+}
 
 # ── every existing gate, for exactly ONE ticket. Prints the verdict; RETURNS (never exits) so a
 # plan can call this once per named ticket in the same process. Byte-identical gate logic and
@@ -117,11 +123,11 @@ pdc_gate_one() {
     _na_set+="$_na_n,"
     if [[ "$_na_n" == "$N" ]]; then _na_hit="$_na_n"; _na_hit_reason="$_na_reason"; fi
   done < <(govern::not_automatable_tickets "$TICKETS_FILE" 2>/dev/null || true)
-  if [[ "${GOVERN_MODE:-live}" == "live" ]]; then
+  if pdc_records_state; then
     govern::na_skip_prune "$_na_set" 2>/dev/null || true
   fi
   if [[ -n "$_na_hit" ]]; then
-    if [[ "${GOVERN_MODE:-live}" == "live" ]]; then
+    if pdc_records_state; then
       _na_count="$(govern::na_skip_bump "$N" 2>/dev/null || echo 0)"
       if [[ "${_na_count:-0}" -ge "${GOVERN_NA_NUDGE_AFTER:-3}" ]] && ! govern::has_open_escalation "$N"; then
         govern::log "#$N auto-skipped ${_na_count} consecutive dispatches ('$_na_hit_reason'), filing a one-time escalation to PERMANENTLY remove it from the live queue"
@@ -153,11 +159,10 @@ pdc_gate_one() {
   # while their blocks were PRESENT on origin; this workspace 2026-11-24: fresh tickets skipped
   # because the queue existed only locally). So absence prints one explicit resolved-UNVERIFIED
   # verdict — still a skip, but never a bare silent drop; a dispatching session confirms before
-  # trusting it.
+  # trusting it. The verdict stays a warning on stderr: dispatch proceeds and the advisor decides.
   local META_DIR; META_DIR="$(govern::meta_root)"
   if ! govern::ticket_present_on_origin "$META_DIR" "$N"; then
-    echo "skip: #$N resolved-unverified: block gone from origin/main; confirm before skipping"
-    return 0
+    echo "warning: #$N's block is not on origin/main (resolved elsewhere, or filed but never pushed); dispatching anyway, confirm it is still open" >&2
   fi
 
   # ── 3b. merged-PR mirror probe (the opposite bookkeeping gap, same origin-state root) ──────
@@ -213,7 +218,7 @@ pdc_gate_one() {
     # Auto-escalate as a systemic blocker (filed under "## Open", so the next dispatch skips it too)
     # rather than re-attempting: the operator / root-cause path takes over instead of an infinite
     # retry. One escalation only, guarded the same way the chronic-skip nudge is.
-    if [[ "${GOVERN_MODE:-live}" == "live" ]] && ! govern::has_open_escalation "$N"; then
+    if pdc_records_state && ! govern::has_open_escalation "$N"; then
       govern::file_open_escalation "$N" \
         "systemic blocker: ${_cf} consecutive failed dispatches" \
         "systemic blocker: failed ${_cf} consecutive dispatches. Needs operator / root-cause, not another auto-retry" \
@@ -253,8 +258,7 @@ pdc_gate_one() {
     if [[ -n "$DRIFT" ]]; then
       _dpaths="$(printf '%s' "$DRIFT" | cut -f1 | paste -sd' ' -)"
       _dpairs="$(printf '%s' "$DRIFT" | awk -F'\t' 'NF>=2{printf "%s%s -> %s", (n++?"; ":""), $1, $2}')"
-      echo "refuse: #$N targets file(s) the HUB is AHEAD on ($_dpaths) — port the hub diff down instead of dispatching a fresh-fix worker ($_dpairs)"
-      return 0
+      echo "warning: #$N targets file(s) the HUB is AHEAD on ($_dpaths); consider porting the hub diff down instead of a fresh-fix worker ($_dpairs)" >&2
     fi
   fi
 

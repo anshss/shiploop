@@ -135,7 +135,7 @@ mechanism_map() {
       for s in doctor dev sync; do
         printf '%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
-      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
+      for s in check-main-on-main ticket-sweep-reminder router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
         printf 'hooks/%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
       for s in session-state hub-resolve preflight githooks run-probe; do
@@ -1068,7 +1068,6 @@ component_settings() {
   },
   "hooks": {
     "SessionStart": [{ "matcher": "*", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/session-snapshot.sh 2>/dev/null || true", "timeout": 15 },
       { "type": "command", "command": "bash $root/scripts/learnings-digest.sh 2>/dev/null || true", "timeout": 10 },
       { "type": "command", "command": "bash $root/scripts/check-main-on-main.sh 2>/dev/null || true", "timeout": 10 },
       { "type": "command", "command": "bash $root/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 },
@@ -1138,15 +1137,11 @@ component_settings_merge() {
   # Individual harness hook commands — same commands as component_settings, but each carries its OWN
   # script marker and is checked + appended INDIVIDUALLY per event. The old design tested ONE marker
   # alternation for the whole event and skipped the ENTIRE event if ANY marker matched — so a NEWLY
-  # introduced hook added after an install already had session-snapshot.sh never got appended to an
+  # introduced hook added after an install already had another hook never got appended to an
   # existing settings.json. Per-hook checking fixes that:
   # a hook lands iff its own marker is absent, and re-running is idempotent (all markers then present).
-  local ss_snap ss_learn ss_main ss_reconcile ss_family up_reminder pt_guard pt_rules stop_hook agent_guard se_cleanup
+  local ss_learn ss_main ss_reconcile ss_family up_reminder pt_guard pt_rules stop_hook agent_guard se_cleanup
   local post_ledger agent_guard_idle report_capture
-  ss_snap=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/session-snapshot.sh 2>/dev/null || true", "timeout": 15 }
-EOF
-)
   ss_learn=$(cat <<EOF
 { "type": "command", "command": "bash $root/scripts/learnings-digest.sh 2>/dev/null || true", "timeout": 10 }
 EOF
@@ -1217,7 +1212,7 @@ EOF
   # the newly-missing hooks.
   local spec
   spec=$(jq -n \
-    --argjson ss_snap "$ss_snap" --argjson ss_learn "$ss_learn" \
+    --argjson ss_learn "$ss_learn" \
     --argjson ss_main "$ss_main" --argjson ss_rec "$ss_reconcile" --argjson ss_fam "$ss_family" \
     --argjson up "$up_reminder" --argjson cu "$child_usage" --argjson pt "$pt_guard" --argjson ptr "$pt_rules" \
     --argjson pts "$pt_steer" \
@@ -1225,7 +1220,6 @@ EOF
     --argjson agi "$agent_guard_idle" --argjson pl "$post_ledger" --argjson rc "$report_capture" \
     '[
       {event:"SessionStart", matcher:"*", items:[
-        {marker:"session-snapshot\\.sh",         hook:$ss_snap},
         {marker:"learnings-digest\\.sh",         hook:$ss_learn},
         {marker:"check-main-on-main\\.sh",       hook:$ss_main},
         {marker:"session-reconcile\\.sh",        hook:$ss_rec},
@@ -1245,7 +1239,7 @@ EOF
       {event:"SessionEnd",       matcher:"*",         items:[{marker:"session-end-cleanup\\.sh",     hook:$se}]}
     ]') || die "settings-merge: failed to build hook spec (jq error)"
   # Hook scripts the hub no longer ships; any settings entry naming one is removed on every merge.
-  local retired_hook_re='(agent-watchdog-guard|agent-resume-credit|validations-pending-hook|worker-event-emit)\.sh'
+  local retired_hook_re='(agent-watchdog-guard|agent-resume-credit|validations-pending-hook|worker-event-emit|session-snapshot)\.sh'
   local jq_prog
   jq_prog=$(cat <<'JQ'
 def event_cmds($ev): [ (.hooks[$ev] // [])[]?.hooks[]?.command ] | join("\n");
@@ -1415,7 +1409,7 @@ probe_files() {
       for s in doctor dev sync; do
         printf 'scripts/%s.sh\t%s/%s.sh\n' "$s" "$T" "$s"
       done
-      for s in check-main-on-main ticket-sweep-reminder session-snapshot router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
+      for s in check-main-on-main ticket-sweep-reminder router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
         printf 'scripts/%s.sh\t%s/hooks/%s.sh\n' "$s" "$T" "$s"
       done
       for s in session-state hub-resolve preflight githooks run-probe; do

@@ -10,7 +10,6 @@
 #   - every member resolves to the same sub-repo (a ticket with no determinable sub-repo never
 #     blocks this -- fail-open, the same posture every gate in this file takes)
 #   - batch size at most GOVERN_GROUP_MAX (default 6)
-#   - a batch with NO shared measured path across any pair of its members (an "unrelated" tiny
 # It does NOT try to verify "same code area" -- that is the advisor's own judgment,
 # trusted, not a text pattern a script can confirm.
 #
@@ -149,9 +148,6 @@ pdc_plan() {
     fi
     if [[ -n "$proceeding" ]]; then
       _pdc_check_size "$bi" $proceeding
-      proceeding="$_PDC_SURVIVORS"
-    fi
-    if [[ "$(printf '%s\n' $proceeding | grep -c .)" -ge 2 ]]; then
       proceeding="$_PDC_SURVIVORS"
     fi
 

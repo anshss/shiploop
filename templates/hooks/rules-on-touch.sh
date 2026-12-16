@@ -73,8 +73,9 @@ command -v python3 >/dev/null 2>&1 || exit 0
   IFS= read -r session_id
   IFS= read -r file_path
   IFS= read -r command
+  IFS= read -r action_probe
 } < <(printf '%s' "$payload" | python3 -c '
-import sys, json
+import sys, json, re
 try:
     d = json.load(sys.stdin)
 except Exception:
@@ -83,11 +84,47 @@ ti = d.get("tool_input") or {}
 def g(k):
     v = ti.get(k)
     return "" if v is None else str(v)
-for f in (d.get("tool_name") or "", d.get("session_id") or "", g("file_path"), g("command")):
+
+# The command split into segments on && || ; | and newline (quoted text is masked first, so a
+# separator inside quotes never splits), each stripped of leading `cd <dir>`, VAR=value, `command`
+# and the loop/conditional keywords. A loop or conditional HEADER (`for x in a b`, `while ...`,
+# `if ...`) is dropped whole. What remains is the text that actually runs: the segments whose
+# command word is not a searcher are joined with a unit separator and matched by the action packs.
+SEARCHERS = {"grep", "rg", "egrep", "fgrep", "echo", "printf", "cat", "sed", "awk", "wc", "head",
+             "tail", "ls", "find", "comm", "diff", "sort", "uniq", "jq", "command"}
+KEYWORDS = {"do", "then", "else", "elif", "{", "}", "!"}
+def action_segments(cmd):
+    cut = cmd.split("<<", 1)[0]
+    masked = re.sub(r"\x27[^\x27]*\x27|\"(?:\\.|[^\"\\])*\"", lambda m: "_" * len(m.group(0)), cut)
+    out, pos = [], 0
+    for m in re.finditer(r"&&|\|\||;|\||\n", masked):
+        out.append(cut[pos:m.start()]); pos = m.end()
+    out.append(cut[pos:])
+    acts = []
+    for seg in out:
+        w = seg.split()
+        while w:
+            t = w[0]
+            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t) or t in KEYWORDS or t == "command":
+                w = w[1:]
+            elif t == "cd":
+                w = w[2:]
+            else:
+                break
+        if not w or w[0] in ("for", "while", "until", "if", "done", "fi", "esac", "case", "select"):
+            continue
+        prog = w[0].rsplit("/", 1)[-1]
+        if prog in SEARCHERS and not (prog == "cat" and re.search(r">\\s*[^&\\s>]", seg)):
+            continue
+        acts.append(" ".join(w))
+    return acts
+cmd = g("command")
+acts = action_segments(cmd) if d.get("tool_name") == "Bash" else []
+for f in (d.get("tool_name") or "", d.get("session_id") or "", g("file_path"), cmd, "\x1f".join(acts)):
     print(f.replace("\t", " ").replace("\n", " "))
 ' 2>/dev/null)
 tool_name="${tool_name:-}"; session_id="${session_id:-}"
-file_path="${file_path:-}"; command="${command:-}"
+file_path="${file_path:-}"; command="${command:-}"; action_probe="${action_probe:-}"
 [ -n "$tool_name" ] || exit 0
 
 # The text a pack matches against: a file path for Write/Edit, the command for Bash.
@@ -149,15 +186,14 @@ else
   probe="${probe%%<<*}"
   [ -n "$probe" ] || exit 0
 
-  _stripped="$(sed -E 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*//' <<< "$probe")"
-  first="${_stripped%%[[:space:]]*}"
-  # Space-delimited membership test rather than a `case a|b|c)` list: a pattern
-  # list reads as a pipeline to a shape guard scanning for pipe characters.
-  # Same behaviour, no false positive to allowlist away.
-  _searchers=" grep rg egrep fgrep echo printf cat sed awk wc head tail ls find comm diff sort uniq jq command "
-  case "$_searchers" in
-    *" $(basename "${first:-}") "*) search_only=1 ;;
-  esac
+  # The python pass above split the command per segment (&&, ||, ;, |, newline) and kept only the
+  # segments whose command word is not a searcher, after stripping `cd <dir>`, VAR=value, `command`
+  # and loop/conditional keywords. $action_probe holds those, one per unit separator; empty means
+  # every segment only searches or reads. A pack keyed on a governed action matches there, so
+  # `cd x && grep -n "prod:ship" notes.md` and `for p in a; do command grep -l "git push" "$p"; done`
+  # fire nothing while `cd sub && git push` still does.
+  action_lines="$(printf '%s' "$action_probe" | tr '\037' '\n')"
+  [ -n "$action_lines" ] || search_only=1
   # `grep -r` is exempt from the exemption: a recursive sweep IS the governed
   # action, not a read of one named file. It does NOT clear search_only (that
   # would let a sweep whose PATTERN is `gh pr` fire the pr pack, the exact false
@@ -168,12 +204,10 @@ else
   grep -Eq '(^|[[:space:];&|])grep[[:space:]]+(-[[:alnum:]]*[rR])' <<< "$probe" && search_is_action=1
 
   if [ "$search_only" = "0" ]; then
-    grep -Eq '(^|[[:space:];&|])cat[[:space:]]+>[^|]*\.sh' <<< "$probe" && add_pack shell
-    # `git ...`, optionally behind the `cd <sub-repo> &&` prefix this very pack
-    # is about.
-    grep -Eq '^[[:space:]]*(cd[[:space:]][^&;|]*([&][&]|;)[[:space:]]*)*git([[:space:]]|$)' <<< "$probe" && add_pack git
-    grep -Eq '(^|[^[:alnum:]_-])gh[[:space:]]+pr([[:space:]]|$)' <<< "$probe" && add_pack pr
-    grep -Eq '(^|[^[:alnum:]_/.-])VERSION([^[:alnum:]_-]|$)|(^|[^[:alnum:]_-])(npm|pnpm|yarn|bun)[[:space:]]+version([[:space:]]|$)|(^|[^[:alnum:]_-])git[[:space:]]+tag([[:space:]]|$)' <<< "$probe" && add_pack release
+    grep -Eq '(^|[[:space:];&|])cat[[:space:]]+>[^|]*\.sh' <<< "$action_lines" && add_pack shell
+    grep -Eq '^[[:space:]]*git([[:space:]]|$)' <<< "$action_lines" && add_pack git
+    grep -Eq '(^|[^[:alnum:]_-])gh[[:space:]]+pr([[:space:]]|$)' <<< "$action_lines" && add_pack pr
+    grep -Eq '(^|[^[:alnum:]_/.-])VERSION([^[:alnum:]_-]|$)|(^|[^[:alnum:]_-])(npm|pnpm|yarn|bun)[[:space:]]+version([[:space:]]|$)|(^|[^[:alnum:]_-])git[[:space:]]+tag([[:space:]]|$)' <<< "$action_lines" && add_pack release
   fi
 fi
 

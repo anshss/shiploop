@@ -1,34 +1,32 @@
 #!/usr/bin/env bash
-# Stop hook: when a session that did real code work is about to end, nudge once to
-# reconcile tickets.md — fold any newly-discovered bug/gap into an open ticket (or file a new
-# numbered one when the work is independently dispatchable),
-# and delete any ticket whose fix PR was opened this session. Generic — repo list
-# from scripts/lib/workspace.sh, paths resolved relative to this script.
+# Stop hook: block a session's stop ONCE per fact, and only for facts attributed to THIS session by
+# its own transcript (`transcript_path` in the Stop payload). Otherwise it exits 0 with no output.
+# Generic: repo list from scripts/lib/workspace.sh, paths resolved relative to this script.
 #
-# Why this exists: the "discovered gap → tickets.md" and "PR opened → delete the
-# ticket" rules in CLAUDE.md are convention, not enforced by anything. A
-# compaction or a distracted turn silently drops them. This hook makes the "did I
-# find something new?" check deterministic at session end.
+# THE FACTS (read from the transcript's tool calls, never from the shared workspace state, so
+# another session's commit or a `git pull` can never trip it):
+#   * a Write/Edit/MultiEdit to queue/tickets.md
+#   * a Bash call running file-ticket.sh, govern:resolve (resolve-ticket.sh), govern:ship or
+#     `gh pr create`
+#   * a `governor/reports/<N>.json` with status `resolved` for a ticket N that this session spawned a
+#     worker for and that is still headed `## #N` in queue/tickets.md
 #
-# Design constraints (a Stop hook that always blocks would loop forever):
-#   1. Fire AT MOST ONCE per session    — marker keyed on session_id.
-#   2. Never re-fire inside its own loop — honor stop_hook_active.
-#   3. Only fire when THIS session touched code — measured against a baseline the
-#      SessionStart hook (session-snapshot.sh) snapshots at session start, so
-#      prior-session residue (commits already ahead of origin/main, dirty trees a
-#      previous run left behind) does NOT count. Without that gate the single fire
-#      was spent at session START on stale state, and the marker then short-
-#      circuited the REAL end of a long session. If no baseline exists (older
-#      session, or SessionStart didn't run), fall back to the cruder absolute
-#      check (any dirty tree / ahead branch / dirty tickets.md). Pure Q&A /
-#      read-only sessions change nothing vs the baseline, so they stop silently.
+# The block text is those facts, one line each. When a block fires, three more lines ride in it
+# only if present: tickets.md lint faults (duplicate heading, second Severity, bullet-prefixed field,
+# number above the seq file), a validation-shaped ticket removed this session with no record under
+# .claude/shiploop/validation/, and a ticket this session touched that is out of scope or lacks its
+# validation record. They never block alone.
+#
+# ONCE PER FACT. A fact already reported is not reported again, judged two ways: a key file in the
+# session's state dir, and the transcript itself (an earlier "Stop hook feedback" message carrying
+# the fact's text). The key file alone is not enough: the SessionEnd hook removes the session's
+# state dir, and a session resumed later reuses its session id with a clean slate, so its marker was
+# gone (of 36 repeat fires in the transcripts on disk, 26 were over 30 minutes apart). The
+# transcript survives a resume. stop_hook_active (the hook's own loop) exits silently.
 set -uo pipefail
 
-# A governor-spawned headless session (today: the sync-porter's claude -p spawn in
-# templates/govern/sync-port.sh, the only thing that sets GOVERN_RUN=1) must not reconcile the
-# queue: it is not resolving a ticket and has no business touching tickets.md, so blocking here
-# would order it to edit a file outside its own job. Worktrees inherit the git-tracked root
-# .claude/settings.json, so this hook fires inside any such session too unless it self-exempts.
+# A governor-spawned headless session (today: the sync-porter's claude -p spawn) is not resolving a
+# ticket and has no business touching tickets.md.
 [ -n "${GOVERN_RUN:-}" ] && exit 0
 
 SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -40,29 +38,22 @@ source "$SELF_ROOT/scripts/lib/session-state.sh" 2>/dev/null || source "$SELF_RO
 source "$SELF_ROOT/scripts/lib/run-probe.sh" 2>/dev/null || source "$SELF_ROOT/lib/run-probe.sh" 2>/dev/null || true
 MAIN="$META_ROOT"
 
-# Catch a checkout up from a held post-merge sync at the end of every turn, so a run that ends inside
-# a session needs no new session or manual sync. Stderr only: stdout is this hook's JSON decision.
+# Catch a checkout up from a held post-merge sync at the end of every turn. Stderr only: stdout is
+# this hook's JSON decision.
 if declare -F wsp_pending_sync_drain >/dev/null 2>&1; then wsp_pending_sync_drain >&2 || true; fi
 
-# --- read the Stop hook stdin payload (session_id, stop_hook_active, cwd) ---
 payload="$(cat 2>/dev/null || true)"
 get() { printf '%s' "$payload" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" | sed -n '1p'; }
 session_id="$(get session_id)"
-cwd="$(get cwd)"
+transcript_path="$(get transcript_path)"
 case "$payload" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0 ;; esac
-
-[ -n "$cwd" ] || cwd="$PWD"
 [ -n "$session_id" ] || session_id="nosession"
 
 # --- session opt-out (GOVERN_SESSION_OPTOUT_DIR; unset = off) ---
-# A workspace whose own tooling drives some sessions (a loop that owns its Stop decision, say) marks
-# them by touching $GOVERN_SESSION_OPTOUT_DIR/<session_id>; a marker younger than
-# GOVERN_SESSION_OPTOUT_HOURS (default 6) makes this hook exit silently. Checked before the
-# once-per-session marker, so a skipped session never spends it. Read from the hook's environment,
-# the same way router-posture-reminder.sh reads it: set it in .claude/settings.json `env`.
-# Settings `env` is inherited by every subprocess the session starts (tests, eval gates, the post-merge
-# check), so a test that spawns a reader of this folder must set the variable itself; use a per-user
-# absolute path, not a shared /tmp one.
+# A workspace whose own tooling drives some sessions marks them by touching
+# $GOVERN_SESSION_OPTOUT_DIR/<session_id>; a marker younger than GOVERN_SESSION_OPTOUT_HOURS
+# (default 6) makes this hook exit silently. Set it in .claude/settings.json `env`; settings `env`
+# is inherited by every subprocess, so a test that spawns a reader of this folder sets it itself.
 if [ -n "${GOVERN_SESSION_OPTOUT_DIR:-}" ] && [ "$session_id" != "nosession" ]; then
   _optout="${GOVERN_SESSION_OPTOUT_DIR%/}/$session_id"
   if [ -f "$_optout" ]; then
@@ -75,93 +66,143 @@ if [ -n "${GOVERN_SESSION_OPTOUT_DIR:-}" ] && [ "$session_id" != "nosession" ]; 
   fi
 fi
 
-# --- collision backstop: lint-tickets.sh fails on FOUR independent, unrelated faults — a duplicate
-# `## #N` heading (two filings reused one number), a duplicate `**Severity:**` field inside one
-# block, a bullet-prefixed field marker the extractors cannot see, and a live `## #N` heading
-# numbered ABOVE governor/.ticket-seq (a hand-minted filing that bypassed file-ticket.sh). Surface
-# any the moment a session ends — independent of (and before) the new-ticket reminder below, and
-# NOT gated by the once-per-session marker, so any of them nags until fixed.
-# stop_hook_active (handled above) prevents an in-turn loop. Run as a subprocess so the lint's set
-# flags can't leak into this hook (which deliberately runs without -e).
-#
-# The faults are ROUTED SEPARATELY, not folded into one hardcoded reason string: before this,
-# ANY non-zero exit here was reported as a duplicate heading regardless of which check actually
-# failed — a severity-dup fault (no duplicate heading at all) was reported under the wrong name,
-# with a remedy (renumbering a ticket that was never duplicated) that silently corrupts a live
-# ticket's `**Ref:**`/`depends on #N` pointers if followed. lint-tickets.sh tags each stdout line
-# `HEADING #N ×count`, `SEVERITY #N ×count`, `FIELD #N line <n>: ...` or `SEQ #N` precisely so this
-# hook can tell them apart instead of assuming.
+[ -n "$transcript_path" ] && [ -f "$transcript_path" ] || exit 0
+command -v python3 >/dev/null 2>&1 || exit 0
+
+_sstate="$(session_state_dir "$session_id" 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}")"
+keyfile="$_sstate/ticket-sweep-reported"
+[ -f "$keyfile" ] || : > "$keyfile" 2>/dev/null || true
+
+# One python3 pass over the transcript. Prints `FACT<TAB>key<TAB>text` for each fact not yet
+# reported, then `TOUCHED<TAB>N` for each ticket this session touched.
+scan="$(python3 - "$transcript_path" "$MAIN" "$keyfile" <<'PY' 2>/dev/null
+import json, os, re, sys
+transcript, main, keyfile = sys.argv[1:4]
+
+def strip_noise(cmd):
+    out, tag = [], None
+    for ln in cmd.split("\n"):
+        if tag is not None:
+            if ln.strip() == tag:
+                tag = None
+            continue
+        out.append(ln)
+        m = re.search(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1", ln)
+        if m:
+            tag = m.group(2)
+    s = "\n".join(out)
+    s = re.sub(r"'[^']*'", "''", s)
+    s = re.sub(r'"(?:\\.|[^"\\])*"', '""', s)
+    return s
+
+facts = {}      # key -> text
+touched = set()
+spawned = set()
+feedback_lines = []
+tool_names = {}  # tool_use_id -> command text (Bash)
+CMD_FACTS = [
+    (r"file-ticket\.sh", "filed", "filed a ticket with file-ticket.sh"),
+    (r"govern:resolve|resolve-ticket\.sh", "resolve", "ran govern:resolve"),
+    (r"govern:ship|govern-ship", "ship", "ran govern:ship"),
+    (r"\bgh\s+pr\s+create\b", "pr", "opened a PR with gh pr create"),
+]
+with open(transcript, errors="ignore") as fh:
+    for raw in fh:
+        if "Stop hook feedback" in raw:
+            feedback_lines.append(raw)
+        try:
+            d = json.loads(raw)
+        except Exception:
+            continue
+        msg = d.get("message") or {}
+        content = msg.get("content")
+        if not isinstance(content, list):
+            continue
+        for c in content:
+            if not isinstance(c, dict):
+                continue
+            if c.get("type") == "tool_result":
+                body = c.get("content")
+                if isinstance(body, list):
+                    body = " ".join(str(x.get("text", "")) for x in body if isinstance(x, dict))
+                for m in re.finditer(r"file-ticket: filed #(\d+)", str(body)):
+                    touched.add(m.group(1))
+                continue
+            if c.get("type") != "tool_use":
+                continue
+            name, inp = c.get("name"), c.get("input") or {}
+            if name in ("Write", "Edit", "MultiEdit"):
+                fp = str(inp.get("file_path") or "")
+                if fp.endswith("queue/tickets.md"):
+                    facts["edited"] = "edited queue/tickets.md"
+                    blob = json.dumps(inp)
+                    for m in re.finditer(r"##\s+#(\d+)", blob):
+                        touched.add(m.group(1))
+            elif name == "Bash":
+                cmd = strip_noise(str(inp.get("command") or ""))
+                for rx, key, text in CMD_FACTS:
+                    if re.search(rx, cmd):
+                        facts[key] = text
+                for m in re.finditer(r"(?:govern:(?:resolve|ship|dispatch|pre-dispatch)|resolve-ticket\.sh)\s+(?:--\s+)?((?:\d+[, ]*)+)", cmd):
+                    touched.update(re.findall(r"\d+", m.group(1)))
+            elif name == "Agent" and str(inp.get("subagent_type")) in ("worker", "worker-retry"):
+                prompt = str(inp.get("prompt") or "")
+                m = re.match(r"\s*(?:Model:\s*\S+\s+)?[Rr]esolve ((?:#\d+[, ]*)+)", prompt)
+                if m:
+                    spawned.update(re.findall(r"\d+", m.group(1)))
+                mm = re.match(r"^worker-(\d+)", str(inp.get("name") or ""))
+                if mm:
+                    spawned.add(mm.group(1))
+touched |= spawned
+
+tickets = ""
+try:
+    tickets = open(os.path.join(main, "queue", "tickets.md"), errors="ignore").read()
+except Exception:
+    pass
+for n in sorted(spawned, key=int):
+    rep = os.path.join(main, "governor", "reports", n + ".json")
+    try:
+        status = json.load(open(rep)).get("status")
+    except Exception:
+        continue
+    if status == "resolved" and re.search(r"^##\s+#%s(?!\d)" % n, tickets, re.M):
+        facts["worker:" + n] = "#%s: worker reported resolved (governor/reports/%s.json) but #%s is still headed in queue/tickets.md; `npm run govern:resolve -- %s` lands it" % (n, n, n, n)
+
+reported = set(l.strip() for l in open(keyfile, errors="ignore")) if os.path.exists(keyfile) else set()
+for key, text in facts.items():
+    if key in reported or any(text in l for l in feedback_lines):
+        continue
+    print("FACT\t%s\t%s" % (key, text))
+for n in sorted(touched, key=int):
+    print("TOUCHED\t%s" % n)
+PY
+)"
+
+fact_lines="$(printf '%s\n' "$scan" | awk -F'\t' '$1=="FACT"')"
+[ -n "$fact_lines" ] || exit 0
+touched_ids="$(printf '%s\n' "$scan" | awk -F'\t' '$1=="TOUCHED"{print $2}' | tr '\n' ' ')"
+
+# --- the facts, one line each ---
+plain_facts="$(printf '%s\n' "$fact_lines" | awk -F'\t' '$2 !~ /^worker:/ {print $3}' | paste -sd';' - | sed 's/;/; /g')"
+worker_lines="$(printf '%s\n' "$fact_lines" | awk -F'\t' '$2 ~ /^worker:/ {print $3 "."}')"
+reason=""
+[ -z "$plain_facts" ] || reason="Ticket facts this session: ${plain_facts}. Check queue/tickets.md matches."
+[ -z "$worker_lines" ] || reason="${reason:+$reason
+}${worker_lines}"
+
+# --- lint faults: duplicate heading, second Severity, bullet-prefixed field, number above the seq ---
 lint="$SELF_ROOT/scripts/govern/lint-tickets.sh"
 [ -x "$lint" ] || lint="$SELF_ROOT/govern/lint-tickets.sh"
-if [ -x "$lint" ]; then
-  if ! dups="$("$lint" "$MAIN/queue/tickets.md" 2>/dev/null)" && [ -n "${dups:-}" ]; then
-    heading_dups="$(printf '%s\n' "$dups" | sed -n 's/^HEADING //p')"
-    sev_dups="$(printf '%s\n' "$dups" | sed -n 's/^SEVERITY //p')"
-    field_lines="$(printf '%s\n' "$dups" | sed -n 's/^FIELD //p')"
-    seq_faults="$(printf '%s\n' "$dups" | sed -n 's/^SEQ //p')"
-    other_dups="$(printf '%s\n' "$dups" | grep -vE '^(HEADING|SEVERITY|FIELD|SEQ) ' || true)"
-    reason=""
-    if [ -n "$heading_dups" ]; then
-      heading_flat="$(printf '%s\n' "$heading_dups" | tr '\n' ' ')"
-      reason="tickets.md has a DUPLICATE ## #N heading — two filings collided on one number: \
-${heading_flat}. Renumber the LATER duplicate to live max+1 (file-ticket.sh prints the next safe \
-number), commit, then stop."
-    fi
-    if [ -n "$sev_dups" ]; then
-      sev_flat="$(printf '%s\n' "$sev_dups" | tr '\n' ' ')"
-      sev_reason="tickets.md has a ticket carrying two **Severity:** fields: ${sev_flat}. Only \
-the FIRST field is read, so delete the dead second copy from each ticket's body (keep any \
-rationale as prose), commit, then stop."
-      reason="${reason:+$reason }$sev_reason"
-    fi
-    if [ -n "$field_lines" ]; then
-      field_flat="$(printf '%s\n' "$field_lines" | tr '\n' ' ')"
-      field_reason="tickets.md has a bullet-prefixed field marker: ${field_flat}. The extractors \
-anchor on line start, so the field is invisible to them; strip the leading bullet (and its space) \
-so the line starts with the bold marker, the form file-ticket.sh files. Commit, then stop."
-      reason="${reason:+$reason }$field_reason"
-    fi
-    if [ -n "$seq_faults" ]; then
-      seq_flat="$(printf '%s\n' "$seq_faults" | tr '\n' ' ')"
-      seq_reason="tickets.md has ticket heading(s) numbered above governor/.ticket-seq: \
-${seq_flat}. That is a hand-minted filing that bypassed file-ticket.sh. Renumber the block(s) \
-through allocator conventions (file-ticket.sh prints the next safe number), then set \
-governor/.ticket-seq to the live max, commit, then stop."
-      reason="${reason:+$reason }$seq_reason"
-    fi
-    if [ -n "$other_dups" ]; then
-      other_flat="$(printf '%s\n' "$other_dups" | tr '\n' ' ')"
-      reason="${reason:+$reason }tickets.md lint failed with an untagged fault — read the \
-lint's own output rather than guessing a remedy: ${other_flat}."
-    fi
-    reason="$reason Only blocker — do not start other work."
-    esc=$(printf '%s' "$reason" | sed 's/\\/\\\\/g; s/"/\\"/g')
-    printf '{"decision":"block","reason":"%s"}\n' "$esc"
-    exit 0
-  fi
+if [ -x "$lint" ] && dups="$("$lint" "$MAIN/queue/tickets.md" 2>/dev/null)" ; then :; elif [ -n "${dups:-}" ]; then
+  reason="${reason:+$reason
+}tickets.md lint: $(printf '%s\n' "$dups" | tr '\n' ';' | sed 's/;$//; s/;/; /g')"
 fi
 
-# --- BLOCKING: a validation-shaped ticket resolved by hand, without a validation record (shiploop
-# 1.19.2, the loop purge — B2b). Read this comment before touching the logic below: the OBVIOUS
-# implementation ("any open validation-shaped ticket with no evidence file blocks") is wrong — that
-# is the existing advisory nudge below (validation_note), and making IT blocking would refuse every
-# session in a workspace that has any unvalidated validation ticket, forever, whether or not this
-# session ever touched it.
-#
-# Block ONLY on RESOLUTION WITHOUT A RECORD: a validation-shaped `## #N` block that is present in
-# origin/main (or HEAD if there is no remote / the fetch fails) but ABSENT from the working-tree
-# tickets.md — i.e. THIS session removed it — with no matching
-# .claude/shiploop/validation/ticket-<N>-*.md evidence file. A session that never touched the
-# ticket is unaffected (the block is present on both sides, so no diff). A ticket resolved through
-# resolve-ticket.sh already ran the same gate at land time and (on the happy path) already wrote
-# the evidence file, so this never re-fires for that path — it exists for a HAND edit to
-# tickets.md that deletes a validation ticket's block outside resolve-ticket.sh entirely.
-#
-# Escape hatch for a ticket deleted for a reason OTHER than validation (an operator decision to
-# drop it, not a resolve): GOVERN_VALIDATION_GATE=0, named in the block message so it is
-# discoverable at the moment it is needed. UNgated by the once-per-session marker below (like the
-# two blocking checks above) so it re-fires on every Stop attempt until the record exists, the
-# ticket comes back, or the kill switch is set.
+# --- a validation-shaped ticket removed from tickets.md this session with no record ---
+# Compares the working tree against origin/main (HEAD with no remote), so it names only a block that
+# is gone from the working copy. Structured fields only (the heading marker): a phrase in
+# Observed/Done-when text never counts. GOVERN_VALIDATION_GATE=0 drops the line.
 if [ "${GOVERN_VALIDATION_GATE:-1}" != "0" ] && [ -f "$MAIN/queue/tickets.md" ]; then
   gate_out="$(
     GOVERN_WS_ROOT="$MAIN"
@@ -182,14 +223,8 @@ if [ "${GOVERN_VALIDATION_GATE:-1}" != "0" ] && [ -f "$MAIN/queue/tickets.md" ];
     trap 'rm -f "$base_tmp"' EXIT
     base_ns="$(grep -oE '^##[[:space:]]+#[0-9]+' "$base_tmp" 2>/dev/null | grep -oE '[0-9]+' || true)"
     for n in $base_ns; do
-      # Still present in the working tree → not something this session removed.
       grep -qE "^##[[:space:]]+#${n}([^0-9]|\$)" "$MAIN/queue/tickets.md" 2>/dev/null && continue
       block="$(govern::ticket_block "$n" "$base_tmp" 2>/dev/null || true)"
-      # Structured fields only (the heading marker), not the broader prose-inclusive
-      # recognizer the advisory nudge further below still uses: BLOCKING a session's stop on a
-      # phrase the advisor happened to write in Observed/Done-when text is exactly the kind of
-      # guessed intent this file's other levers were pulled back from -- the nudge is the right
-      # place for a prose-only hit, at advisory cost, never at block cost.
       govern::is_validation_ticket_strict "$block" || continue
       compgen -G "$MAIN/.claude/shiploop/validation/ticket-$n-"'*.md' >/dev/null 2>&1 && continue
       printf '%s\n' "$n"
@@ -197,148 +232,46 @@ if [ "${GOVERN_VALIDATION_GATE:-1}" != "0" ] && [ -f "$MAIN/queue/tickets.md" ];
   )"
   if [ -n "${gate_out:-}" ]; then
     gate_ids="$(printf '%s' "$gate_out" | tr '\n' ' ' | sed -E 's/ +$//')"
-    reason="VALIDATION RECORD REQUIRED: ticket(s) #$(printf '%s' "$gate_ids" | sed 's/ /, #/g') \
-looked like validation/spike tickets and were REMOVED from tickets.md this session, but no \
-.claude/shiploop/validation/ticket-<N>-*.md record exists for them. Run /validated <N> for each to \
-record the evidence, then stop. If this ticket was deleted for a reason OTHER than validation (an \
-operator decision to drop it, not a resolve), set GOVERN_VALIDATION_GATE=0 for this session to skip \
-this check. Only blocker — do not start other work."
-    esc=$(printf '%s' "$reason" | sed 's/\\/\\\\/g; s/"/\\"/g')
-    printf '{"decision":"block","reason":"%s"}\n' "$esc"
-    exit 0
+    reason="${reason:+$reason
+}Validation record missing: #$(printf '%s' "$gate_ids" | sed 's/ /, #/g') (validation-shaped, no longer in tickets.md, no .claude/shiploop/validation/ticket-<N>-*.md). /validated <N> records it; GOVERN_VALIDATION_GATE=0 if it was dropped for another reason."
   fi
 fi
 
-# --- once-per-session marker ---
-_sstate="$(session_state_dir "$session_id" 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}")"
-marker="$_sstate/ticket-sweep"
-[ -e "$marker" ] && exit 0
-
-# --- resolve the repo root: a worktree (has worktree.env) or the main checkout ---
-root="$cwd"
-while [ "$root" != "/" ] && [ ! -f "$root/worktree.env" ] && [ ! -f "$root/queue/tickets.md" ]; do
-  root="$(dirname "$root")"
-done
-[ -d "$root" ] || root="$MAIN"
-
-# Did THIS session touch code? Compare the current state against the baseline the
-# SessionStart hook (session-snapshot.sh) snapshotted, so pre-existing residue
-# does not count. When no baseline exists, fall back to the cruder absolute check.
-did_code_work() {
-  local baseline="$(session_state_dir "$session_id" 2>/dev/null || printf '%s' "${TMPDIR:-/tmp}")/ticket-sweep-baseline"
-  if [ ! -f "$baseline" ] || ! command -v ticket_sweep_state_fingerprint >/dev/null 2>&1; then
-    # No baseline (session predates this hook, or SessionStart didn't run), or the
-    # fingerprint lib isn't available: fall back to the absolute check. It over-
-    # fires on residue, but over-firing is cheap; SILENTLY losing the reminder is
-    # the failure mode we care about.
-    did_code_work_absolute
-    return
-  fi
-  # State changed since session start ⇒ work happened this session.
-  [ "$(ticket_sweep_state_fingerprint "$MAIN" "$root")" != "$(cat "$baseline" 2>/dev/null)" ]
-}
-
-# Cruder fallback, used only when no SessionStart baseline exists: ANY dirty tree /
-# ahead branch / dirty tickets.md, regardless of when it happened.
-did_code_work_absolute() {
-  # tickets.md itself dirty in the main checkout → work in progress.
-  if [ -f "$MAIN/queue/tickets.md" ] && ! git -C "$MAIN" diff --quiet -- queue/tickets.md 2>/dev/null; then
-    return 0
-  fi
-  local r dir
-  for r in "${REPOS[@]:-}"; do
-    dir="$root/$r"
-    [ -d "$dir/.git" ] || [ -f "$dir/.git" ] || continue
-    # uncommitted changes (staged or unstaged)?
-    if ! git -C "$dir" diff --quiet 2>/dev/null || ! git -C "$dir" diff --cached --quiet 2>/dev/null; then
-      return 0
+# --- tickets this session touched that sit outside the queue's scope or lack a validation record ---
+if [ -n "${touched_ids// /}" ] && [ -f "$MAIN/queue/tickets.md" ]; then
+  touched_csv="$(printf '%s' "$touched_ids" | tr ' ' ',')"
+  extra="$(
+    GOVERN_WS_ROOT="$MAIN"
+    export GOVERN_WS_ROOT GOVERN_TICKETS_FILE
+    source "$SELF_ROOT/scripts/govern/lib/common.sh" 2>/dev/null \
+      || source "$SELF_ROOT/govern/lib/common.sh" 2>/dev/null || exit 0
+    touched=",${touched_csv},"
+    pick() { # filter stdin ids to the touched ones
+      local id out=""
+      while read -r id _; do
+        id="${id#\#}"
+        case "$touched" in *",$id,"*) out="${out:+$out, }#$id" ;; esac
+      done
+      printf '%s' "$out"
+    }
+    if command -v govern::out_of_scope_tickets >/dev/null 2>&1; then
+      o="$(govern::out_of_scope_tickets "$MAIN/queue/tickets.md" 2>/dev/null | cut -f1 | pick)"
+      [ -z "$o" ] || printf 'Out of scope: %s target neither a sub-repo nor the harness.\n' "$o"
     fi
-    # local commits ahead of origin/main?
-    local ahead
-    ahead=$(git -C "$dir" rev-list --count origin/main..HEAD 2>/dev/null || echo 0)
-    [ "${ahead:-0}" -gt 0 ] 2>/dev/null && return 0
-  done
-  return 1
-}
-
-if ! did_code_work; then
-  exit 0
-fi
-
-# Fire once: drop the marker, then block with the reconcile reason.
-: > "$marker" 2>/dev/null || true
-
-# --- queue-isolation advisory: a SOFT, never-blocking note folded into the reconcile reason.
-# The queue admits exactly two scopes — this workspace's own sub-repos and the harness itself. A
-# ticket whose **Where:** line references NEITHER is likely about an EXTERNAL tool/skill/product that
-# merely shared this terminal (its follow-ups belong in its own tracker). govern::out_of_scope_tickets
-# is allowlist-based (flags only on the ABSENCE of any in-scope marker; no Where line ⇒ never flagged),
-# so a legit ticket is not caught. This NEVER blocks and NEVER auto-deletes — deleting is always the
-# operator's call. Run in a subshell so common.sh's `set -e` can't leak into this hook (no -e here);
-# empty on any failure, degrading to silence.
-outscope_note=""
-if [ -f "$MAIN/queue/tickets.md" ]; then
-  outscope_ids="$(
-    GOVERN_WS_ROOT="$MAIN"
-    export GOVERN_WS_ROOT GOVERN_TICKETS_FILE
-    source "$SELF_ROOT/scripts/govern/lib/common.sh" 2>/dev/null \
-      || source "$SELF_ROOT/govern/lib/common.sh" 2>/dev/null || exit 0
-    command -v govern::out_of_scope_tickets >/dev/null 2>&1 || exit 0
-    govern::out_of_scope_tickets "$MAIN/queue/tickets.md" 2>/dev/null | cut -f1 | tr '\n' ' '
+    if [ "${GOVERN_VALIDATION_NUDGE:-1}" != "0" ] && command -v govern::tickets_missing_validation_doc >/dev/null 2>&1; then
+      v="$(govern::tickets_missing_validation_doc "$MAIN/queue/tickets.md" "$MAIN" 2>/dev/null | pick)"
+      [ -z "$v" ] || printf 'Validation record: %s look validation-shaped and open with no .claude/shiploop/validation/ticket-<N>-*.md; /validated <N> records a live test.\n' "$v"
+    fi
   )"
-  outscope_ids="$(printf '%s' "${outscope_ids:-}" | sed -E 's/ +$//; s/^ +//')"
-  if [ -n "$outscope_ids" ]; then
-    outscope_note="QUEUE ISOLATION (advisory): #$(printf '%s' "$outscope_ids" | sed 's/ /, #/g') \
-target neither a sub-repo nor the harness — likely an EXTERNAL tool's follow-up (its own tracker, \
-not this queue). Migrate or delete at operator's call. "
-  fi
+  [ -z "${extra:-}" ] || reason="${reason:+$reason
+}${extra}"
 fi
 
-# --- validation-record nudge advisory (work item 5): a SOFT, never-blocking note folded into the
-# reconcile reason. A validation-shaped OPEN ticket (govern::is_validation_ticket) with no matching
-# .claude/shiploop/validation/ticket-<N>-*.md is "plausibly" one THIS session worked, since this
-# whole reminder only fires once this session already did code work (did_code_work, above): a Stop
-# hook has no per-ticket session attribution, so this is a coarse, ALWAYS-ADVISORY proxy: a false
-# positive costs one extra line pointing at /validated, never a block. Kill switch:
-# GOVERN_VALIDATION_NUDGE=0. Run in a subshell so common.sh's `set -e` can't leak into this hook (no
-# -e here); empty on any failure, degrading to silence.
-validation_note=""
-if [ "${GOVERN_VALIDATION_NUDGE:-1}" != "0" ] && [ -f "$MAIN/queue/tickets.md" ]; then
-  validation_ids="$(
-    GOVERN_WS_ROOT="$MAIN"
-    export GOVERN_WS_ROOT GOVERN_TICKETS_FILE
-    source "$SELF_ROOT/scripts/govern/lib/common.sh" 2>/dev/null \
-      || source "$SELF_ROOT/govern/lib/common.sh" 2>/dev/null || exit 0
-    command -v govern::tickets_missing_validation_doc >/dev/null 2>&1 || exit 0
-    govern::tickets_missing_validation_doc "$MAIN/queue/tickets.md" "$MAIN" 2>/dev/null | tr '\n' ' '
-  )"
-  validation_ids="$(printf '%s' "${validation_ids:-}" | sed -E 's/ +$//; s/^ +//')"
-  if [ -n "$validation_ids" ]; then
-    validation_note="VALIDATION RECORD (advisory): #$(printf '%s' "$validation_ids" | sed 's/ /, #/g') \
-look validation-shaped and open with no .claude/shiploop/validation/ticket-<N>-*.md evidence file yet. \
-If you live-tested one this session, run /validated <N> to record the evidence durably. "
-  fi
-fi
+# Record the keys before blocking, so the next Stop in this session stays silent.
+printf '%s\n' "$fact_lines" | awk -F'\t' '{print $2}' >> "$keyfile" 2>/dev/null || true
 
-reason="${outscope_note}${validation_note}Reconcile tickets.md before ending. \
-(1) NEW: for each bug/gap/follow-up from this session not already tracked, first look for an OPEN \
-ticket to fold it into (rewriting its body is fine); mint a new ## #N (Severity/Where/Observed/Fix \
-direction/Done when/Ref) only when independently dispatchable — a different area, or shippable \
-without touching another ticket. Never split one discussion's findings into tickets a single worker \
-would fix in one PR. An operator rejection this session (\"that should be one ticket\", \"don't file \
-that\") binds here too. \
-(2) RESOLVED: for a ticket whose fix PR was opened this session, land it with \
-\`npm run govern:resolve -- <N>\` fed the worker's report, never by hand-editing tickets.md: under \
-GOVERN_AUTONOMY=auto it awaits CI and merges, then deletes the block; under pr-only or observe it \
-leaves the PR open for a human to merge and deletes the block at once. Either way it applies the \
-report's lessonPatch and commits the deletion. \
-Nothing to file/delete -> say so in one line. Bookkeeping only, no new work. \
-If anything from this session still needs the operator, END this reply with the full operator ask \
-(the shape CLAUDE.md defines: what got done, numbered decisions with what yes/no each change and your \
-pick, what happens next, how to answer). This reply is the last thing they read, so a one-line \
-pointer back at the thread is not an ask."
-
-# JSON-escape the reason and emit the block decision.
-esc=$(printf '%s' "$reason" | sed 's/\\/\\\\/g; s/"/\\"/g')
-printf '{"decision":"block","reason":"%s"}\n' "$esc"
+python3 -c '
+import json, sys
+print(json.dumps({"decision": "block", "reason": sys.argv[1]}))
+' "$reason" 2>/dev/null || true
 exit 0
