@@ -22,6 +22,21 @@
 #
 # Idempotent: overwrites the installed hook each call (also keeps it in sync with the shared source).
 
+# The full hook files the sub-repo installers copy. Served from the plugin, this lib sits in
+# templates/lib/ beside templates/githooks/, the hooks themselves; the workspace's own .githooks/
+# holds one-line stubs that only work from the workspace root. A workspace copy of this lib (one
+# scaffolded before the plugin served it) has no githooks/ beside it, and its .githooks/ still
+# holds the full hooks, so that is the fallback.
+GITHOOKS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# subrepo_hook_src <harness_root> <hook>: the file a sub-repo's <hook> is copied from.
+subrepo_hook_src() {
+  if [ -f "$GITHOOKS_LIB_DIR/../githooks/$2" ]; then
+    printf '%s\n' "$GITHOOKS_LIB_DIR/../githooks/$2"
+  else
+    printf '%s\n' "$1/.githooks/$2"
+  fi
+}
+
 # resolve_subrepo_hooksdir <subrepo_path>
 #   Echo the ABSOLUTE active hooks directory for the repo: honor an existing core.hooksPath
 #   (husky's .husky/_ et al), else git's default hooks path (the common dir for a worktree, so one
@@ -46,13 +61,13 @@ resolve_subrepo_hooksdir() {
 }
 
 # install_subrepo_attribution_hook <harness_root> <subrepo_path>
-#   harness_root : path to the harness checkout/worktree (holds .githooks/prepare-commit-msg)
+#   harness_root : path to the harness checkout/worktree
 #   subrepo_path : path to the sub-repo (or its worktree) to install the hook into
 # Prints a one-line ✓/⚠ status. Returns 0 on success, non-zero if it could not install.
 install_subrepo_attribution_hook() {
   local root="$1" repo="$2"
   local name; name="$(basename "$repo")"
-  local src="$root/.githooks/prepare-commit-msg"
+  local src; src="$(subrepo_hook_src "$root" prepare-commit-msg)"
 
   [ -f "$src" ] || { echo "  ⚠ $name: shared attribution hook missing ($src) — skipped" >&2; return 1; }
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { echo "  ⚠ $name: not a git repo — skipped hook" >&2; return 1; }
@@ -69,7 +84,7 @@ install_subrepo_attribution_hook() {
 }
 
 # ── Optional per-sub-repo pre-commit lint-fix hook ──────────────────────────
-# Installs .githooks/pre-commit from the harness root into each sub-repo's hooks dir. The hook itself
+# Installs the pre-commit hook (subrepo_hook_src) into each sub-repo's hooks dir. The hook itself
 # is a NO-OP unless workspace.sh defines WSP_LINT_FIX_CMD (see templates/lib/workspace.sh) — so this
 # installer is safe to run unconditionally alongside the attribution hook. It is CHAIN-SAFE: if a
 # sub-repo already has a pre-commit that is NOT ours (husky, lefthook, hand-rolled), it is left in
@@ -80,7 +95,7 @@ install_subrepo_attribution_hook() {
 install_subrepo_pre_commit_hook() {
   local root="$1" repo="$2"
   local name; name="$(basename "$repo")"
-  local src="$root/.githooks/pre-commit"
+  local src; src="$(subrepo_hook_src "$root" pre-commit)"
 
   [ -f "$src" ] || { echo "  ⚠ $name: shared pre-commit hook missing ($src) — skipped" >&2; return 1; }
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { echo "  ⚠ $name: not a git repo — skipped pre-commit hook" >&2; return 1; }
@@ -117,8 +132,8 @@ install_subrepo_pre_commit_hook() {
 #       prepare-commit-msg <state>
 #       pre-commit         <state>
 #   States:
-#     match      — installed hook is byte-identical to .githooks/<hook>
-#     mismatch   — a hook exists at the resolved dir but differs from .githooks/<hook>
+#     match      — installed hook is byte-identical to its source (subrepo_hook_src)
+#     mismatch   — a hook exists at the resolved dir but differs from its source
 #                  (husky/framework stub wiped ours, or a stale copy) — a FAULT for attribution
 #     stale-ours — pre-commit only: carries OUR marker but differs from the source (needs refresh)
 #     foreign    — pre-commit only: a non-ours hook is present (no marker) — legitimately left alone
@@ -129,8 +144,8 @@ install_subrepo_pre_commit_hook() {
 audit_subrepo_hooks() {
   local root="$1" repo="$2"
   local hooksdir attr_src pc_src attr_state pc_state marker='wsp-lint-fix marker'
-  attr_src="$root/.githooks/prepare-commit-msg"
-  pc_src="$root/.githooks/pre-commit"
+  attr_src="$(subrepo_hook_src "$root" prepare-commit-msg)"
+  pc_src="$(subrepo_hook_src "$root" pre-commit)"
 
   if ! hooksdir="$(resolve_subrepo_hooksdir "$repo")"; then
     printf 'prepare-commit-msg skip\npre-commit skip\n'
