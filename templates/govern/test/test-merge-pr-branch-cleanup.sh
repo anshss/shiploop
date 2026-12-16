@@ -42,6 +42,7 @@ cat > "$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
   *"pr merge"*)  exit 0;;
+  *"pr view"*"baseRefName"*) printf '%s' '{"number":42,"state":"OPEN","baseRefName":"main","headRefOid":"abc"}';;
   *"pr view"*"headRefName"*) echo "$HEAD";;
   *)             echo '[]';;
 esac

@@ -57,8 +57,35 @@ if [[ "$_state" == "MERGED" ]]; then
   exit 0
 fi
 
-# The ticket's dispatch record, when there is one: the base its worktree was cut from and the
-# worker's own checkout of this repo, whose branch head is what the PR must carry.
+if [[ "${GOVERN_SKIP_CI:-0}" != "1" ]]; then
+  # Capture await-ci's token WITHOUT letting its non-zero 'error' exit abort us under set -e;
+  # a crash with no token also degrades to 'error' (fail closed — never assume mergeable).
+  state="$("$DIR/await-ci.sh" "$REPO" "$PR" 2>/dev/null || true)"
+  [[ -n "$state" ]] || state="error"
+  # "none" = VERIFIED checkless (CI runs post-merge, e.g. a deploy pipeline) → mergeable
+  # (operator decision). Only green or verified-none merge; everything else blocks.
+  if [[ "$state" != "green" && "$state" != "none" ]]; then
+    govern::log "not merging $REPO#$PR — CI is '$state' (not green/verified-none)."
+    [[ "$state" == "error" ]] && exit 4   # UNVERIFIABLE → caller parks (ci-state-unverifiable)
+    [[ "$state" == "refused" ]] && exit 9 # account-side refusal → caller parks naming it
+    exit 3
+  fi
+fi
+
+# External-PR safety guard: two always-on fail-closed checks (own author, no forks) plus an opt-in
+# third (GOVERN_MERGE_BRANCH_GUARD=1: governor-owned head branch) that fire BEFORE the `gh pr merge`. Runs in echo mode too so a dry-run smoke test still
+# exercises the invariant. A block prints the reason token (external-author | fork-pr | bad-branch |
+# lookup-failed) so the caller (resolve-ticket.sh) can escalate with a specific cause; exit code 5 is
+# the machine signal.
+if ! _guard_reason="$(govern::pr_automerge_allowed "$REPO" "$PR")"; then
+  govern::log "refusing auto-merge of $REPO#$PR — external-pr-blocked ($_guard_reason). The governor's auto-merge lane only lands PRs it itself opened (own gh login, non-fork). A human can still merge this PR via gh/web; the governor will not."
+  exit 5
+fi
+unset _guard_reason
+
+# The last two gates, right before the merge so they read the PR as it is now: its base and its
+# head. The ticket's dispatch record, when there is one, gives the base its worktree was cut from and
+# the worker's own checkout of this repo, whose branch head is what the PR must carry.
 _rec=""
 [[ -n "$TICKET" ]] && _rec="$(govern::ticket_record "$TICKET" 2>/dev/null || true)"
 
@@ -98,32 +125,6 @@ if [[ -n "$_want_head" ]]; then
 elif [[ -n "$TICKET" ]]; then
   govern::log "$REPO#$PR: no worker checkout of $REPO on record for #$TICKET; the PR head is not compared against a worktree."
 fi
-
-if [[ "${GOVERN_SKIP_CI:-0}" != "1" ]]; then
-  # Capture await-ci's token WITHOUT letting its non-zero 'error' exit abort us under set -e;
-  # a crash with no token also degrades to 'error' (fail closed — never assume mergeable).
-  state="$("$DIR/await-ci.sh" "$REPO" "$PR" 2>/dev/null || true)"
-  [[ -n "$state" ]] || state="error"
-  # "none" = VERIFIED checkless (CI runs post-merge, e.g. a deploy pipeline) → mergeable
-  # (operator decision). Only green or verified-none merge; everything else blocks.
-  if [[ "$state" != "green" && "$state" != "none" ]]; then
-    govern::log "not merging $REPO#$PR — CI is '$state' (not green/verified-none)."
-    [[ "$state" == "error" ]] && exit 4   # UNVERIFIABLE → caller parks (ci-state-unverifiable)
-    [[ "$state" == "refused" ]] && exit 9 # account-side refusal → caller parks naming it
-    exit 3
-  fi
-fi
-
-# External-PR safety guard: two always-on fail-closed checks (own author, no forks) plus an opt-in
-# third (GOVERN_MERGE_BRANCH_GUARD=1: governor-owned head branch) that fire BEFORE the `gh pr merge`. Runs in echo mode too so a dry-run smoke test still
-# exercises the invariant. A block prints the reason token (external-author | fork-pr | bad-branch |
-# lookup-failed) so the caller (resolve-ticket.sh) can escalate with a specific cause; exit code 5 is
-# the machine signal.
-if ! _guard_reason="$(govern::pr_automerge_allowed "$REPO" "$PR")"; then
-  govern::log "refusing auto-merge of $REPO#$PR — external-pr-blocked ($_guard_reason). The governor's auto-merge lane only lands PRs it itself opened (own gh login, non-fork). A human can still merge this PR via gh/web; the governor will not."
-  exit 5
-fi
-unset _guard_reason
 
 # --subject is REQUIRED here, not cosmetic: GitHub's squash-merge of a SINGLE-COMMIT PR defaults
 # the merge commit's message to that COMMIT's own subject, not the PR title. The PR-hygiene scrub

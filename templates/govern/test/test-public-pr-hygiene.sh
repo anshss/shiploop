@@ -104,6 +104,7 @@ case "\$*" in
   *"api repos/"*"pulls/"*) cat "$T/gh-pr.json"; exit 0;;
   *"repo view"*) cat "$T/gh-vis2" 2>/dev/null || exit 1; exit 0;;
   *"pr merge"*) echo "\$*" >> "$T/merge.log"; echo merged; exit 0;;
+  *"pr view"*"baseRefName"*) printf '%s' '{"number":42,"state":"OPEN","baseRefName":"main","headRefOid":"abc"}'; exit 0;;
   *"pr view"*"headRefName"*) jq -r '.head.ref // ""' "$T/gh-pr.json" 2>/dev/null; exit 0;;
   *) echo '[]'; exit 0;;
 esac
