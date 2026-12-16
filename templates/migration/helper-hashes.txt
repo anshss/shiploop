@@ -1,0 +1,32 @@
+# FROZEN INPUT of templates/migration/migrate.sh. Not generated, not CI-checked, never edited.
+#
+# The nine helper functions a workspace's scripts/lib/workspace.sh carried before they moved to the
+# plugin's templates/lib/workspace-lib.sh: the sha256 of each one's text as some release of
+# templates/lib/workspace.sh shipped it (the definition line through its closing brace), and of the
+# comment block directly above it (key <name>#doc). A workspace function whose text is listed here is
+# an unedited shipped version, so the migration strips it and workspace-lib.sh's current version
+# takes over; an edited one stays in workspace.sh, where it still overrides the plugin's.
+#
+# Format: <sha256>  <name> | <name>#doc
+91b9d9816c3ba18f3eb212118f0b4e3b83cf0290eb256c7c5b329129f43c1a43  wsp_is_local_first_repo
+fbdabd7838d0b0889716a4dcb08f77a6d049b538ad5b124a79fcbb20459b3872  wsp_is_local_first_repo#doc
+520eb8e18365d97f0de48e5beec1c83b80298749708aea0035232aab95a2790f  wsp_is_merge_repo
+898adef81bfa00966d055672edcb71a55c960ccc0e5c73fcafa280f178921118  wsp_is_merge_repo
+21dae5cda57180e21ca4057f54ce15c26573627fe835c9089a68b0fc5a362c8a  wsp_is_merge_repo#doc
+72dc717f6fb1211fd49c7f11f52eaa4f9d43d0042e7c5105ecc326c9fa1ee912  wsp_is_merge_repo#doc
+910bfa9d9bcd9351076be1015267be61e48c79648792c8dda316178f9e8dcf3c  wsp_is_merge_repo#doc
+4454edd77b3f56a585446c5b80d3b3d5012f2d62fb2e509781aedc7643b6522f  wsp_repo_cmd
+9225d2f890fd2e3c1dbfd61953a3e28030c9472c59c4376b8d27d1b656acfcc8  wsp_repo_cmd#doc
+618e7f3913ed801057f453d81efb0c23c0bcf7a66ab91dbdbc27c8b8e87ca157  wsp_repo_index
+1bbb14d42c585ffb5618bda7bc54c29c81240354a1a284f859ee75dca479c7df  wsp_repo_index#doc
+1d0b4b570604b11f044a483f28a9e0fac99a34fe326c5627b33e3272137b58e5  wsp_repo_index#doc
+f554c7419c37777a82ab6af66468ca9064936fb0b674fb3b64b65d5d71e8ac1b  wsp_repo_localdir
+e4b800b7f37858a9bc88449f23ba6b7458f9c62da50f9b426d9f6c6094c73e67  wsp_repo_localdir#doc
+17ea55c0b04405b45e48eedef157e0893717bf7058fd7e38d44311678c116d8f  wsp_repo_port
+a891635f04387010966b3ceb2b20360d0fce107870d61653924307b6eb261404  wsp_repo_port#doc
+e318e4335d2d98d6ac9540ee8d229cdf663c6d8a215675752928f6ad8d2dd1a6  wsp_repo_portvar
+20c019438abbc527d5eb81694ed249795127f9e4202500209fb9d02dfcb764ad  wsp_repo_portvar#doc
+6ddb44f6201fc99254c4c81eab76beb2e305eb1bfb6201201d7cd6c48d7bb76a  wsp_repo_slug
+60cb5b6f6644074522660480e9b8d5732bf3cf6e05e66d9306174395f6af2aae  wsp_repo_slug#doc
+0bc44288bf13509755187505898f60d8cddaf0648a45a5eb44bc7221410aa0a8  wsp_repos_csv
+f3b14180fbe1853dc23f6b7bd12e739a5f06130f970c98752d8354b0c77d3dc9  wsp_repos_csv#doc

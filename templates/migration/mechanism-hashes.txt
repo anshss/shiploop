@@ -1,15 +1,15 @@
-# Mechanism-script content-hash manifest: every version of each hash-tracked mechanism script
-# shiploop has ever shipped.
+# FROZEN INPUT of templates/migration/migrate.sh. Not generated, not CI-checked, never edited.
 #
-# Format: <sha256>  <template-relative path>
+# Every sha256 of every mechanism file scaffold.sh ever copied into a workspace, from the first
+# release through 1.20.53, the last release that installed copies. The migration deletes a
+# workspace copy whose bytes appear here (it is an unedited shipped version, so nothing local is
+# lost) and parks any other copy in .shiploop/overrides-pending/.
 #
-# WHY: /shiploop:update used to `cp` mechanism scripts over the workspace's, silently dropping any
-# local fix. mechanism_install in scaffold.sh now overwrites a file ONLY when its hash is recorded
-# here (provably an unedited shipped version). Any other hash = locally edited = kept, with the hub
-# version written beside it as <file>.shiploop-new. Byte-identity is the whole safety argument.
-#
-# GENERATED: do not hand-edit. Regenerate after any mechanism template change:
-#     bash tools/gen-mechanism-hashes.sh > templates/lib/mechanism-hashes.txt
+# Format: <sha256>  <key>. The key is the path under templates/ the copy was made from (hooks/x.sh,
+# govern/x.sh, githooks/pre-push, .claude/agents/worker.md, governor/README.md), or the installed
+# workspace path for a file retired before 1.20.53 (scripts/tail.sh, scripts/govern/test/x.sh), as
+# listed in retired-paths.txt. scaffold.sh reads the dead workspace state section for its purge
+# of templates/lib/purge.txt.
 
 # -- .claude/agents/investigator-retry.md --
 a477fcdab793bcf49b743229946e5dc9297120cf57d391fc7bdd073a74a1b2db  .claude/agents/investigator-retry.md
@@ -2765,6 +2765,7 @@ fa9843c46192a29b903371060e0a3c747be18363cef534a97ab504e654fde068  scripts/sessio
 e160e088ad0d33a63d2862886191337c32b6b61cc543f8315b2fd1fc6e4778d4  scripts/test-proposal-gate-dispatch.sh
 e7cac25864d16e6ddef1a88979e18680ce632582e00d160eac481eb9e3f6cd41  scripts/test-proposal-gate-dispatch.sh
 
+# ---- dead workspace state (templates/lib/purge.txt), keyed by installed path ----
 374825e49a88c912fc364bed5fe1cade09810420edc89c1be605e3f0d2aec89d  governor/.sync-port-fail-counts
 3838f599af8e9554d8861d6548b8b018363109e9997fe22ba7c58c4ad4f3949b  logs/govern/lever-events.jsonl
 5106a9796211d8fbce2dfce71cf903d703785044a4314e3a9d7f2dfb159e0260  governor/.run-id
@@ -2775,3 +2776,64 @@ e7cac25864d16e6ddef1a88979e18680ce632582e00d160eac481eb9e3f6cd41  scripts/test-p
 966834fe414bc9994a50e21d9d22ac35d6085a2158367fd3da496c103ceb6b2c  governor/.run-id
 bf5fdf9c5b3ae10f58b3f8eec6b1c7fccf1ad596da5742894bc2f4fac7e3b3ec  governor/pending-waits.json
 bfeb1a8d1bde6f106ee07bca59f07fa7d9ccb4834931a798316bc1ed9f718f5e  logs/govern/last-session.md
+
+# ---- governor prompt templates (refreshed by every scaffold run through 1.20.53) ----
+
+# -- governor/README.md --
+050f780ba23ec705a7bcc3449d29c9fb41e5999a52823ac3ce8828a6bed62c3e  governor/README.md
+0993a5637df21a01ad9c8fd49c25f442f84969cffd8ded64118cae8ba9da4bfb  governor/README.md
+0a598c44a6a0295f2a7a0e9db6934517ffd0d6426bb02029c294e9ec171fec6c  governor/README.md
+12bef070c027cc2baab56ae95cf7b23c3bd719cd3b51e8f989ac7207b4de8577  governor/README.md
+15e734c2aa351b9d993fd6e7f46970407ca507b66eba155d0540e9df77af57b4  governor/README.md
+16a96ddb50db5da496907c4a999612021e715bb412c52f310a23b6470b2f08e2  governor/README.md
+1a2018e8b67c1381ad7a725c4e5fe22b6c89bfb742327a5daed9e180b075a5ce  governor/README.md
+1a7cfac88999d27fa3cc674abd4a9453ed93354bce3871f0dd87169cd721e8d2  governor/README.md
+1b2eb268acaa1a6192aea368fc130cf514f623ea9794e5c5098b02f1fda80997  governor/README.md
+1e3ac40bcd8fc86903b4092af1f99d71186610920493d55a0f2d004815464f5b  governor/README.md
+26c393ca1fdebfd59c81b4cfa253ffc6c9fa2aef4b554a956f6f9d06af692f95  governor/README.md
+2e3c26ee4e60cb11532459fb572c73091d30ac10ff7f5a267c99cf32f9129cb1  governor/README.md
+2eb4d2e7200b3936d19e69cc0c97e3fb1a8c1f81f1ef76f43125dfd8ddb20e96  governor/README.md
+3582c30c34cfe17927c6b9c8faf8e391460c8a8c0abdfc7d57e896f589067283  governor/README.md
+3b5c4d6e492fefcea9e23ec444167e6751218daa02162a70ab7e0124066d0a51  governor/README.md
+4ac60713f28a4104f61e51ae2e05a213d30e4a2cc16c9d7564f1acf9595cbbac  governor/README.md
+50ac0fa016b6701a2439a8255f7a58e2830fb2b747bde2e61738de8b4a935a6b  governor/README.md
+544355a9275cb5f12b89ad7f13de8b24ba180b00ec88cd940f1a06cbd0044b57  governor/README.md
+5cf1168e67cd468e7d4318f39899d3a542394d43f97a17c7792783af1e93d50e  governor/README.md
+6384d2714a8aee75e4993d8b11ebbe470ca98f4c9510f169650e0c645014a655  governor/README.md
+6a754b21ffacc931a3d0018ce03a5defad3f9757bed2cad68df2e53ca8dd8964  governor/README.md
+75590f098a4fbb28ba3d150fcb4a572ba562db2bede6abdc60ef1ad081836064  governor/README.md
+79b2980cae6eabb1a4ad79685fa0b3c9da213050f385c059e80eb7009ea11dc6  governor/README.md
+7a9498c1bc76cb333f12bd142d33cc8b1d19f6f8517ce615f0e388c07d9dfa82  governor/README.md
+89d67a547774aad5523acacb25a148aea485fc6f197f4b8ddec423c419141ac0  governor/README.md
+961e6f9250a9f2f094afd145c9bfa9fa7a6d1648c9bf0e7b06451a0c7f8b28b7  governor/README.md
+96ccfef7ea8466909d3eb415b598ed93d526460ab64783cce3bccbfcc5cc561a  governor/README.md
+9840fc9db4961d7d1db453ad73bdfe3e4768126f6d79680edcd5015fd0087295  governor/README.md
+a1370aa0f019a3a016fbdd84858cebfcdf3ee98afa326a5bff58bad59759d8aa  governor/README.md
+a4f86c1123e917535125de3a71b007a270df0116722315525152ee3517aa1a09  governor/README.md
+aa0725b3e3cd6ec8e5a2c527539200af20cc52a66a0bcd5c47ecc6fc7364d51a  governor/README.md
+b0ac8cdf4af101f1b7d542b93105f08404ff806c4ca265c8a14379596571360b  governor/README.md
+b7b7b922cfb5236fc6e4614d030c1452e49829cf5ed44b56d91ede5864e8cc37  governor/README.md
+bd2014a04348c878b01c5173f7bbd188a8c71f85873310baf597c5942654e0cd  governor/README.md
+c3360910efa451a043d665e2f644e7645d6c81eca896c304454a02f73216db43  governor/README.md
+ca0c999b4feb4b7cecb3dde8a8752e17bcdb06b76ec3202e48a886c95a83482d  governor/README.md
+d431492c8bcf9758c5403b7324c1ce0b3c851120299c0c20f8f709fdb9677e41  governor/README.md
+d69f4e01b335943d17c572374220a949b89af220c22ef876bc1f68ce766863ee  governor/README.md
+d6a200bc5065e254bd42cce161ffc2c2efdec7dcf6da90a4ff05b82ef55e37ec  governor/README.md
+e09ca219bc25e447e365fced08a88521c80c624772af7891ef7c01e614b78334  governor/README.md
+e510c2e247b4153f4ce3534c08138c6064819adce598c00d7ce5e9446cfb52a6  governor/README.md
+e71d51ef6762bb8d4f28272004b06716d63cb494af6546feead06a908bc71fc0  governor/README.md
+ec9e89f37356349efc10bdee1982fc59aaf8daf56a175a115477cf5230f654a2  governor/README.md
+ee653d8e9791516f833e457c415bfea724a78258bdb9543e861fb64232372a19  governor/README.md
+f275bcebde3f7ff9fdba43c26d0190a73a6a41fdc3dad80383d04c2a0b3c7f01  governor/README.md
+f5915fb4fc87b84f073a80e905e62b32d7c472de106b83228e8a5af150f02919  governor/README.md
+f6dadcf1b95d66d5a155ab10e9dd33c2abf158d2f5bbc5ab8b5d651d451c4861  governor/README.md
+fb99c96f3f98cc53bc31b981f24ab38e6bdb92ae0a3df6fc08f1dfdde8be7380  governor/README.md
+ff6baed68717dc71f0758c8addc42d2aaad5fd7d7ee3256592c3e9b14b1d4096  governor/README.md
+
+# -- governor/sync-porter-prompt.md --
+10004bd3c6af2bd267cb4dec598539d135b490ed073656daefeb262d67d16285  governor/sync-porter-prompt.md
+164fc3dc4aa392133517889d639ad944abe4831dd01f7d4c94f22223a894e820  governor/sync-porter-prompt.md
+3eb3d9ab6de158a248e326599cfcd32a49429f7d298267f3c5f4937a1414e5da  governor/sync-porter-prompt.md
+c628abbdaf35829c4df9356c58523f52ad37c166e12290362b939925865d78b6  governor/sync-porter-prompt.md
+f79cb9196799e4b9373a9051ad09e04600904a2b61b76d0fef0df283c9e94afc  governor/sync-porter-prompt.md
+
