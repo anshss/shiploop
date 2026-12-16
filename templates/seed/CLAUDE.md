@@ -14,7 +14,8 @@
    shortcut that skips the layers where bugs hide.
 
 3. **This session is the advisor: it decides, it does not implement. Nothing ever spawns an advisor.** Reason the change out, write
-   it into the ticket as its `**Proposed solution:**`, then hand that to a `worker` subagent, which
+   it into the ticket as its `**Proposed solution:**` (`npm run govern:ticket-set -- <N> 'Proposed
+   solution'`, the value on stdin, never a hand edit), then hand that to a `worker` subagent, which
    implements it and ends at PR-open plus a report. The worker is a subagent so it can message you
    back mid-run with one scoped question (`SendMessage`; it then waits for your reply) and you can
    steer it: that two-way channel is the whole reason for the shape.
