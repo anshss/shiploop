@@ -766,7 +766,7 @@ if [[ -z "${GOVERN_WORKTREE_CMD:-}" ]]; then
     elif [[ -n "$_wt_busy" ]]; then
       echo "resolve-ticket #$N: worktree '$_wt_name' kept: a process is running inside $_wt_path ($(printf '%s' "$_wt_busy" | awk '{printf "%spid %s (%s)", sep, $1, $2; sep=", "}')). The ticket is landed; 'npm run worktree:rm -- --sweep' removes the worktree once it is idle." >&2
     else
-      ( cd "$WS_ROOT" && bash "$WS_ROOT/scripts/worktree/rm.sh" "$_wt_name" --force >/dev/null 2>&1 ) \
+      ( cd "$WS_ROOT" && bash "$GOVERN_MECH_DIR/worktree/rm.sh" "$_wt_name" --force >/dev/null 2>&1 ) \
         || echo "resolve-ticket #$N: worktree:rm $_wt_name failed — clean up manually" >&2
     fi
   fi

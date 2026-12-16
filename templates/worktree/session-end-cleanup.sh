@@ -33,9 +33,14 @@ if [ -n "$se_session_id" ]; then
   rm -rf "${TMPDIR:-/tmp}/shiploop-$se_safe" 2>/dev/null || true
 fi
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# MECH: the tree this script sits in (scripts/ in a workspace copy, templates/ when the plugin
+# serves it); its sibling mechanism files live there. ROOT: the workspace, which is MECH's parent
+# for a workspace copy and GOVERN_WS_ROOT (exported by the runner) when served.
+MECH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$MECH/.." && pwd)"
+[ -f "$ROOT/scripts/lib/workspace.sh" ] || ROOT="${GOVERN_WS_ROOT:-$ROOT}"
 # shellcheck source=../lib/workspace.sh
-source "$ROOT/scripts/lib/workspace.sh"
+if [ -f "$MECH/lib/workspace-lib.sh" ]; then source "$MECH/lib/workspace-lib.sh" "$ROOT"; else source "$ROOT/scripts/lib/workspace.sh"; fi
 
 # Kill processes on $port that THIS checkout owns (cwd under $2), never a parallel
 # session's. Killing whoever holds the port would SIGKILL a

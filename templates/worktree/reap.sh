@@ -28,22 +28,29 @@
 # worktree; scanning only the sub-repo name list silently misses unpushed meta commits.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# MECH: the tree this script sits in (scripts/ in a workspace copy, templates/ when the plugin
+# serves it); its sibling mechanism files live there. ROOT: the workspace, which is MECH's parent
+# for a workspace copy and GOVERN_WS_ROOT (exported by the runner) when served.
+MECH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$MECH/.." && pwd)"
+[ -f "$ROOT/scripts/lib/workspace.sh" ] || ROOT="${GOVERN_WS_ROOT:-$ROOT}"
 # shellcheck source=../lib/workspace.sh
-source "$ROOT/scripts/lib/workspace.sh"
-# Liveness, the worktree's tickets and whether they resolved come from lib/facts.sh; the squash-merge
-# downgrade lives in landed.sh (ship.sh's per-repo skip runs the same tree compare). A workspace
-# without them keeps the blocking behavior: the downgrade never fires, which only ever KEEPS a
-# worktree, never deletes one. The facts root is pinned to this checkout so an inherited
-# GOVERN_WS_ROOT cannot redirect which queue the check reads.
-if [ -f "$ROOT/scripts/govern/lib/facts.sh" ]; then
-  # shellcheck source=../govern/lib/facts.sh
-  . "$ROOT/scripts/govern/lib/facts.sh"
-  GOVERN_FACTS_WS_ROOT="$ROOT"
+if [ -f "$MECH/lib/workspace-lib.sh" ]; then source "$MECH/lib/workspace-lib.sh" "$ROOT"; else source "$ROOT/scripts/lib/workspace.sh"; fi
+# Liveness, the worktree's tickets and whether they resolved come from lib/facts.sh, which is
+# required: without it the process scan sees nothing. The squash-merge downgrade lives in landed.sh
+# (ship.sh's per-repo skip runs the same tree compare); without it the downgrade never fires, which
+# only ever KEEPS a worktree, never deletes one. The facts root is pinned to this checkout so an
+# inherited GOVERN_WS_ROOT cannot redirect which queue the check reads.
+if [ ! -f "$MECH/govern/lib/facts.sh" ]; then
+  echo "worktree reap: $MECH/govern/lib/facts.sh is missing; refusing to go on with an empty process scan (re-run the shiploop update)." >&2
+  exit 1
 fi
-if [ -f "$ROOT/scripts/govern/lib/landed.sh" ]; then
+# shellcheck source=../govern/lib/facts.sh
+. "$MECH/govern/lib/facts.sh"
+GOVERN_FACTS_WS_ROOT="$ROOT"
+if [ -f "$MECH/govern/lib/landed.sh" ]; then
   # shellcheck source=../govern/lib/landed.sh
-  . "$ROOT/scripts/govern/lib/landed.sh"
+  . "$MECH/govern/lib/landed.sh"
 fi
 
 APPLY=0; STRIP=0
@@ -223,7 +230,7 @@ for k in "${reapable[@]}"; do
   IFS='|' read -r s sz <<< "$k"
   echo "→ removing $s ($sz)"
   rmlog="$(mktemp)"
-  if bash "$ROOT/scripts/worktree/rm.sh" "$s" >"$rmlog" 2>&1; then
+  if bash "$MECH/worktree/rm.sh" "$s" >"$rmlog" 2>&1; then
     rm -f "$rmlog"
   else
     # Never swallow the reason: rm.sh carries its own refusals (unpushed commits, dirty

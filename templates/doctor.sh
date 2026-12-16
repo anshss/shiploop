@@ -2,11 +2,16 @@
 # Verify the meta-repo workspace is healthy. Pass/warn/fail per check.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# MECH: the tree this script sits in (scripts/ in a workspace copy, templates/ when the plugin
+# serves it); its sibling mechanism files live there. ROOT: the workspace, which is MECH's parent
+# for a workspace copy and GOVERN_WS_ROOT (exported by the runner) when served.
+MECH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$MECH/.." && pwd)"
+[ -f "$ROOT/scripts/lib/workspace.sh" ] || ROOT="${GOVERN_WS_ROOT:-$ROOT}"
 
 # ── workspace config ──
 # shellcheck source=/dev/null
-source "$ROOT/scripts/lib/workspace.sh"
+if [ -f "$MECH/lib/workspace-lib.sh" ]; then source "$MECH/lib/workspace-lib.sh" "$ROOT"; else source "$ROOT/scripts/lib/workspace.sh"; fi
 
 # ── worktree env (no-op in main checkout) ──
 # shellcheck source=/dev/null
@@ -14,7 +19,7 @@ source "$ROOT/scripts/lib/workspace.sh"
 
 # ── shared hub resolution (one candidate list for update-channel + knob drift) ──
 # shellcheck source=/dev/null
-[ -f "$ROOT/scripts/lib/hub-resolve.sh" ] && source "$ROOT/scripts/lib/hub-resolve.sh"
+[ -f "$MECH/lib/hub-resolve.sh" ] && source "$MECH/lib/hub-resolve.sh"
 
 SLOT="${WORKTREE_SLOT:-0}"
 
@@ -127,9 +132,9 @@ fi
 # Audit each sub-repo's RESOLVED hooks dir against .githooks/ so a stubbed repo is visible. The
 # fix is to re-run the installers — `/shiploop:update` (or `worktree:new`) does that.
 section "sub-repo commit hooks"
-if [ -f "$ROOT/scripts/lib/githooks.sh" ]; then
+if [ -f "$MECH/lib/githooks.sh" ]; then
   # shellcheck source=/dev/null
-  source "$ROOT/scripts/lib/githooks.sh"
+  source "$MECH/lib/githooks.sh"
   for sub in "${REPOS[@]}"; do
     subdir="$ROOT/$sub"
     { [ -d "$subdir/.git" ] || [ -f "$subdir/.git" ]; } || continue
@@ -179,8 +184,8 @@ for sub in "${REPOS[@]}"; do git_drift "$sub" "$ROOT/$sub"; done
 # dep crashes the dev server with "Cannot find module" at runtime. Pure probe
 # from scripts/lib/preflight.sh.
 # shellcheck source=/dev/null
-if [ -f "$ROOT/scripts/lib/preflight.sh" ]; then
-  source "$ROOT/scripts/lib/preflight.sh"
+if [ -f "$MECH/lib/preflight.sh" ]; then
+  source "$MECH/lib/preflight.sh"
   for sub in "${REPOS[@]}"; do
     [ -f "$ROOT/$sub/package.json" ] || continue
     missing=$(preflight_missing_deps "$ROOT/$sub") || continue   # return 2 → skip (no node / no pkg)
@@ -202,7 +207,7 @@ section "worktrees"
 # and would print scoped/wrong data as if it were the real registry state. Check the guard
 # FIRST — before any file-existence test, which from inside a worktree would silently fall
 # through to the "registry missing" warn and exit 0. On refusal, abort nonzero.
-if ! source "$ROOT/scripts/worktree/lib/registry.sh"; then
+if ! source "$MECH/worktree/lib/registry.sh"; then
   fail "worktree registry unusable from this context — see the refusal above; aborting"
   exit 1
 fi
@@ -269,8 +274,8 @@ fi
 # exists at all. Never duplicates its logic here; the script itself already fails open (exit 0) on
 # everything that is not an unambiguous red: gh missing, gh unauthenticated, no CI configured, no
 # runs yet, an in-progress run, or an API error. Kill switch: GOVERN_DOCTOR_BASE_CI=0.
-if [ "${GOVERN_DOCTOR_BASE_CI:-1}" != "0" ] && [ -f "$ROOT/scripts/govern/preflight-base-ci.sh" ]; then
-  _bci_out="$(GOVERN_WS_ROOT="$ROOT" bash "$ROOT/scripts/govern/preflight-base-ci.sh" 2>&1)"; _bci_rc=$?
+if [ "${GOVERN_DOCTOR_BASE_CI:-1}" != "0" ] && [ -f "$MECH/govern/preflight-base-ci.sh" ]; then
+  _bci_out="$(GOVERN_WS_ROOT="$ROOT" bash "$MECH/govern/preflight-base-ci.sh" 2>&1)"; _bci_rc=$?
   # rc 0 covers green, no CI configured, gh missing, and offline: none of those are evidence of
   # anything wrong locally, so this check stays COMPLETELY silent (no section, nothing) exactly like
   # preflight-base-ci.sh's own fail-open contract, and must never itself break doctor on a flake.
@@ -328,7 +333,7 @@ if [ -f "$ROOT/governor/escalations.md" ]; then
   section "escalations"
   # The count runs in a subshell so common.sh's `set -e` can never leak into this script's
   # continue-on-error flow; every failure mode degrades to a count of 0.
-  _esc_n="$( { source "$ROOT/scripts/govern/lib/common.sh" >/dev/null 2>&1 || true
+  _esc_n="$( { source "$MECH/govern/lib/common.sh" >/dev/null 2>&1 || true
                govern::escalations_open_ndjson 2>/dev/null \
                  | jq -s '[.[] | select((.answer // "") == "" or (.answer | test("\\(operator\\)")))] | length' 2>/dev/null; } || echo 0 )"
   _esc_n="${_esc_n:-0}"

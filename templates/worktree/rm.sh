@@ -39,9 +39,14 @@
 #                trustworthy age signal for one.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# MECH: the tree this script sits in (scripts/ in a workspace copy, templates/ when the plugin
+# serves it); its sibling mechanism files live there. ROOT: the workspace, which is MECH's parent
+# for a workspace copy and GOVERN_WS_ROOT (exported by the runner) when served.
+MECH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$MECH/.." && pwd)"
+[ -f "$ROOT/scripts/lib/workspace.sh" ] || ROOT="${GOVERN_WS_ROOT:-$ROOT}"
 # shellcheck source=../lib/workspace.sh
-source "$ROOT/scripts/lib/workspace.sh"
+if [ -f "$MECH/lib/workspace-lib.sh" ]; then source "$MECH/lib/workspace-lib.sh" "$ROOT"; else source "$ROOT/scripts/lib/workspace.sh"; fi
 # shellcheck source=lib/registry.sh
 # Same guard catch as status.sh: the library refuses to operate from inside a linked
 # worktree (reason on stderr), and without `set -e` a bare `source` continues with every
@@ -49,16 +54,18 @@ source "$ROOT/scripts/lib/workspace.sh"
 # registry read would silently yield NOTHING, its unregistered second pass would then
 # judge every dir on disk as registry-unknown, and sweep real worktrees of the main
 # checkout. Refuse loudly instead.
-if ! source "$ROOT/scripts/worktree/lib/registry.sh"; then
+if ! source "$MECH/worktree/lib/registry.sh"; then
   exit 1
 fi
 # Liveness (govern::worktree_busy) and whether a worktree's commits landed through its ticket's
 # merged PR (govern::record_pr_landed) come from lib/facts.sh, pinned to this checkout.
-if [ -f "$ROOT/scripts/govern/lib/facts.sh" ]; then
-  # shellcheck source=../govern/lib/facts.sh
-  . "$ROOT/scripts/govern/lib/facts.sh"
-  GOVERN_FACTS_WS_ROOT="$ROOT"
+if [ ! -f "$MECH/govern/lib/facts.sh" ]; then
+  echo "worktree rm: $MECH/govern/lib/facts.sh is missing; refusing to go on with an empty process scan (re-run the shiploop update)." >&2
+  exit 1
 fi
+# shellcheck source=../govern/lib/facts.sh
+. "$MECH/govern/lib/facts.sh"
+GOVERN_FACTS_WS_ROOT="$ROOT"
 
 NAME=""
 FORCE=0

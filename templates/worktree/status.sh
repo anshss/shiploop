@@ -5,16 +5,21 @@
 # Usage:  <pm> run worktree:status -- [--gc]
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# MECH: the tree this script sits in (scripts/ in a workspace copy, templates/ when the plugin
+# serves it); its sibling mechanism files live there. ROOT: the workspace, which is MECH's parent
+# for a workspace copy and GOVERN_WS_ROOT (exported by the runner) when served.
+MECH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$MECH/.." && pwd)"
+[ -f "$ROOT/scripts/lib/workspace.sh" ] || ROOT="${GOVERN_WS_ROOT:-$ROOT}"
 # shellcheck source=../lib/workspace.sh
-source "$ROOT/scripts/lib/workspace.sh"
+if [ -f "$MECH/lib/workspace-lib.sh" ]; then source "$MECH/lib/workspace-lib.sh" "$ROOT"; else source "$ROOT/scripts/lib/workspace.sh"; fi
 # shellcheck source=lib/registry.sh
 # The library refuses to operate when this scripts/ copy resolves WT_ROOT into a linked
 # worktree (its guard prints the reason to stderr). There is no `set -e` here, so a bare
 # `source` that returns 1 continues: WT_REGISTRY and every wt_* helper stay undefined, the
 # table below silently renders EMPTY, and the script exits 0 — reporting nothing as if it
 # were healthy. Catch the refusal and exit loudly instead.
-if ! source "$ROOT/scripts/worktree/lib/registry.sh"; then
+if ! source "$MECH/worktree/lib/registry.sh"; then
   exit 1
 fi
 
