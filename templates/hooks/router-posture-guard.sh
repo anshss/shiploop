@@ -397,7 +397,8 @@ if [ "$tool_name" = "Agent" ]; then
         dp_verdict=""
         if [ "$dp_fresh" != "1" ]; then
           # Read-only: the run that cut an earlier packet already recorded its verdict.
-          dp_verdict="$(GOVERN_PDC_NO_RECORD=1 bash "$dp_gdir/pre-dispatch-check.sh" "$dp_csv" 2>&1 | head -c 1200 || true)"
+          dp_verdict="$(GOVERN_PDC_NO_RECORD=1 bash "$dp_gdir/pre-dispatch-check.sh" "$dp_csv" 2>&1 || true)"
+          dp_verdict="${dp_verdict:0:1200}"
           if [ -n "$dp_profile" ]; then
             dp_out="$(bash "$dp_gdir/dispatch-packet.sh" "$dp_csv" --role "$dp_role" ${dp_model_entry:+--model "$dp_model_entry"} 2>/dev/null || true)"
           else

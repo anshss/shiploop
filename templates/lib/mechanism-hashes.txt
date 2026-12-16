@@ -639,7 +639,6 @@ a9ef1d05fc5d154b0b9d4fb5d955925bfaeafa4145164af022da8c331a55e868  hooks/model-fa
 392e5b6ec720c5e0d577a91207b21498a330383c98b094f8e378d288980606e5  hooks/router-posture-guard.sh
 3ce298376c99002bed3277cd90f36a30fcf1e4100a228ca15d64646f94025f53  hooks/router-posture-guard.sh
 3da1d9547313e032650d844c330b498dfe012517d170f6bf3027d2bbbb6ddc6d  hooks/router-posture-guard.sh
-3e24dddb92938fa67a845ef0bdc3d7c5b10963ca224f30d42463d8e76393e4d4  hooks/router-posture-guard.sh
 4b64ff499e97e754ba5085e8cf226039cbe02356de44457e3db428ad51e841da  hooks/router-posture-guard.sh
 4bd951daaa7cc4b66ef27878c4b7d043173e2bf140131df3d7fc5c5e08a89d9f  hooks/router-posture-guard.sh
 520df057bc2df16b8d80beb9b145b96f45d8b0cca4851e662382cfff23c41bf6  hooks/router-posture-guard.sh
@@ -659,6 +658,7 @@ d31c5cb1fd2305be4471ec5291c0c80cb5c4478b2d39b28496721b9418aef934  hooks/router-p
 e52a6fffdbcedf93f360dfed8b3298d04713ef1ea3485cb51114441d523a9907  hooks/router-posture-guard.sh
 ea7a6d66eb7431f3cb69ff54c286620dee534a30122301ad4504ec39242ed957  hooks/router-posture-guard.sh
 ed1bfea89e5911e7ac70b2fb0d39333f1229ca0524a767d636964832e1088090  hooks/router-posture-guard.sh
+f53df13e7ceea63e9ee834c1255eac18d532d978ea5177d7d56bd1800e56e358  hooks/router-posture-guard.sh
 
 # -- hooks/router-posture-reminder.sh --
 0577d2b46c02a1a21158c3cbe741bc0c80694445a6697dbfca432038d117337b  hooks/router-posture-reminder.sh
@@ -2515,6 +2515,10 @@ af5a49c7897a710b7e9eb120eace52355d1f3b988672d308a18eabc5c2793eb4  scripts/govern
 a3f9e457ea59afb85fd273c9544b9278d99bcfe155b5dccc5065e043b1862674  scripts/session-snapshot.sh
 d1606478b0886a32b3ab4b8c8f3bc4a698e14d7c0f13ba49cebf0f7153e1d684  scripts/session-snapshot.sh
 fa9843c46192a29b903371060e0a3c747be18363cef534a97ab504e654fde068  scripts/session-snapshot.sh
+
+# -- scripts/test-proposal-gate-dispatch.sh --
+e160e088ad0d33a63d2862886191337c32b6b61cc543f8315b2fd1fc6e4778d4  scripts/test-proposal-gate-dispatch.sh
+e7cac25864d16e6ddef1a88979e18680ce632582e00d160eac481eb9e3f6cd41  scripts/test-proposal-gate-dispatch.sh
 
 374825e49a88c912fc364bed5fe1cade09810420edc89c1be605e3f0d2aec89d  governor/.sync-port-fail-counts
 3838f599af8e9554d8861d6548b8b018363109e9997fe22ba7c58c4ad4f3949b  logs/govern/lever-events.jsonl

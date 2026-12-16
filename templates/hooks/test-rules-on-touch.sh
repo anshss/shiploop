@@ -132,7 +132,7 @@ expect_silent "grep -r whose pattern is 'gh pr' does not fire the pr pack" so10 
 echo "search-only is decided per command segment"
 expect_silent "cd then a grep for a release word"  sg1 Bash "" 'cd X && grep -n "prod:ship" notes.md'
 expect_silent "a for loop whose body only greps"   sg2 Bash "" 'for p in a b; do command grep -l "git push" "$p"; done'
-expect_silent "cd then cat piped to head"          sg3 Bash "" 'cd sub && cat CLAUDE.md | head'
+expect_silent "cd then cat piped to wc"            sg3 Bash "" 'cd sub && cat CLAUDE.md | wc -l'
 expect_tag "cd sub && git push still fires git"    "[RULES/git]" sg4 Bash "" 'cd sub && git push'
 expect_tag "gh pr create still fires pr"           "[RULES/pr]"  sg5 Bash "" 'gh pr create --title x'
 expect_tag "a read followed by a git action fires git" "[RULES/git]" sg6 Bash "" 'cat x && git commit -m y'

@@ -86,7 +86,7 @@ cp "$T/sev.md" "$T/queue/tickets.md"
 hook_out="$(sweep_payload srout \
   | META_ROOT="$T" bash "$SWEEP" 2>/dev/null)"
 assert_contains "$hook_out" "SEVERITY #" "the sweep hook reports a severity fault under its SEVERITY tag"
-if printf '%s' "$hook_out" | grep -q "HEADING #"; then
+if grep -q "HEADING #" <<<"$hook_out"; then
   echo "FAIL - sweep hook offered the renumber remedy for a severity-only fault"; ASSERT_FAILS=$((ASSERT_FAILS+1))
 else
   echo "ok   - sweep hook does NOT offer the renumber remedy for a severity-only fault"
