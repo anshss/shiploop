@@ -401,7 +401,8 @@ fi
 # not a lost lesson.
 if [[ ${#routed_files[@]} -gt 0 ]]; then
   BK_LOCK="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
-  govern::lock_acquire "$BK_LOCK" 60 300 || govern::log "lesson-route #$N: bookkeep lock busy >60s — proceeding (degraded)"
+  govern::lock_acquire "$BK_LOCK" 60 300 \
+    || govern::die "lesson-route #$N: bookkeep lock $BK_LOCK busy >60s ($(govern::lock_holder_desc "$BK_LOCK")); refusing to commit the lesson without it. Re-run once the holder finishes."
   trap 'govern::lock_release "$BK_LOCK"' EXIT
   ( cd "$commit_dir"
     declare -a commit_paths=()

@@ -14,6 +14,9 @@
 #          govern::resolve_pr_repo). Anything else present is a hard refusal, before ANY edit.
 # Exit 12: queue/tickets.md has uncommitted changes this script did not make (see
 #   govern::queue_foreign_changes; GOVERN_QUEUE_FOREIGN_GUARD=0 disables the check). Nothing is edited.
+# Exit 10: the resolve commit landed on local main but the push to origin/main failed after every
+#   rebase-retry. Reconcile by hand before the next ticket.
+# Exit 1:  the bookkeep lock stayed busy past 60s. Nothing is edited.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; source "$DIR/lib/common.sh"
 govern::require jq
@@ -34,9 +37,11 @@ commit_dir="$(cd "$(dirname "$TICKETS_FILE")" 2>/dev/null && pwd || true)"   # t
 govern::assert_commit_dir "$commit_dir"                  # fail closed if the queue dir is missing
 # Serialize the whole tickets.md read-modify-write + commit. Two concurrent govern drivers
 # (parallel sessions on disjoint tickets) would otherwise race the mktemp→mv (lost
-# block-delete) and the git index. mkdir-mutex; reclaim if a crashed holder left it >5min.
+# block-delete) and the git index. mkdir-mutex; reclaim if a crashed holder left it >5min. A lock
+# that stays busy past 60s refuses the landing (nothing edited) rather than racing the holder.
 BK_LOCK="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
-govern::lock_acquire "$BK_LOCK" 60 300 || govern::log "bookkeep lock busy >60s — proceeding (degraded)"
+govern::lock_acquire "$BK_LOCK" 60 300 \
+  || govern::die "land-resolution #$N: bookkeep lock $BK_LOCK busy >60s ($(govern::lock_holder_desc "$BK_LOCK")); refusing to edit the queue without it. Nothing was changed: re-run once the holder finishes."
 trap 'govern::lock_release "$BK_LOCK"' EXIT
 
 # 0-pre. Refuse to commit a tickets file that already carries uncommitted changes: the commit below
@@ -204,8 +209,10 @@ pr="$(govern::report_prs - <<<"$report" | jq -rs '
   # same origin/main can't exhaust one retry and leave our delete unpushed (the resolved block then
   # resurfaces on origin → re-selected). The rebase replays our delete diff cleanly: the per-ticket
   # claim lock guarantees a concurrent push is a DIFFERENT ticket's block, so there's no
-  # overlap to conflict on. Guarded + non-fatal: a pure no-op without an origin (local-only / test
-  # repo) or under GOVERN_NO_PUSH=1; exhausting all retries logs one clear reconcile message.
+  # overlap to conflict on. A pure no-op without an origin (local-only / test repo) or under
+  # GOVERN_NO_PUSH=1. Exhausting all retries exits 10: the resolve commit sits on local main only,
+  # origin still carries the block, and a caller that read a 0 here would book a landing that no
+  # other checkout can see.
   # The rebase runs through govern::pull_rebase_autostash — same coexistence rationale as
   # the pre-edit sync above. A co-tenant's dirty tracked files never block this retry loop; an
   # OVERLAPPING-same-file autostash-pop conflict (rc 0 + unmerged index) is detected and recovered
@@ -219,10 +226,11 @@ pr="$(govern::report_prs - <<<"$report" | jq -rs '
       govern::pull_rebase_autostash "$commit_dir" || break
     done
     if [[ "$pushed" != "1" ]]; then
-      govern::log "bookkeep #$N: push to origin/main failed after 5 rebase-retries — local main now ahead/diverged; reconcile ('git pull --rebase origin main && git push') before the next ticket."
+      echo "land-resolution #$N: push to origin/main failed after 5 rebase-retries: the resolve commit is on local main only and origin still carries the block. Reconcile ('git pull --rebase origin main && git push') before the next ticket." >&2
+      exit 10
     fi
   fi
-)
+) || exit $?
 
 # 6. POINTER ON RESOLVE. The ticket block is now gone; reconstructing the evidence path from
 # the slug later is fragile. Persist an explicit, greppable pointer to the cross-run history file

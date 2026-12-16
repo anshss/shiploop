@@ -25,10 +25,10 @@
 #                                                the allocator's inline reclaim both call it
 #                                                rather than reimplementing orphan detection.
 #
-# Locking: a claimed directory (mkdir, then an exclusive holder-file create; see wt_lock_claim).
-# Works on macOS + Linux with zero extra binaries (flock is Linux-only). Locks older than 30s whose
-# holder is gone are auto-broken, one reclaimer at a time, so a crashed script can't wedge slot
-# allocation forever.
+# Locking: govern/lib/lock.sh, the one lock primitive (a claimed directory: mkdir, then an
+# exclusive holder-file create). Works on macOS + Linux with zero extra binaries (flock is
+# Linux-only). Locks older than 30s whose holder is gone are auto-broken, one reclaimer at a time,
+# so a crashed script can't wedge slot allocation forever.
 set -uo pipefail
 
 # Derived UNCONDITIONALLY from this file's own location. An inherited WT_ROOT env var is
@@ -59,6 +59,16 @@ fi
 
 WT_REGISTRY="$WT_ROOT/.worktrees/registry.json"
 WT_LOCK="$WT_ROOT/.worktrees/slot-alloc.lock.d"
+
+# The lock primitive lives with the govern libs. A full install always carries it; without it every
+# registry write would run unlocked, so refuse the whole library instead.
+if [ -f "$WT_ROOT/scripts/govern/lib/lock.sh" ]; then
+  # shellcheck source=../../govern/lib/lock.sh
+  . "$WT_ROOT/scripts/govern/lib/lock.sh"
+else
+  echo "worktree registry: $WT_ROOT/scripts/govern/lib/lock.sh is missing; refusing to run the registry unlocked (re-run the shiploop update)." >&2
+  if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 1; else exit 1; fi
+fi
 
 # Highest allocatable slot. Each slot owns a SLOT_PORT_STEP-wide port band
 # (slot * step + base), so raising the ceiling only widens the port space; it does
@@ -99,78 +109,18 @@ wt_registry_write() {
   mv -f "$tmp" "$WT_REGISTRY"
 }
 
-# Exclusive claim of one lock dir: create the dir, then create its `holder` file with noclobber,
-# which bash opens O_EXCL. mkdir alone is not trusted: a mkdir that is not itself exclusive (a Rust
-# coreutils build was observed exiting 0 for two racers on one path) would let both racers hold the
-# lock. Exactly one racer can create the holder file; a loser leaves the dir alone (the winner owns
-# it) and reports not claimed. Same idiom as govern::_lock_claim, mirrored here because this file is
-# installed under scripts/worktree/lib and cannot assume scripts/govern/lib is sourceable.
-# Stamp the holder file with the pid of the shell that is claiming, never `$$`: `$$` keeps the
-# top-level ancestor's pid even inside a subshell, so a claim taken by a subshell recorded its
-# still-living ancestor and pid-liveness reclaim saw the lock as alive for as long as the ancestor
-# ran. The noclobber-create subshell execs sh, so the recorded pid is that of the process which
-# launched it: the claiming shell's own pid, visible even inside a subshell where `$$` cannot see
-# it. `sh` is used rather than `$BASHPID` because bash 3.2, the system bash on macOS, predates
-# BASHPID and this must run on a stock machine. Consume only by redirection: a command
-# substitution would fork its own transient subshell and stamp that pid, which is dead before the
-# claim is ever checked.
-_wt_lock_stamp_holder() { # claimdir
-  ( set -C; exec sh -c 'echo "$PPID"' > "$1/holder" ) 2>/dev/null || return 1
-  return 0
-}
-
-wt_lock_claim() { # dir
-  mkdir "$1" 2>/dev/null || return 1
-  _wt_lock_stamp_holder "$1" || return 1
-  return 0
-}
-
-# mtime age of a path in seconds; 0 when it is absent or unreadable, so a lock released mid-check
-# never reads as stale. GNU stat first (Linux), then BSD (macOS); see govern::_lock_age for the
-# trap this dodges.
-wt_lock_age() { # path
-  local m
-  m="$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0)"
-  m="${m//[!0-9]/}"; [ -n "$m" ] || m=0
-  if [ "$m" -gt 0 ]; then echo $(( $(date +%s) - m )); else echo 0; fi
-}
-
-# Remove a stale lock without letting two waiters both remove it: serialized behind a short-lived
-# exclusive `<lock>.reclaim` claim, with the holder-dead and age checks repeated inside it. A
-# waiter that cannot take the claim returns 1 and goes back to its normal retry. A `.reclaim` left
-# by a reclaimer that died is removed once it is older than 60s. Returns 0 when it removed the lock.
-wt_lock_reclaim() { # dir stale_s
-  local lock="$1" stale="$2" rl="$1.reclaim" ret=1 hpid=""
-  if [ "$(wt_lock_age "$rl")" -gt 60 ]; then rm -rf "$rl" 2>/dev/null || true; fi
-  wt_lock_claim "$rl" || return 1
-  if [ -f "$lock/holder" ]; then hpid="$(tr -dc '0-9' < "$lock/holder" 2>/dev/null || true)"; fi
-  if { [ -z "$hpid" ] || ! kill -0 "$hpid" 2>/dev/null; } && [ "$(wt_lock_age "$lock")" -gt "$stale" ]; then
-    rm -rf "$lock" 2>/dev/null || true
-    ret=0
-  fi
-  rm -rf "$rl" 2>/dev/null || true
-  return "$ret"
-}
-
+# The slot-alloc lock goes through the one lock primitive (govern/lib/lock.sh): claim, stale
+# reclaim behind a `.reclaim` claim, and a wall-clock wait. 10s of 100ms polls; a lock whose holder
+# is gone and that is >30s old gets reclaimed so a crashed caller doesn't permanently block slot
+# allocation.
 wt_registry_with_lock() {
-  mkdir -p "$(dirname "$WT_LOCK")"
-  local tries=0
-  # 100 x 100ms = 10s. A lock whose holder is gone and that is >30s old gets reaped so a crashed
-  # caller doesn't permanently block slot allocation.
-  while ! wt_lock_claim "$WT_LOCK"; do
-    if [ -d "$WT_LOCK" ] && [ "$(wt_lock_age "$WT_LOCK")" -gt 30 ]; then
-      wt_lock_reclaim "$WT_LOCK" 30 && continue
-    fi
-    tries=$((tries + 1))
-    if [ "$tries" -ge 100 ]; then
-      echo "slot-alloc lock timeout after 10s" >&2
-      return 1
-    fi
-    sleep 0.1
-  done
+  if ! govern::lock_acquire "$WT_LOCK" 10 30 0.1; then
+    echo "slot-alloc lock timeout after 10s ($(govern::lock_holder_desc "$WT_LOCK"))" >&2
+    return 1
+  fi
   local ret=0
   "$@" || ret=$?
-  rm -rf "$WT_LOCK" 2>/dev/null || true
+  govern::lock_release "$WT_LOCK"
   return $ret
 }
 

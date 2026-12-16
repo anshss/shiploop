@@ -572,8 +572,13 @@ govern::next_ticket_number() { # [tickets-file] [floor] [seq-file] -> N
   local lock="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
   local got_lock=0
   if [[ "${GOVERN_BOOKKEEP_LOCK_HELD:-0}" != "1" ]]; then
+    # Busy >60s prints no number and returns 1: a number allocated unlocked can collide with a
+    # concurrent writer's, so every caller (an assignment under set -e) stops there instead.
     if govern::lock_acquire "$lock" 60 300; then got_lock=1
-    else govern::log "next_ticket_number: bookkeep lock busy >60s — proceeding (degraded)"; fi
+    else
+      printf '[govern ERROR] next_ticket_number: bookkeep lock %s busy >60s (%s); refusing to allocate a number without it\n' "$lock" "$(govern::lock_holder_desc "$lock")" >&2
+      return 1
+    fi
   fi
   local hwm filemax logmax maxn
   hwm="$( [[ -f "$seq_file" ]] && tr -dc '0-9' < "$seq_file" 2>/dev/null || echo 0)"; hwm="${hwm:-0}"
