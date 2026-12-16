@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# ticket-proposal.sh <N> [tickets-file] — print ticket N's **Proposed solution:** field, or
-# nothing if the ticket carries none yet (absent, or still the filing-time placeholder — filing is
-# not specifying).
+# ticket-proposal.sh <N> [tickets-file]: print ticket N's **Proposed solution:** field, or nothing
+# if the ticket carries none yet (absent, or still the filing-time placeholder: filing is not
+# specifying).
 #
 # A worker's entry point into govern::ticket_proposal (lib/tickets.sh), the one shared
 # implementation. The dispatch packet already carries the whole ticket block, so a

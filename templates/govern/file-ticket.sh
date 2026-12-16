@@ -283,7 +283,7 @@ govern::_ft_verify_appended "$n"
 
 # Commit tickets.md + .ticket-seq and CAS-push to origin/main with rebase-retry, so the filed ticket
 # can never be left uncommitted (and thus clobbered by a concurrent land-resolution.sh run). Mirrors
-# land-resolution.sh's step-4/5. pathspec-scoped commit — never sweeps up unrelated staged changes.
+# land-resolution.sh's step-4/5. The commit is pathspec-scoped, so it never sweeps up unrelated staged changes.
 # No-op outside a git repo (tests/offline; append stays on disk), commits locally but skips the push
 # under GOVERN_NO_PUSH=1 / no origin. A push that still fails after the retries exits 10 and prints no
 # number: the ticket is committed locally but origin/main does not carry it, so a dispatch (which
