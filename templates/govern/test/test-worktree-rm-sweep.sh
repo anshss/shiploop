@@ -10,6 +10,10 @@
 #   4. an old, clean worktree holding a real commit beyond its base is kept (real work, not orphan).
 #   5. a worktree with NO packet at all is outside --sweep's scope: untouched either way.
 #   6. an old, clean worktree whose commit is already on its upstream (a pushed PR branch) is kept.
+#   8. an old, clean worktree whose commit beyond base landed through a squash merge (its dispatch
+#      record's PR MERGED carrying exactly that HEAD) is swept: GitHub's merge record, not ancestry.
+#   9. an old, clean worktree with a process running inside it is kept, the process named: the shape
+#      govern:resolve leaves behind when it keeps a busy worktree.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -31,6 +35,7 @@ REPO_PORTS=("")
 SLOT_PORT_STEP=10
 wsp_repos_csv() { echo alpha; }
 wsp_repo_port() { :; }
+wsp_repo_slug() { printf 'acme/%s' "\$1"; }
 EOF
 
 git -C "$T" init -q -b main
@@ -60,7 +65,7 @@ stamp_packet() { # <worktree-name> <age-seconds-ago>
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 # setup: five worktrees, one per scenario
 # ══════════════════════════════════════════════════════════════════════════════════════════════
-for n in t1 t2 t3 t4 t5 t6 t7; do
+for n in t1 t2 t3 t4 t5 t6 t7 t8 t9; do
   ( cd "$T" && bash "$NEW" "$n" --skip-bootstrap >/dev/null 2>&1 )
 done
 
@@ -90,7 +95,33 @@ printf 'Wall-clock cap: 7200\n' >> "$T/wt/t7/.dispatch-packet.md"
 # t5: no packet at all -> outside --sweep's scope
 rm -f "$T/wt/t5/.dispatch-packet.md" 2>/dev/null
 
-out="$( cd "$T" && GOVERN_SWEEP_MIN_AGE=3600 bash "$RM" --sweep 2>&1 )"
+# t8: old, clean, a commit beyond base that a squash merge landed: ticket 8's record names PR 81,
+# which GitHub reports merged carrying exactly that HEAD -> SWEPT
+stamp_packet t8 7200
+( cd "$T/wt/t8/alpha" && echo landed-work >> file.txt && git commit -qam "landed by squash" )
+head8="$(git -C "$T/wt/t8/alpha" rev-parse HEAD)"
+jq --arg p "$T/wt/t8" '.tickets = {"8": {ticket: 8, primary: 8, worktree: "t8", path: $p, branch: "t8", base: "",
+    prs: [{repo: "alpha", number: 81, url: "u"}]}}' "$T/.worktrees/registry.json" > "$T/reg.tmp" && mv "$T/reg.tmp" "$T/.worktrees/registry.json"
+mkdir -p "$T/bin"
+cat > "$T/bin/gh" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+  *"pr view 81"*) printf '%s' '{"number":81,"state":"CLOSED","mergedAt":"2026-12-01T00:00:00Z","headRefOid":"$head8","baseRefName":"main"}' ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$T/bin/gh"
+
+# t9: old, clean, a process running inside -> KEEP, naming it
+stamp_packet t9 7200
+busy_pid=""
+if command -v lsof >/dev/null 2>&1; then
+  ( cd "$T/wt/t9" && exec sleep 60 ) & busy_pid=$!
+  bg_reap "$busy_pid"
+  sleep 0.3
+fi
+
+out="$( cd "$T" && PATH="$T/bin:$PATH" GOVERN_SWEEP_MIN_AGE=3600 bash "$RM" --sweep 2>&1 )"
 
 assert_eq "$([ -e "$T/wt/t1" ] && echo present || echo gone)" "gone" "1. an old, clean, orphaned worktree is swept"
 assert_contains "$out" "sweeping orphaned worktree 't1'" "1. the sweep announces t1 by name"
@@ -115,5 +146,16 @@ assert_contains "$out" "minimum age" "3. ...and a kept young worktree is told th
 
 assert_eq "$([ -e "$T/wt/t6" ] && echo present || echo gone)" "present" "6. a clean worktree whose commit is already pushed is kept"
 assert_contains "$out" "kept 't6'" "6. the sweep reports t6 as kept"
+
+assert_eq "$([ -e "$T/wt/t8" ] && echo present || echo gone)" "gone" "8. a commit beyond base that landed through the record's squash-merged PR does not keep the worktree"
+
+if [ -n "$busy_pid" ]; then
+  assert_eq "$([ -e "$T/wt/t9" ] && echo present || echo gone)" "present" "9. a worktree with a process running inside is kept"
+  assert_contains "$out" "kept 't9'" "9. the sweep reports t9 as kept"
+  assert_contains "$out" "live process inside: pid $busy_pid (sleep)" "9. ...naming the process"
+  kill "$busy_pid" 2>/dev/null; wait "$busy_pid" 2>/dev/null
+else
+  echo "ok   - 9. SKIPPED (lsof unavailable)"
+fi
 
 assert_done
