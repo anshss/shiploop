@@ -21,6 +21,7 @@ mk_ws_stub "$T"
 mkdir -p "$T/bin/lib" "$T/governor" "$T/sub"
 cp "$ST" "$T/bin/status.sh"
 cp "$DIR/../lib/common.sh" "$T/bin/lib/common.sh"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/bin/lib/"  # common.sh sources both
 [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$T/bin/lib/"
 # Variant with a stubbed per-agent lookup, and a variant with the per-agent lookup removed, so both
 # branches of the status call run whatever the real common.sh defines.

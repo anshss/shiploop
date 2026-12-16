@@ -66,6 +66,7 @@ for _h in "$DIR/../../session-reconcile.sh" "$DIR/../../hooks/session-reconcile.
   [[ -f "$_h" ]] && { cp "$_h" "$T/scripts/session-reconcile.sh"; break; }
 done
 cp "$DIR/../lib/common.sh" "$T/scripts/govern/lib/common.sh"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"  # common.sh sources both
 out="$(env -u GOVERN_RUN bash "$T/scripts/session-reconcile.sh" 2>&1)"
 assert_contains "$out" "queue integrity" "7. session-reconcile.sh warns on a stale copy"
 assert_contains "$out" "deletes live ticket: ## #3" "7. the warning carries the findings"

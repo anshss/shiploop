@@ -28,6 +28,7 @@ printf 'scripts/\nremote/\n' > .gitignore
 PF="$DIR/../preflight-main.sh"
 [[ -f "$PF" ]] || { echo "SKIP: preflight-main.sh not found"; exit 77; }
 mkdir -p "$S/scripts/govern/lib"; cp "$PF" "$S/scripts/govern/"; cp "$DIR/../lib/common.sh" "$S/scripts/govern/lib/"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$S/scripts/govern/lib/"  # common.sh sources both
 echo base > f.txt && git add . && git commit -qm base && git push -q origin main
 git clone -q "$S/remote/origin.git" "$S/remote/pusher" 2>/dev/null
 ( cd "$S/remote/pusher" && git config user.email t@t && git config user.name t )

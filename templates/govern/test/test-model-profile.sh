@@ -241,6 +241,7 @@ mkdir -p "$FAKE/scripts/govern/lib" "$FAKE/queue"
 cp "$GUARD" "$FAKE/scripts/router-posture-guard.sh"
 cp "$STEER" "$FAKE/scripts/advisor-steer-guard.sh"
 cp "$COMMON" "$FAKE/scripts/govern/lib/common.sh"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$FAKE/scripts/govern/lib/"  # common.sh sources both
 for lib in flows pregate landed valjob valpending plan; do [[ -f "$DIR/../lib/$lib.sh" ]] && cp "$DIR/../lib/$lib.sh" "$FAKE/scripts/govern/lib/"; done
 cp "$DS" "$FAKE/scripts/govern/dispatch.sh"
 cat > "$FAKE/queue/tickets.md" <<'TIX'

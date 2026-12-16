@@ -54,6 +54,7 @@ setup_case() {
   cp "$RT" "$t/bin/resolve-ticket.sh"
   cp "$LR" "$t/bin/land-resolution.sh"
   cp "$DIR/../lib/common.sh" "$t/bin/lib/common.sh"
+  cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$t/bin/lib/"  # common.sh sources both
   [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$t/bin/lib/"
   chmod +x "$t/bin"/*.sh
   ( cd "$t" && git add -A && git commit -qm init )
@@ -148,7 +149,8 @@ echo forgotten > "$T4/wt/ticket-9/scripts/extra.txt"
 ( cd "$T4/wt/ticket-9" && git add scripts/extra.txt && git commit -qm "root work never reported" )
 mkdir -p "$T4/.worktrees"
 jq -n --arg root "$T4" \
-  '{slots: {"0": {name: "__main__", path: $root}, "1": {name: "ticket-9", path: ($root + "/wt/ticket-9")}}, nextSlot: 2}' \
+  '{slots: {"0": {name: "__main__", path: $root}, "1": {name: "ticket-9", path: ($root + "/wt/ticket-9")}}, nextSlot: 2,
+    tickets: {"9": {ticket: 9, primary: 9, worktree: "ticket-9", path: ($root + "/wt/ticket-9"), branch: "ticket-9", base: "", prs: []}}}' \
   > "$T4/.worktrees/registry.json"
 
 # lessonPatch (not rootScope) is what makes THIS resolve non-empty — the whole point of the case is

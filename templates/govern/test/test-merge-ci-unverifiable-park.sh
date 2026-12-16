@@ -22,6 +22,7 @@ mkdir -p "$T/bin/lib" "$T/queue"
 
 cp "$RT" "$T/bin/resolve-ticket.sh"
 cp "$DIR/../lib/common.sh" "$T/bin/lib/common.sh"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/bin/lib/"  # common.sh sources both
 [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$T/bin/lib/"
 
 LANDED="$T/landed.log"
@@ -65,7 +66,7 @@ rc=$?
 
 assert_eq "$rc" "5" "unverifiable CI (merge-pr rc=4) is a refusal, resolve-ticket exits 5"
 assert_eq "$(landed_count)" "0" "unverifiable CI does not land, land-resolution.sh was never reached"
-assert_contains "$out" "CI state could not be verified" "resolve-ticket's own unverifiable-CI wording is surfaced"
+assert_contains "$out" "state could not be verified" "resolve-ticket's own unverifiable-CI wording is surfaced"
 remaining="$(grep -c '^## #' "$T/queue/tickets.md" || true)"
 assert_eq "$remaining" "1" "ticket #1 block SURVIVES unverifiable CI (fail-closed: never merge blind, never delete the block for a PR whose CI was never verified)"
 

@@ -39,6 +39,7 @@ printf 'META_NAME=doctor-health2\nROOT_PM=npm\nwsp_repo_port() { :; }\n' >> "$T2
 mkdir -p "$T2/scripts/worktree/lib" && cp "$DIR/../../worktree/lib/registry.sh" "$T2/scripts/worktree/lib/registry.sh"
 mkdir -p "$T2/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T2/scripts/govern/lib/"  # registry.sh sources lock.sh
 mkdir -p "$T2/scripts/govern/lib" && cp "$DIR/../lib/common.sh" "$T2/scripts/govern/lib/common.sh"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T2/scripts/govern/lib/"  # common.sh sources both
 cp "$DIR/../../doctor.sh" "$T2/scripts/doctor.sh"
 cp "$DIR/../../lib/hub-resolve.sh" "$T2/scripts/lib/hub-resolve.sh" 2>/dev/null || true
 ( cd "$T2" && git init -q -b main && git config user.email t@t && git config user.name t \
