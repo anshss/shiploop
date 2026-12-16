@@ -108,7 +108,6 @@ assert_contains "$out" 'subagent_type: "worker"' "1. the Agent call names the wo
 assert_contains "$out" 'name: "worker-7"' "1. the Agent call names worker-<N>"
 assert_contains "$out" "Resolve #7. Read your packet at $CASE_T/wt/t7/.dispatch-packet.md first and follow it." "1. the prompt is the packet line"
 assert_not_contains "$out" "model:" "1. sonnet is the default: no model param in the call"
-assert_contains "$(cat "$CASE_T/wt/t7/.dispatch-packet.md")" "Model: sonnet" "1. the packet records Model: sonnet"
 rm -rf "$CASE_T"
 
 # 2. --model opus
@@ -116,7 +115,6 @@ setup_case
 out="$(run_ds 7 --model opus)"; rc=$?
 assert_eq "$rc" "0" "2. dispatch --model opus exits 0"
 assert_contains "$out" 'model: "opus",' "2. the printed call carries the opus model param"
-assert_contains "$(cat "$CASE_T/wt/t7/.dispatch-packet.md")" "Model: opus" "2. the packet records Model: opus"
 rm -rf "$CASE_T"
 
 # 3. skip passes through, no packet written

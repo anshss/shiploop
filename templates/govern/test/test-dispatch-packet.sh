@@ -3,7 +3,7 @@
 # into a prompt or re-derived by the worker.
 #
 #   1. single ticket: worktree created (named t<N>), packet written with the ticket block verbatim,
-#      the Advisor-consult budget line, the Worktree line; stdout is exactly the packet path then
+#      the Worktree line; stdout is exactly the packet path then
 #      the one-line dispatch prompt.
 #   2. --adopt reuse: a second call for the SAME tickets does not error on "path already exists"
 #      and reuses the same packet path.
@@ -99,10 +99,22 @@ pcontent1="$(cat "$packet1")"
 assert_contains "$pcontent1" "## Ticket #7" "1. the packet names ticket #7"
 assert_contains "$pcontent1" "tighten the alpha retry ladder" "1. the ticket's own heading is in the packet"
 assert_contains "$pcontent1" "cap it at three" "1. the Proposed solution is in the packet verbatim"
-assert_contains "$pcontent1" "Advisor-consult budget for #7: 1" "1. the stated-grade budget (1) is precomputed for the worker"
+assert_not_contains "$pcontent1" "Advisor-consult" "1. the packet carries no advisor-consult budget line"
 assert_contains "$pcontent1" "Worktree: $CASE_T/wt/t7" "1. the worktree path is in the packet"
 assert_not_contains "$pcontent1" "GOVERN_BATCH_MEMBER_TURNS" "1. a single-ticket packet carries no batch-turns line"
 assert_not_contains "$pcontent1" "Wall-clock cap" "1. the packet carries no wall-clock cap line"
+assert_not_contains "$pcontent1" "Operator rules" "1. a workspace whose preferences.md holds only the seed text adds no Operator rules section"
+assert_not_contains "$pcontent1" "Created:" "1. the packet has no Created: line (the PACKET-CREATED stamp carries the time)"
+assert_not_contains "$pcontent1" "Role:" "1. the packet has no Role: line"
+rm -rf "$CASE_T"
+
+# 1b. an answered escalation's rule line reaches the packet under "## Operator rules"
+setup_case
+mkdir -p "$CASE_T/governor"
+printf '# Governor preferences\n\nseed text only\n\n## Auto-added rules (from answered escalations)\n- (#5, 2026-12-01) never rotate the staging key\n' > "$CASE_T/governor/preferences.md"
+out1b="$(run_dp 7)"; packet1b="$(printf '%s\n' "$out1b" | sed -n '1p')"
+assert_contains "$(cat "$packet1b")" "## Operator rules" "1b. a rule line adds the Operator rules section"
+assert_contains "$(cat "$packet1b")" "never rotate the staging key" "1b. ...carrying the rule"
 rm -rf "$CASE_T"
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════
@@ -129,7 +141,7 @@ pcontent3="$(cat "$packet3")"
 assert_contains "$pcontent3" "## Ticket #7" "3. ticket #7's block is in the packet"
 assert_contains "$pcontent3" "## Ticket #8" "3. ticket #8's block is in the packet too"
 assert_contains "$pcontent3" "log every retry attempt" "3. #8's own heading is present"
-assert_contains "$pcontent3" "Advisor-consult budget for #8: 3" "3. #8's open-grade budget (3) is precomputed"
+assert_not_contains "$pcontent3" "Advisor-consult" "3. a multi-ticket packet carries no budget line either"
 assert_contains "$pcontent3" "GOVERN_BATCH_MEMBER_TURNS: 60" "3. a multi-ticket packet carries the batch-turns default"
 rm -rf "$CASE_T"
 

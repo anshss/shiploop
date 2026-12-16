@@ -67,7 +67,7 @@ setup_case; T2="$CASE_T"
 out="$(run_rt "$T2" -)"; rc=$?
 assert_eq "$([ "$rc" -ne 0 ] && echo y || echo n)" "y" "2. no stdin and no file: refused"
 assert_contains "$out" "$T2/governor/reports/9.json" "2. the refusal names the report file"
-assert_contains "$out" "{ status, pr: { repo, number, url } | number, validation, newTickets[] }" "2. the refusal names the expected shape"
+assert_contains "$out" "{ status, prs: [{ repo, number, url }], validation, newTickets[] }" "2. the refusal names the expected shape"
 if block_present "$T2"; then assert_eq present present "2. the queue block is untouched"
 else assert_eq absent present "2. the queue block is untouched"; fi
 rm -rf "$T2"
@@ -94,5 +94,25 @@ out="$(run_rt "$T5" -)"; rc=$?
 assert_eq "$([ "$rc" -ne 0 ] && echo y || echo n)" "y" "5. a non-JSON report file is refused"
 assert_contains "$out" "$T5/governor/reports/9.json" "5. the refusal names the file"
 rm -rf "$T5"
+
+# 6. the PR list is read the same whichever of `pr`, `prs` or both the report carries
+for shape in '"pr":{"repo":"alpha","number":5,"url":"u"}' '"prs":[{"repo":"alpha","number":5,"url":"u"}]' '"pr":{"repo":"alpha","number":5,"url":"u"},"prs":[{"repo":"alpha","number":5,"url":"u"}]'; do
+  got="$( T6="$(mktemp -d)"; mk_ws_stub "$T6"; source "$DIR/../lib/common.sh"; govern::report_prs - <<<"{\"status\":\"resolved\",$shape}" | tr -d '\n'; rm -rf "$T6" )"
+  assert_eq "$got" '{"repo":"alpha","number":5,"url":"u"}' "6. report_prs reads one PR from: $shape"
+done
+
+# 7. a parked report's escalation is printed; doneWhen and mainCheckout are printed beside the ticket's clauses
+setup_case; T7="$CASE_T"
+out="$(run_rt "$T7" '{"status":"parked","escalation":{"title":"stuck","reason":"needs a credential","question":"who holds it?"}}')"; rc=$?
+assert_eq "$rc" "2" "7. a parked report exits 2"
+assert_contains "$out" "needs a credential" "7. the parked report's escalation is printed"
+rm -rf "$T7"
+setup_case; T8="$CASE_T"
+out="$(run_rt "$T8" '{"status":"resolved","doneWhen":[{"clause":"it lands","verdict":"met","evidence":"PR 5"}],"mainCheckout":["targets/x.json"]}')"; rc=$?
+assert_eq "$rc" "0" "8. a report with doneWhen and mainCheckout still resolves"
+assert_contains "$out" "[met] it lands -- PR 5" "8. the doneWhen verdict is printed"
+assert_contains "$out" "Done-when clauses" "8. ...beside the ticket's clauses"
+assert_contains "$out" "targets/x.json" "8. the mainCheckout path is printed"
+rm -rf "$T8"
 
 assert_done

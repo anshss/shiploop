@@ -136,7 +136,7 @@ sed -i.bak 's/5/3/' "$CASE_T/alpha/retry.conf" 2>/dev/null || sed -i '' 's/5/3/'
 rm -f "$CASE_T/alpha/retry.conf.bak"
 run_ship 7; rc1=$SHIP_RC; out1="$SHIP_OUT"
 assert_eq "$rc1" "0" "1. ship exits 0 on a clean sub-repo change"
-assert_eq "$(jq -r '.pr.repo' <<<"$out1" 2>/dev/null)" "alpha" "1. the report names the repo"
+assert_eq "$(jq -r '.prs[0].repo' <<<"$out1" 2>/dev/null)" "alpha" "1. the report names the repo"
 assert_eq "$(jq -r '.prs | length' <<<"$out1" 2>/dev/null)" "1" "1. exactly one PR in .prs"
 assert_eq "$(git -C "$CASE_T/alpha" log -1 --format=%s)" "tighten the alpha retry ladder" "1. commit subject is the ticket's own heading"
 pushed_branch1="$(jq -r '.[0].headRefName' "$CASE_LOG")"
@@ -155,7 +155,7 @@ run_ship 7; rc2b=$SHIP_RC; out2b="$SHIP_OUT"
 n_after_second="$(jq 'length' "$CASE_LOG")"
 assert_eq "$rc2b" "0" "2. a re-run with nothing new still exits 0"
 assert_eq "$n_after_second" "$n_after_first" "2. no duplicate PR was opened"
-assert_eq "$(jq -r '.pr.number' <<<"$out2a")" "$(jq -r '.pr.number' <<<"$out2b")" "2. the SAME pr number is reported both times"
+assert_eq "$(jq -r '.prs[0].number' <<<"$out2a")" "$(jq -r '.prs[0].number' <<<"$out2b")" "2. the SAME pr number is reported both times"
 rm -rf "$CASE_T"
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════
@@ -212,7 +212,7 @@ mkdir -p "$CASE_T/scripts"
 echo "root work" > "$CASE_T/scripts/rootwork.txt"
 run_ship --add scripts/rootwork.txt 7; rc4=$SHIP_RC; out4="$SHIP_OUT"
 assert_eq "$rc4" "0" "4. a root-only change ships cleanly"
-assert_eq "$(jq -r '.pr' <<<"$out4")" "null" "4. no PR for a root-only change"
+assert_eq "$(jq -r '.prs[0]' <<<"$out4")" "null" "4. no PR for a root-only change"
 assert_eq "$(jq -r '.prs | length' <<<"$out4")" "0" "4. .prs is empty for a root-only change"
 root_worktree_name="$(jq -r '.rootScope.worktree' <<<"$out4")"
 assert_eq "$root_worktree_name" "$(basename "$CASE_T")" "4. rootScope.worktree names the worktree"
@@ -278,7 +278,7 @@ setup_case
 echo "retry = 3" > "$CASE_T/alpha/retry.conf"
 run_ship 7; rc7a=$SHIP_RC; out7a="$SHIP_OUT"
 assert_eq "$rc7a" "0" "7. first ship opens the PR"
-pr7="$(jq -r '.pr.number' <<<"$out7a")"
+pr7="$(jq -r '.prs[0].number' <<<"$out7a")"
 # Squash-land the branch: origin/main gains a DIFFERENT commit whose tree is byte-identical to
 # the branch tip. Ancestry is severed but the content landed; the PR is merged. Plumbing only
 # (commit-tree against the bare-side ref) so the working clone never moves off its branch.
@@ -291,7 +291,7 @@ git -C "$CASE_T/alpha" fetch -q origin
 mark_pr_merged "$pr7"
 run_ship 7; rc7b=$SHIP_RC; out7b="$SHIP_OUT"
 assert_eq "$rc7b" "0" "7. the re-run against the squash-landed repo still exits 0"
-assert_eq "$(jq -r '.pr' <<<"$out7b")" "null" "7. no PR for the squash-landed repo"
+assert_eq "$(jq -r '.prs[0]' <<<"$out7b")" "null" "7. no PR for the squash-landed repo"
 assert_eq "$(jq -r '.prs | length' <<<"$out7b")" "0" "7. .prs is empty for the squash-landed repo"
 assert_eq "$(jq 'length' "$CASE_LOG")" "1" "7. no duplicate PR was opened"
 assert_contains "$SHIP_ERR" "skipping push and PR" "7. the skip is logged with its reason"
@@ -302,7 +302,7 @@ setup_case
 echo "retry = 3" > "$CASE_T/alpha/retry.conf"
 run_ship 7; rc7ba=$SHIP_RC; out7ba="$SHIP_OUT"
 assert_eq "$rc7ba" "0" "7b. first ship opens the PR"
-pr7b="$(jq -r '.pr.number' <<<"$out7ba")"
+pr7b="$(jq -r '.prs[0].number' <<<"$out7ba")"
 mark_pr_merged "$pr7b"
 # main gains a human-EDITED version of the change (retry = 4): the branch's tree now differs
 # from origin/main, but the merged PR already carries the branch's work.
@@ -315,7 +315,7 @@ git -C "$CASE_T/alpha" push -q origin "$d7:refs/heads/main"
 git -C "$CASE_T/alpha" fetch -q origin
 run_ship 7; rc7bb=$SHIP_RC; out7bb="$SHIP_OUT"
 assert_eq "$rc7bb" "0" "7b. the re-run still exits 0"
-assert_eq "$(jq -r '.pr' <<<"$out7bb")" "null" "7b. no PR when a merged PR already carries the branch"
+assert_eq "$(jq -r '.prs[0]' <<<"$out7bb")" "null" "7b. no PR when a merged PR already carries the branch"
 assert_eq "$(jq 'length' "$CASE_LOG")" "1" "7b. no duplicate PR was opened"
 assert_contains "$SHIP_ERR" "merged PR" "7b. the skip is logged with its reason"
 rm -rf "$CASE_T"
@@ -325,7 +325,7 @@ setup_case
 echo "retry = 3" > "$CASE_T/alpha/retry.conf"
 run_ship 7; rc7ca=$SHIP_RC; out7ca="$SHIP_OUT"
 assert_eq "$rc7ca" "0" "7c. first ship opens the PR"
-pr7c="$(jq -r '.pr.number' <<<"$out7ca")"
+pr7c="$(jq -r '.prs[0].number' <<<"$out7ca")"
 git -C "$CASE_T/alpha" fetch -q origin
 blob4c="$(printf 'retry = 4\n' | git -C "$CASE_T/alpha" hash-object -w --stdin)"
 tree4c="$(printf '100644 blob %s\tretry.conf\n' "$blob4c" | git -C "$CASE_T/alpha" mktree)"
@@ -335,7 +335,7 @@ git -C "$CASE_T/alpha" push -q origin "$d7c:refs/heads/main"
 git -C "$CASE_T/alpha" fetch -q origin
 run_ship 7; rc7cb=$SHIP_RC; out7cb="$SHIP_OUT"
 assert_eq "$rc7cb" "0" "7c. the re-run still exits 0"
-assert_eq "$(jq -r '.pr.number' <<<"$out7cb")" "$pr7c" "7c. the open PR is reused, not duplicated"
+assert_eq "$(jq -r '.prs[0].number' <<<"$out7cb")" "$pr7c" "7c. the open PR is reused, not duplicated"
 assert_eq "$(jq 'length' "$CASE_LOG")" "1" "7c. no duplicate PR was opened"
 rm -rf "$CASE_T"
 
