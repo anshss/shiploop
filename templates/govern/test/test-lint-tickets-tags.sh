@@ -76,14 +76,17 @@ out="$(bash "$LINT" "$T/clean.md" 2>/dev/null)"; rc=$?
 assert_eq "$rc" "0" "a clean file passes the lint"
 assert_eq "$out" "" "a clean file prints no fault lines"
 
-# Sweep-hook ROUTING: a severity-only fault must reach the operator under the SEVERITY remedy
-# (delete the dead second copy), never under the heading remedy (renumber).
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"scripts/govern/file-ticket.sh x Low"}}]}}' > "$T/tr.jsonl"
+sweep_payload() { printf '{"session_id":"%s","stop_hook_active":false,"cwd":"%s","transcript_path":"%s/tr.jsonl"}' "$1" "$T" "$T"; }
+
+# Sweep-hook ROUTING: the tagged lint line for each fault reaches the block (the hook names the
+# fault, the tag says which one) when a session fact blocks.
 mkdir -p "$T/queue"
 cp "$T/sev.md" "$T/queue/tickets.md"
-hook_out="$(printf '{"session_id":"srout","stop_hook_active":false,"cwd":"%s"}' "$T" \
+hook_out="$(sweep_payload srout \
   | META_ROOT="$T" bash "$SWEEP" 2>/dev/null)"
-assert_contains "$hook_out" "two **Severity:** fields" "the sweep hook routes a severity fault under the SEVERITY remedy"
-if printf '%s' "$hook_out" | grep -q "Renumber the LATER duplicate"; then
+assert_contains "$hook_out" "SEVERITY #" "the sweep hook reports a severity fault under its SEVERITY tag"
+if printf '%s' "$hook_out" | grep -q "HEADING #"; then
   echo "FAIL - sweep hook offered the renumber remedy for a severity-only fault"; ASSERT_FAILS=$((ASSERT_FAILS+1))
 else
   echo "ok   - sweep hook does NOT offer the renumber remedy for a severity-only fault"
@@ -91,15 +94,15 @@ fi
 
 # And a heading fault gets the renumber remedy (negative control).
 cp "$T/head.md" "$T/queue/tickets.md"
-hook_out="$(printf '{"session_id":"hrout","stop_hook_active":false,"cwd":"%s"}' "$T" \
+hook_out="$(sweep_payload hrout \
   | META_ROOT="$T" bash "$SWEEP" 2>/dev/null)"
-assert_contains "$hook_out" "Renumber the LATER duplicate" "the sweep hook routes a heading fault under the renumber remedy"
+assert_contains "$hook_out" "HEADING #" "the sweep hook reports a heading fault under its HEADING tag"
 
 # And a FIELD fault gets the de-bullet remedy, never the untagged fallback.
 cp "$T/field.md" "$T/queue/tickets.md"
-hook_out="$(printf '{"session_id":"frout","stop_hook_active":false,"cwd":"%s"}' "$T" \
+hook_out="$(sweep_payload frout \
   | META_ROOT="$T" bash "$SWEEP" 2>/dev/null)"
-assert_contains "$hook_out" "bullet-prefixed field marker" "the sweep hook routes a field fault under the de-bullet remedy"
+assert_contains "$hook_out" "FIELD #" "the sweep hook reports a field fault under its FIELD tag"
 if grep -q "untagged fault" <<<"$hook_out"; then
   echo "FAIL - sweep hook called a FIELD fault untagged"; ASSERT_FAILS=$((ASSERT_FAILS+1))
 else
@@ -140,15 +143,15 @@ assert_eq "$out" "" "a fenced heading above seq prints no SEQ line"
 # the seq file to the live max), never the untagged fallback and never the duplicate-heading remedy.
 printf '1\n' > "$T/governor/.ticket-seq"   # the no-seq case above removed it; the routing case needs a live seq
 cp "$T/seqmd.md" "$T/queue/tickets.md"
-hook_out="$(printf '{"session_id":"qrout","stop_hook_active":false,"cwd":"%s"}' "$T" \
+hook_out="$(sweep_payload qrout \
   | META_ROOT="$T" bash "$SWEEP" 2>/dev/null)"
-assert_contains "$hook_out" "numbered above governor/.ticket-seq" "the sweep hook routes a SEQ fault under the allocator remedy"
+assert_contains "$hook_out" "SEQ #" "the sweep hook reports a SEQ fault under its SEQ tag"
 if grep -q "untagged fault" <<<"$hook_out"; then
   echo "FAIL - sweep hook called a SEQ fault untagged"; ASSERT_FAILS=$((ASSERT_FAILS+1))
 else
   echo "ok   - sweep hook does NOT report a SEQ fault as untagged"
 fi
-if grep -q "Renumber the LATER duplicate" <<<"$hook_out"; then
+if grep -q "HEADING #" <<<"$hook_out"; then
   echo "FAIL - sweep hook offered the renumber remedy for a SEQ-only fault"; ASSERT_FAILS=$((ASSERT_FAILS+1))
 else
   echo "ok   - sweep hook does NOT offer the renumber remedy for a SEQ-only fault"

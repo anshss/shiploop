@@ -70,7 +70,7 @@ print(json.dumps({"session_id": sys.argv[1], "prompt": sys.argv[2]}))
 ' "$sid" "$prompt" | bash "$root/scripts/router-posture-reminder.sh" 2>/dev/null
 }
 
-DEFAULT_MARK='Ticket work the operator asked for (they name tickets or say go; a `## #N` block'
+DEFAULT_MARK='Ticket work the operator asked for goes to a worker'
 
 if [ -n "$PROP_SRC" ]; then
   echo "with a reachable scaffolded workspace + ticket-proposal.sh"
@@ -110,6 +110,16 @@ else
   ok "SKIP-noted: not testable in this layout (see SKIP message above)"
 fi
 
+echo "notification turns and resolved tickets"
+out="$(run n1 "<task-notification><task-id>abc</task-id>resolve ticket #501 end to end</task-notification>")"
+[ -z "$out" ] && ok "6a. a <task-notification> turn gets no banner" || bad "6a. a notification turn got a banner: ${out:0:100}"
+out="$(run n1 "now resolve ticket #501 end to end")"
+[ -n "$out" ] && ok "6b. ...and it did not spend the once-per-session marker" || bad "6b. the notification spent the marker"
+out="$(run n2 "SYSTEM NOTIFICATION: ticket #501 resolve")"
+[ -z "$out" ] && ok "6c. a SYSTEM NOTIFICATION turn gets no banner" || bad "6c. a system notification got a banner"
+out="$(run n3 "Please resolve ticket #999 end to end.")"
+case "$out" in *"#999 has no"*) bad "6d. a ticket with no heading in the queue (resolved and deleted) was named as having no proposal" ;; *) ok "6d. a ticket absent from the queue is never reported as lacking a proposal" ;; esac
+
 echo "degrades gracefully with no scaffolded workspace reachable at all"
 NOWS="$T/no-workspace"
 mkdir -p "$NOWS/scripts"
@@ -137,13 +147,13 @@ if [ -n "$PROP_SRC" ] && [ -d "$PROFILE_SRC" ]; then
   mkdir -p "$FAKE/scripts/lib/model-profiles"; cp "$PROFILE_SRC/"*.conf "$FAKE/scripts/lib/model-profiles/"
   out="$(SHIPLOOP_MODEL_PROFILE=glm run s9 "hello")"
   case "$out" in
-    *'`lookup` (single-fact, glm-5.3-flash, capped at your model) or `investigator` (multi-file diagnosis, glm-5.4, capped at your model) agent types when they fit. Any other agent type runs on your own model, and a `Model: <id>` first prompt line picks any family model, up or down.'*) ok "9. under the glm profile the banner names glm models, capped, and says where other types run" ;;
+    *'`lookup` (single-fact, glm-5.3-flash, capped at your model) or `investigator` (multi-file diagnosis, glm-5.4, capped at your model). Any other agent type runs on your own model, and a `Model: <id>` first prompt line picks any family model, up or down.'*) ok "9. under the glm profile the banner names glm models, capped, and says where other types run" ;;
     *) bad "9. expected glm labels in the banner, got: $(printf '%s' "$out" | grep -o 'reaching for.\{0,300\}')" ;;
   esac
   case "$out" in *haiku*|*sonnet*) bad "9b. a profile banner must name no Claude alias" ;; *) ok "9b. no Claude alias under a profile" ;; esac
   out="$(env -u SHIPLOOP_MODEL_PROFILE bash -c 'printf "{\"session_id\":\"s10\",\"prompt\":\"hello\"}" | bash "$0"' "$FAKE/scripts/router-posture-reminder.sh")"
   case "$out" in
-    *'`lookup` (single-fact, haiku) or `investigator` (multi-file diagnosis, sonnet) agent types when they fit. Multi-stage'*) ok "10. with no profile the labels are the Claude aliases, as before" ;;
+    *'`lookup` (single-fact, haiku) or `investigator` (multi-file diagnosis, sonnet). Wrap test/build'*) ok "10. with no profile the labels are the Claude aliases, as before" ;;
     *) bad "10. expected the unchanged alias labels, got: ${out:0:120}" ;;
   esac
   out="$(SHIPLOOP_MODEL_PROFILE=nosuch run s11 "hello")"

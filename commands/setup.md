@@ -51,7 +51,7 @@ Workspace layout scaffold.sh produces:
   package.json            scripts/lib/workspace.sh        queue/tickets.md
   .gitignore              scripts/lib/{workspace,session-state,preflight,githooks}.sh
   .worktrees/.gitkeep     scripts/{doctor,dev,sync,tail}.sh   queue/tickets-parked.md
-  governor/*.md           scripts/{check-main-on-main,ticket-sweep-reminder,session-snapshot,router-posture-*}.sh
+  governor/*.md           scripts/{check-main-on-main,ticket-sweep-reminder,router-posture-*}.sh
   .claude/settings.json   scripts/worktree/*  + worktree/lib/registry.sh
   .claude/commands/*.md   scripts/govern/*    + govern/lib/common.sh
   CLAUDE.md               learnings.md                    .githooks/{pre-push,prepare-commit-msg}
@@ -466,7 +466,7 @@ Build a `component | status` table (`present (current)` / `present (outdated)` /
 | agents | `.claude/agents/{worker,lookup,investigator}.md` present (tracked by `--diff-only`) |
 | workflows | `.claude/workflows/*.js` + bundled `.claude/skills/*/SKILL.md` (tracked by `--diff-only`) |
 | govern | `scripts/govern/` + `governor/` present |
-| hooks | `scripts/{check-main-on-main,ticket-sweep-reminder,session-snapshot,router-posture-*}.sh` + `.claude/settings.json` wiring |
+| hooks | `scripts/{check-main-on-main,ticket-sweep-reminder,router-posture-*}.sh` + `.claude/settings.json` wiring |
 | githooks | `.githooks/{pre-push,prepare-commit-msg}` + `core.hooksPath == .githooks` |
 
 ### B2 — Offer upgrades

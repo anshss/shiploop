@@ -7,7 +7,7 @@
 # the queue existed only locally (2026-11-24 dispatch wave). The contract pinned here:
 #
 #   1. a block PRESENT on origin never emits a resolved-skip: it proceeds (or hits a later gate).
-#   2. a block absent from origin prints ONE explicit resolved-unverified line — the same single
+#   2. a block absent from origin proceeds with ONE stderr warning naming origin/main — the same single
 #      message whether or not the ticket carries any (now-retired) fingerprint field; it is never
 #      a bare drop.
 #   6. the merged-PR mirror probe: an OPEN block whose PR is already MERGED on origin skips as
@@ -112,10 +112,10 @@ assert_eq "$(printf '%s\n' "$out70" | grep -c .)" "1" "1. the verdict is exactly
 
 # ── 2. absent block: ONE explicit resolved-unverified line, whatever the body once carried ───────
 out74="$(run_pdc 74)"
-assert_contains "$out74" "skip" "2. a block absent from origin skips (no worker burned on a guess)"
-assert_contains "$out74" "resolved-unverified" "2. ...the verdict says resolved-UNVERIFIED"
-assert_contains "$out74" "origin/main" "2. ...and the verdict names origin/main"
-assert_eq "$(printf '%s\n' "$out74" | grep -c .)" "1" "2. ...and it is exactly one message line"
+err74="$( cd "$W" && GOVERN_NO_PUSH=0 bash "$PDC" 74 2>&1 >/dev/null )"
+assert_eq "$out74" "proceed" "2. a block absent from origin still proceeds (the advisor decides)"
+assert_contains "$err74" "warning" "2. ...with a warning on stderr"
+assert_contains "$err74" "origin/main" "2. ...that names origin/main"
 
 # ── 6. the merged-PR mirror probe ────────────────────────────────────────────────────────────────
 cat > "$S/gh" <<'STUB'

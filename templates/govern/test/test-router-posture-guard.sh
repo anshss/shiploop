@@ -37,12 +37,12 @@ print(json.dumps({
 
 PL="$TMPDIR/payload.json"
 
-# ── 1. Without GOVERN_RUN, the regex DOES substring-match inside the wrapped command, proving
-#        the false positive is real, not hypothetical.
+# ── 1. A command already wrapped in verify-filter is silent for the driver too: the runner is not
+#        the command word of its stage.
 payload 'verify-filter.sh -- npm run build' "$PL"
 out="$(env -u GOVERN_RUN bash "$GUARD" < "$PL")"
-assert_contains "$out" "ROUTER POSTURE" \
-  "no GOVERN_RUN: verify-filter-wrapped 'npm run build' trips the regex (false positive, confirmed)"
+assert_eq "$out" "" "no GOVERN_RUN: a verify-filter-wrapped 'npm run build' is silent"
+payload 'npm run dev' "$PL"
 
 # ── 2. Under GOVERN_RUN=1 (a dispatch worker running its own mandated validation command), the
 #        guard exits silently before the regex is ever evaluated: the false positive above never
@@ -62,7 +62,7 @@ assert_eq "$out" "" "no GOVERN_RUN + unrelated command: silent (nothing to warn 
 PROFILES="$DIR/../../lib/model-profiles"
 [ -d "$PROFILES" ] || PROFILES="$GOVERN_HOOKS_DIR/lib/model-profiles"
 if [ -d "$PROFILES" ]; then
-  payload 'npm run build' "$PL"
+  payload 'npm run dev' "$PL"
   out="$(env -u GOVERN_RUN -u SHIPLOOP_MODEL_PROFILE bash "$GUARD" < "$PL")"
   assert_contains "$out" "(haiku=mechanical, sonnet=search/edits, inherit=judgment-heavy)" \
     "4. no profile: the inline-work advice is today's alias table"
@@ -72,5 +72,22 @@ if [ -d "$PROFILES" ]; then
   assert_contains "$out" "Model: <id>" "4. glm profile: the advice says how a model is picked by name"
   case "$out" in *haiku*|*sonnet*) assert_eq "alias" "none" "4. glm profile: no Claude alias in the advice" ;; *) assert_eq "none" "none" "4. glm profile: no Claude alias in the advice" ;; esac
 fi
+
+# -- 5. A worker's own tool call (the payload carries agent_id) gets no inline-work warning, even when
+#       its transcript_path is the parent session's.
+python3 -c '
+import json
+print(json.dumps({"tool_name": "Bash", "transcript_path": "/tmp/sess/transcript.jsonl", "session_id": "wk1",
+  "agent_id": "a1b2c3", "agent_type": "worker", "tool_input": {"command": "npm run dev"}}))
+' > "$PL"
+out="$(env -u GOVERN_RUN bash "$GUARD" < "$PL")"
+assert_eq "$out" "" "5. a subagent's tool call (agent_id present) is silent"
+python3 -c '
+import json
+print(json.dumps({"tool_name": "Bash", "transcript_path": "/tmp/sess/transcript.jsonl", "session_id": "wk2",
+  "tool_input": {"command": "npm run dev"}}))
+' > "$PL"
+out="$(env -u GOVERN_RUN bash "$GUARD" < "$PL")"
+assert_contains "$out" "ROUTER POSTURE" "5. the same call from the driver (no agent_id) is advised (negative control)"
 
 assert_done

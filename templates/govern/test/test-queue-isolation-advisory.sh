@@ -25,19 +25,16 @@ mk_main() {
   echo "$T"
 }
 
-# Run the Stop hook against sandbox <T> with a fresh session id. No SessionStart baseline
-# exists, so did_code_work falls back to the absolute check: an UNcommitted queue/tickets.md
-# (which every case below writes) counts as this-session work → the hook fires and we can
-# inspect the reconcile reason. Private TMPDIR per call so the once-per-session marker never
-# collides across cases. Point GOVERN_WS_ROOT at the sandbox (same reason test-ticket-sweep.sh
-# does): otherwise the dangling-validation-ref lint's common.sh defaults WS_ROOT to
-# the template repo, fails to source its (absent) scripts/lib/workspace.sh, and captures that
-# source-error noise as a spurious "evidence summary MISSING" block BEFORE the reconcile+advisory
-# path — masking the advisory (a layout gotcha).
-sweep() { # <T> <session_id>
-  local td; td="$(mktemp -d)"
-  printf '{"session_id":"%s","cwd":"%s/main","stop_hook_active":false}' "$2" "$1" \
-    | META_ROOT="$1/main" GOVERN_WS_ROOT="$1/main" TMPDIR="$td" bash "$SWEEP"
+# Run the Stop hook against sandbox <T> for a session whose transcript shows file-ticket.sh filing
+# the tickets named in <filed...>. A ticket the session never touched is never named in the note.
+sweep() { # <T> <session_id> <filed-number>...
+  local root="$1" sid="$2" td tr n; shift 2; td="$(mktemp -d)"; tr="$root/tr.jsonl"
+  python3 -c 'import json; print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"scripts/govern/file-ticket.sh x Low"}}]}}))' > "$tr"
+  for n in "$@"; do
+    python3 -c 'import json,sys; print(json.dumps({"type":"user","message":{"content":[{"type":"tool_result","content":"[govern] file-ticket: filed #"+sys.argv[1]+" - x"}]}}))' "$n" >> "$tr"
+  done
+  printf '{"session_id":"%s","cwd":"%s/main","transcript_path":"%s","stop_hook_active":false}' "$sid" "$root" "$tr" \
+    | META_ROOT="$root/main" GOVERN_WS_ROOT="$root/main" TMPDIR="$td" bash -x "$SWEEP" 2>&1
 }
 
 assert_not_contains() { # haystack needle message
@@ -63,9 +60,9 @@ cat > "$T/main/queue/tickets.md" <<'EOF'
 **Severity:** LOW
 **Observed:** has no Where line at all.
 EOF
-out="$(sweep "$T" iso1)"
-assert_contains     "$out" '"decision":"block"'  "hook fires (dirty tickets.md → this-session work)"
-assert_contains     "$out" 'QUEUE ISOLATION'     "out-of-scope ticket surfaces the isolation advisory"
+out="$(sweep "$T" iso1 10 11 12)"
+assert_contains     "$out" '"decision": "block"' "hook fires (the session filed tickets)"
+assert_contains     "$out" 'Out of scope'        "out-of-scope ticket surfaces the isolation note"
 assert_contains     "$out" '#11'                 "the external-tool ticket #11 is named in the advisory"
 assert_not_contains "$out" '#10'                 "the in-scope sub-repo ticket #10 is NOT flagged"
 assert_not_contains "$out" '#12'                 "the Where-less ticket #12 is NOT flagged"
@@ -86,8 +83,14 @@ cat > "$T/main/queue/tickets.md" <<'EOF'
 ## #22 — no Where
 **Observed:** nothing targetable.
 EOF
-out="$(sweep "$T" iso2)"
-assert_contains     "$out" '"decision":"block"' "hook still fires with only in-scope tickets"
-assert_not_contains "$out" 'QUEUE ISOLATION'    "no advisory when every ticket is in-scope"
+out="$(sweep "$T" iso2 20 21 22)"
+assert_contains     "$out" '"decision": "block"' "hook still fires with only in-scope tickets"
+assert_not_contains "$out" 'Out of scope'       "no note when every ticket is in-scope"
+
+# ── 3. An out-of-scope ticket this session never touched is not named ──
+T="$(mk_main)"
+printf '## #30 — external\n**Severity:** LOW\n**Where:** apollo-mcp integration (external tool)\n\n## #31 — real\n**Where:** `web/a.ts`\n' > "$T/main/queue/tickets.md"
+out="$(sweep "$T" iso3 31)"
+assert_not_contains "$out" 'Out of scope' "an out-of-scope ticket the session did not touch is not named"
 
 assert_done

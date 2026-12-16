@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The dispatch preparer in router-posture-guard.sh: an Agent(subagent_type: "worker") call with no
 # fresh packet gets one cut by the hook (pre-dispatch gates, then dispatch-packet.sh) and is allowed;
-# a skip/refuse verdict is the only deny and carries the verdict line; every allowed spawn returns
-# the tickets' Proposed solution and Done when blocks plus the packet path as additionalContext; the
-# model the call passed is recorded in the packet's Model line, never denied.
+# a skip/refuse verdict never denies: the spawn proceeds and the verdict lines ride in additionalContext
+# beside the packet path (never the ticket blocks again); the model the call passed is recorded in a
+# newly cut packet's Model line, never denied.
 #
 # The hook, the real dispatch.sh (for --print-blocks) and the real common.sh run in a fake scaffolded
 # root; pre-dispatch-check.sh and dispatch-packet.sh are stubs so the test controls the verdict and
@@ -55,6 +55,7 @@ cat > "$FAKE/queue/tickets.md" <<'TIX'
 TIX
 cat > "$FAKE/scripts/govern/pre-dispatch-check.sh" <<EOF2
 #!/usr/bin/env bash
+echo "\${GOVERN_PDC_NO_RECORD:-}" > "$FAKE/norecord"
 if [ -f "$FAKE/verdict" ]; then cat "$FAKE/verdict"; exit 0; fi
 case "\$1" in *,*) printf '#7: proceed\n#8: proceed\nplan: %s\n' "\$1" ;; *) echo proceed ;; esac
 EOF2
@@ -93,8 +94,7 @@ PK7="$T/wt/t7/.dispatch-packet.md"
 out="$(spawn "Resolve #7. Do the work in t7 now.")"
 assert_eq "$(decision "$out")" "allow" "1. a spawn with no packet is allowed"
 assert_eq "$(cuts)" "1" "1. the hook cut one packet"
-assert_contains "$(ctx "$out")" "cap it at three." "1. additionalContext carries the Proposed solution"
-assert_contains "$(ctx "$out")" "the ladder stops at three." "1. additionalContext carries the Done when block"
+assert_not_contains "$(ctx "$out")" "cap it at three." "1. additionalContext does not repeat the ticket blocks"
 assert_contains "$(ctx "$out")" "$PK7" "1. additionalContext names the packet path"
 assert_contains "$(cat "$PK7")" "Model: sonnet" "1. no model param is recorded as sonnet"
 
@@ -104,8 +104,7 @@ before="$(cuts)"
 out="$(spawn "Resolve #7. Read your packet at $PK7 first and follow it." opus)"
 assert_eq "$(decision "$out")" "allow" "2. a fresh packet with a different model is allowed, never denied on model"
 assert_eq "$(cuts)" "$before" "2. a fresh packet is not re-cut (negative control for 3)"
-assert_contains "$(cat "$PK7")" "Model: opus" "2. the model the call passed is recorded in the packet"
-assert_contains "$(ctx "$out")" "cap it at three." "2. a reused packet still returns the blocks"
+assert_not_contains "$(cat "$PK7")" "Model: opus" "2. a reused packet is left untouched"
 
 # 3. a stale packet is re-cut
 mk_packet "$PK7" "#7" "sonnet" "$(( NOW - 7 * 3600 ))"
@@ -124,7 +123,7 @@ mk_packet "$PK7" "#7" "sonnet" "$NOW"
 before="$(cuts)"
 out="$(spawn "Resolve #7, #8. Read your packet at $PK7 first and follow it.")"
 assert_eq "$(cuts)" "$((before + 1))" "4. a packet missing #8 is re-cut"
-assert_contains "$(ctx "$out")" "add one log line per retry." "4. the group's second ticket block is returned"
+assert_contains "$(ctx "$out")" "#7, #8" "4. the group's tickets are named"
 
 # 5. a model passed with no packet is recorded in the cut packet
 rm -f "$PK7"
@@ -134,16 +133,19 @@ rm -f "$PK7"
 spawn "Resolve #7. Do the work." claude-haiku-5-5 >/dev/null
 assert_contains "$(cat "$PK7")" "Model: haiku" "5. a full model id is recorded as its alias"
 
-# 6. a gate refusal is the one deny, and carries the verdict line; nothing is cut
-printf 'skip: depends on unresolved #3 (still in tickets.md): no worker burned\n' > "$FAKE/verdict"
+# 6. a gate verdict never denies: the packet is cut and the verdict rides in the context
+printf 'refuse: no proposed solution - the driver must specify before dispatch\n' > "$FAKE/verdict"
 rm -f "$PK7"; before="$(cuts)"
 out="$(spawn "Resolve #7. Do the work.")"
-assert_eq "$(decision "$out")" "deny" "6. a skip verdict denies the spawn"
-assert_contains "$out" "depends on unresolved #3" "6. the deny carries the verdict line"
-assert_eq "$(cuts)" "$before" "6. no packet is cut after a refusal"
+assert_eq "$(decision "$out")" "allow" "6. a refuse verdict does not deny the spawn"
+assert_contains "$(ctx "$out")" "no proposed solution" "6. the verdict line is in additionalContext"
+assert_eq "$(cuts)" "$((before + 1))" "6. the packet is cut regardless"
 rm -f "$FAKE/verdict"
 out="$(spawn "Resolve #7. Do the work.")"
-assert_eq "$(decision "$out")" "allow" "6. the same spawn is allowed once the gates pass (negative control)"
+assert_not_contains "$(ctx "$out")" "Pre-dispatch gates" "6. a proceed verdict adds no gate lines (negative control)"
+
+# 6b. the hook only reports: the gates it runs record no state (no counter bump, no escalation)
+assert_eq "$(cat "$FAKE/norecord")" "1" "6b. the hook runs pre-dispatch-check.sh with GOVERN_PDC_NO_RECORD=1"
 
 # 7. kill switch: no packet cut, no context
 rm -f "$PK7"; before="$(cuts)"
@@ -158,7 +160,6 @@ printf -- '---\nname: worker-retry\nmodel: opus\n---\n' > "$FAKE/.claude/agents/
 rm -f "$PK7"
 out="$(spawn "Resolve #7. Do the work." "" worker-retry)"
 assert_contains "$(cat "$PK7")" "Model: opus" "8. a bare worker-retry spawn records opus, the model its definition runs"
-assert_contains "$(ctx "$out")" "(Model: opus)" "8. ...and additionalContext says the same"
 rm -f "$PK7"
 out="$(spawn "Resolve #7. Do the work." "" worker)"
 assert_contains "$(cat "$PK7")" "Model: sonnet" "8. a bare worker spawn records sonnet"

@@ -24,6 +24,9 @@ cat > "$W/.claude/settings.json" <<EOF
     { "type": "command", "command": "bash $W/scripts/agent-watchdog-guard.sh 2>/dev/null || true", "timeout": 10 },
     { "type": "command", "command": "bash $W/scripts/my-own-hook.sh", "timeout": 5 }
   ] } ],
+  "SessionStart": [ { "matcher": "*", "hooks": [
+    { "type": "command", "command": "bash $W/scripts/session-snapshot.sh 2>/dev/null || true", "timeout": 15 }
+  ] } ],
   "PostToolUse": [ { "matcher": "SendMessage", "hooks": [
     { "type": "command", "command": "bash $W/scripts/agent-resume-credit.sh 2>/dev/null || true", "timeout": 10 }
   ] } ] } }
@@ -38,6 +41,7 @@ scaf; assert_eq "$?" "0" "settings-merge exits 0"
 cmds="$(jq -r '[.hooks[][]?.hooks[]?.command] | join("\n")' "$S")"
 assert_not_contains "$cmds" "agent-watchdog-guard.sh" "1. the watchdog entry is removed from an existing settings.json"
 assert_not_contains "$cmds" "agent-resume-credit.sh" "1. the resume credit entry is removed"
+assert_not_contains "$cmds" "session-snapshot.sh" "1. the retired session snapshot entry is removed"
 assert_eq "$(jq -r '[.hooks.PostToolUse[]? | select(.matcher == "SendMessage")] | length' "$S")" "0" \
   "1. the stanza that held only the retired entry is gone"
 assert_contains "$cmds" "my-own-hook.sh" "2. an operator's own hook in the same stanza stays"

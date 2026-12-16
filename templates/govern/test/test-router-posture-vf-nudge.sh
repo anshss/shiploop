@@ -92,4 +92,29 @@ out="$(payload Bash "node --test test/x.test.js" "$sid" "/tmp/fake-transcript.js
 assert_contains "$out" "verify-filter" "7. unwrapped 'node --test' gets the vf nudge"
 clear_counter "$sid"
 
+# -- 8. the matcher reads the command word of each stage, not the whole string ------------------
+silent() { # <desc> <command>
+  local sid="vfnudge-m-$RANDOM"; clear_counter "$sid"
+  out="$(payload Bash "$2" "$sid" "/tmp/fake-transcript.jsonl" | env -u GOVERN_RUN "$GUARD" 2>&1)"
+  assert_eq "$out" "" "8. $1"; clear_counter "$sid"
+}
+fires() { # <desc> <command>
+  local sid="vfnudge-m-$RANDOM"; clear_counter "$sid"
+  out="$(payload Bash "$2" "$sid" "/tmp/fake-transcript.jsonl" | env -u GOVERN_RUN "$GUARD" 2>&1)"
+  assert_contains "$out" "npm run vf" "8. $1"
+  assert_not_contains "$out" "permissionDecision" "8. $1 (advisory, never a deny)"; clear_counter "$sid"
+}
+silent "a pipe into tail is already bounded" 'npm test 2>&1 | tail -5'
+silent "a redirect to a file is already bounded" 'npm test > out.log 2>&1'
+silent "runner words inside a --body string are text" 'gh pr comment 1 --body "jest 6209 pass"'
+silent "runner words inside a heredoc body are text" "python3 - <<'EOF'
+npm test
+EOF"
+silent "a printf payload is text" 'printf "%s" "npm test"'
+silent "npm run -s vf is wrapped" 'npm run -s vf -- npx tsc'
+silent "npm run --prefix <dir> vf is wrapped" 'npm run --prefix sub vf -- npm test'
+fires "a bare npm test" 'npm test'
+fires "a runner after && is the command word of its stage" 'cd sub && go test ./...'
+fires "a runner inside a for loop" 'for p in a b; do pytest "$p"; done'
+
 assert_done

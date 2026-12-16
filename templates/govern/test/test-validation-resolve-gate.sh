@@ -57,8 +57,9 @@ TIX
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t \
   && git add -A && git commit -qm init )
 
-run_hook() { # -> stdout of the hook
-  ( cd "$T" && printf '{"session_id":"s-%s","stop_hook_active":false,"cwd":"%s"}' "$1" "$T" \
+run_hook() { # -> stdout of the hook, for a session whose transcript edited tickets.md
+  printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/w/queue/tickets.md","old_string":"a","new_string":"b"}}]}}' > "$T/tr-$1.jsonl"
+  ( cd "$T" && printf '{"session_id":"s-%s","stop_hook_active":false,"cwd":"%s","transcript_path":"%s/tr-%s.jsonl"}' "$1" "$T" "$T" "$1" \
       | bash "$T/scripts/ticket-sweep-reminder.sh" 2>/dev/null )
 }
 drop_block() { # <N>  remove a ## #N block from the WORKING TREE tickets.md
@@ -72,31 +73,32 @@ restore_tree() { ( cd "$T" && git checkout -q -- queue/tickets.md ); rm -f "$T"/
 
 # ── B. merely-unrecorded open validation ticket must NOT block (the false-positive guard) ────────
 outB="$(run_hook b)"
-assert_not_contains "$outB" '"decision":"block"' \
+assert_not_contains "$outB" 'Validation record missing' \
   "B. an OPEN, unrecorded validation ticket does NOT block (session-blind false positive)"
 
 # ── A. removed + unrecorded blocks, and names the ticket ─────────────────────────────────────────
 drop_block 40
 outA="$(run_hook a)"
-assert_contains "$outA" '"decision":"block"' "A. removing a validation ticket with no record BLOCKS"
+assert_contains "$outA" '"decision": "block"' "A. removing a validation ticket with no record BLOCKS"
 assert_contains "$outA" '#40' "A. the block names the ticket"
 assert_contains "$outA" 'GOVERN_VALIDATION_GATE=0' "A. the block names its own escape hatch"
 
 # ── D. kill switch disables it ───────────────────────────────────────────────────────────────────
-outD="$( cd "$T" && printf '{"session_id":"s-d","stop_hook_active":false,"cwd":"%s"}' "$T" \
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/w/queue/tickets.md","old_string":"a","new_string":"b"}}]}}' > "$T/tr-d.jsonl"
+outD="$( cd "$T" && printf '{"session_id":"s-d","stop_hook_active":false,"cwd":"%s","transcript_path":"%s/tr-d.jsonl"}' "$T" "$T" \
         | GOVERN_VALIDATION_GATE=0 bash "$T/scripts/ticket-sweep-reminder.sh" 2>/dev/null )"
-assert_not_contains "$outD" 'VALIDATION RECORD REQUIRED' "D. GOVERN_VALIDATION_GATE=0 disables the block"
+assert_not_contains "$outD" 'Validation record missing' "D. GOVERN_VALIDATION_GATE=0 disables the block"
 
 # ── C. removed but RECORDED does not block ───────────────────────────────────────────────────────
 printf '# record\n' > "$T/.claude/shiploop/validation/ticket-40-validation-does-cross-provider-restore-round-trip.md"
 outC="$(run_hook c)"
-assert_not_contains "$outC" 'VALIDATION RECORD REQUIRED' "C. a recorded validation does NOT block"
+assert_not_contains "$outC" 'Validation record missing' "C. a recorded validation does NOT block"
 restore_tree
 
 # ── E. removing a NON-validation ticket does not block ───────────────────────────────────────────
 drop_block 41
 outE="$(run_hook e)"
-assert_not_contains "$outE" 'VALIDATION RECORD REQUIRED' "E. removing an ordinary ticket does NOT block"
+assert_not_contains "$outE" 'Validation record missing' "E. removing an ordinary ticket does NOT block"
 restore_tree
 
 assert_done

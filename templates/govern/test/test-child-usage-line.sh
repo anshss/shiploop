@@ -79,7 +79,7 @@ assert_eq "$(count_cmds PostToolUse Agent "$S/.claude/settings.json")" "1" "5. f
 assert_eq "$(count_cmds UserPromptSubmit '*' "$S/.claude/settings.json")" "1" "5. fresh scaffold: UserPromptSubmit entry wired once"
 
 W2="$ROOT/ws2"; mkdir -p "$W2/.claude"
-printf '{ "hooks": { "SessionStart": [ { "matcher": "*", "hooks": [ { "type": "command", "command": "bash %s/scripts/session-snapshot.sh 2>/dev/null || true", "timeout": 15 } ] } ] } }\n' "$W2" > "$W2/.claude/settings.json"
+printf '{ "hooks": { "SessionStart": [ { "matcher": "*", "hooks": [ { "type": "command", "command": "bash %s/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 } ] } ] } }\n' "$W2" > "$W2/.claude/settings.json"
 for _ in 1 2; do
   bash "$HUB/scaffold.sh" --workspace-dir "$W2" --templates "$HUB/templates" --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" --worktree-base "$W2.wt" --component settings-merge >"$ROOT/scaf2.log" 2>&1
 done

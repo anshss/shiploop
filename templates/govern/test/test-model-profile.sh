@@ -293,13 +293,13 @@ out="$(spawn worker "" "" "Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=test
 assert_eq "$(decision "$out")" "allow" "5. under a profile a worker spawn is allowed"
 assert_eq "$(cuts)" "--role worker;" "5. the hook cuts the packet with --role worker"
 assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Role=worker" "5. the packet carries Role: worker"
-assert_contains "$(ctx "$out")" "(Role: worker)" "5. the extra context names the role"
+assert_contains "$(ctx "$out")" "$PK7" "5. the context names the packet"
 rm -f "$FAKE/cuts.log" "$PK7"
 out="$(spawn worker-retry "" "" "Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=testfam)"
 assert_eq "$(decision "$out")" "allow" "5. a worker-retry spawn is allowed (it is a worker type)"
 assert_eq "$(cuts)" "--role worker-retry;" "5. ...and cuts its packet with --role worker-retry"
 assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Role=worker-retry" "5. ...so the retry's packet says worker-retry"
-assert_contains "$(ctx "$out")" "(Role: worker-retry)" "5. ...and its context names it"
+assert_contains "$(ctx "$out")" "$PK7" "5. ...and its context names it"
 rm -f "$FAKE/cuts.log" "$PK7"
 out="$(spawn worker opus "" "Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=testfam)"
 assert_eq "$(decision "$out")" "allow" "5. a model the call passed under a profile is not a deny"
@@ -309,7 +309,7 @@ rm -f "$FAKE/cuts.log" "$PK7"
 out="$(spawn worker "" "" "Model: tf-mid Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=testfam)"
 assert_eq "$(decision "$out")" "allow" "5. a prompt that starts with a Model line still resolves its ticket"
 assert_eq "$(cuts)" "--role worker --model tf-mid;" "5. the hook cuts the packet with the family model the prompt names"
-assert_contains "$(ctx "$out")" "(Role: worker, Model: tf-mid)" "5. ...and the context names both"
+assert_contains "$(ctx "$out")" "$PK7" "5. ...and the context names the packet"
 rm -f "$FAKE/cuts.log" "$PK7"
 out="$(spawn worker "" "" "Model: opus Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=testfam)"
 assert_eq "$(cuts)" "--role worker;" "5. a Model line naming an alias is not passed on"
@@ -317,33 +317,20 @@ assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Role=worker" "
 rm -f "$FAKE/cuts.log" "$PK7"
 out="$(spawn worker "" "" "Model: tf-top[1m] Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=)"
 assert_eq "$(cuts)" "--model sonnet;" "5. with no profile a Model line is ignored: the call's own model decides"
-# a fresh packet is reused; its line follows the call's type and converts from the other mode
+# a fresh packet is reused as it is: the hook never rewrites its Role or Model line
 mk_packet() { mkdir -p "$(dirname "$1")"; printf '<!-- GOVERN:PACKET-CREATED %s -->\n# Dispatch packet for #7\n\nWorktree: x\n%s\n' "$3" "$2" > "$1"; }
 mk_packet "$PK7" "Role: worker" "$NOW"; rm -f "$FAKE/cuts.log"
 out="$(spawn worker-retry "" "" "Resolve #7. Read your packet at $PK7 first and follow it." SHIPLOOP_MODEL_PROFILE=testfam)"
 assert_eq "$(cuts)" "" "5. a fresh packet is reused, not re-cut"
-assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Role=worker-retry" "5. a fresh packet's Role line follows the retry's type"
-mk_packet "$PK7" "Role: worker
-Model: tf-top[1m]" "$NOW"
-spawn worker "" "" "Resolve #7. Read your packet at $PK7 first and follow it." SHIPLOOP_MODEL_PROFILE=testfam >/dev/null
-assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7" | tr '\n' ' ')" "Role=worker " "5. a fresh packet's family Model line is dropped when the prompt names none"
-spawn worker "" "" "Model: tf-mid Resolve #7. Read your packet at $PK7 first and follow it." SHIPLOOP_MODEL_PROFILE=testfam >/dev/null
-assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7" | tr '\n' ' ')" "Role=worker Model=tf-mid " "5. ...and rewritten when the prompt names one"
-mk_packet "$PK7" "Model: sonnet" "$NOW"
-spawn worker "" "" "Resolve #7. Read your packet at $PK7 first and follow it." SHIPLOOP_MODEL_PROFILE=testfam >/dev/null
-assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Role=worker" "5. a packet cut before the profile was set has its Model line converted to Role"
+assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Role=worker" "5. ...and its Role line is left alone"
 mk_packet "$PK7" "Role: worker" "$(( NOW - 7 * 3600 ))"
 spawn worker "" "" "Resolve #7. Read your packet at $PK7 first and follow it." SHIPLOOP_MODEL_PROFILE=testfam >/dev/null
 assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Role=worker" "5. a stale packet is re-cut under the profile"
-# with no profile: unchanged, and a packet left over from a profile session converts back
+# with no profile: unchanged
 rm -f "$FAKE/cuts.log" "$PK7"
 out="$(spawn worker opus "" "Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=)"
 assert_eq "$(cuts)" "--model opus;" "5. no profile: the hook cuts with --model, as before"
 assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Model=opus" "5. ...and the packet carries Model: opus, as before"
-assert_contains "$(ctx "$out")" "(Model: opus)" "5. ...as does the context"
-mk_packet "$PK7" "Role: worker" "$NOW"
-spawn worker "" "" "Resolve #7. Read your packet at $PK7 first and follow it." SHIPLOOP_MODEL_PROFILE= >/dev/null
-assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$PK7")" "Model=sonnet" "5. a leftover Role line is converted back to a Model line"
 out="$(spawn worker "" worker "Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=testfam)"
 assert_eq "$(decision "$out")" "deny" "5. a worker spawning a worker is still denied under a profile"
 
