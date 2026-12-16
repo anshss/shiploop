@@ -33,7 +33,8 @@
 
 GOVERN_FACTS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GOVERN_FACTS_WS_ROOT="${GOVERN_WS_ROOT:-$(cd "$GOVERN_FACTS_LIB_DIR/../../.." && pwd)}"
-# The mechanism tree this lib sits in: a workspace copy's scripts/, or the plugin's templates/.
+# The mechanism tree this lib sits in: a workspace copy's scripts/, or the plugin's templates/ when
+# the runner serves it (SHIPLOOP_PLUGIN_ROOT exported).
 GOVERN_FACTS_MECH_DIR="$(cd "$GOVERN_FACTS_LIB_DIR/../.." && pwd)"
 # The ticket format (govern::ticket_exists, govern::ticket_heading_pickaxe) for ticket_resolved: a
 # caller that sourced lib/common.sh already has it; the worktree scripts get it here.
@@ -216,7 +217,9 @@ govern::worktree_busy() { # <path> -> rc 0 busy (lines on stdout), 1 idle
 govern::_facts_registry() {
   declare -F wt_registry_ticket_get >/dev/null 2>&1 && return 0
   local lib="$GOVERN_FACTS_WS_ROOT/scripts/worktree/lib/registry.sh"
-  [[ -f "$GOVERN_FACTS_MECH_DIR/../scripts/lib/workspace.sh" ]] || lib="$GOVERN_FACTS_MECH_DIR/worktree/lib/registry.sh"
+  if [[ -n "${SHIPLOOP_PLUGIN_ROOT:-}" && ! -f "$GOVERN_FACTS_MECH_DIR/../scripts/lib/workspace.sh" ]]; then
+    lib="$GOVERN_FACTS_MECH_DIR/worktree/lib/registry.sh"
+  fi
   [[ -f "$lib" ]] || return 1
   # shellcheck source=../../worktree/lib/registry.sh
   source "$lib" 2>/dev/null || return 1

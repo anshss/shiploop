@@ -108,7 +108,8 @@ print(d.get("prompt") or "")
   # <root>/scripts/govern/; the hub template repo has hooks at templates/hooks/,
   # govern at templates/govern/ (one level up, not under scripts/).
   SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  HOOK_WS="$SELF_ROOT"; [ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
+  HOOK_WS="$SELF_ROOT"
+  [ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
   tickets_lib="$SELF_ROOT/scripts/govern/lib/tickets.sh"
   [ -f "$tickets_lib" ] || tickets_lib="$SELF_ROOT/govern/lib/tickets.sh"
   tnum=""
@@ -146,7 +147,8 @@ fi
 lookup_label='haiku'; investigator_label='sonnet'; model_clause=''
 if [ -n "${SHIPLOOP_MODEL_PROFILE:-}" ]; then
   _root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  _ws="$_root"; [ -f "$_ws/scripts/lib/workspace.sh" ] || _ws="${GOVERN_WS_ROOT:-$_ws}"
+  _ws="$_root"
+  [ -f "$_ws/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || _ws="${GOVERN_WS_ROOT:-$_ws}"
   _common="$_root/scripts/govern/lib/common.sh"
   [ -f "$_common" ] || _common="$_root/govern/lib/common.sh"
   _models="$( (

@@ -8,13 +8,14 @@ set -euo pipefail
 GOVERN_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _govern_here="$(cd "$GOVERN_LIB_DIR/../../.." && pwd)"
 WS_ROOT="${GOVERN_WS_ROOT:-$_govern_here}"
-# GOVERN_MECH_DIR: the mechanism tree other mechanism files are looked up in. For a workspace copy
-# that is the workspace's scripts/ (so a test's GOVERN_WS_ROOT stub decides, as it always has); when
-# the plugin serves this lib (no workspace around it), it is the templates/ tree it sits in.
-if [[ -f "$_govern_here/scripts/lib/workspace.sh" ]]; then
-  GOVERN_MECH_DIR="$WS_ROOT/scripts"
-else
+# GOVERN_MECH_DIR: the mechanism tree other mechanism files are looked up in. When the runner
+# (lib/hub-resolve.sh) serves this lib from the plugin, which it marks by exporting
+# SHIPLOOP_PLUGIN_ROOT, and no workspace sits around it, that is the templates/ tree it sits in.
+# Otherwise it is the workspace's scripts/, so a test's GOVERN_WS_ROOT stub decides, as it always has.
+if [[ -n "${SHIPLOOP_PLUGIN_ROOT:-}" && ! -f "$_govern_here/scripts/lib/workspace.sh" ]]; then
   GOVERN_MECH_DIR="$(cd "$GOVERN_LIB_DIR/../.." && pwd)"
+else
+  GOVERN_MECH_DIR="$WS_ROOT/scripts"
 fi
 unset _govern_here
 

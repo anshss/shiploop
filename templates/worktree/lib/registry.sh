@@ -38,14 +38,14 @@ set -uo pipefail
 
 # Derived from this file's own location: a workspace copy sits at <root>/scripts/worktree/lib/. When
 # the plugin serves this file there is no workspace around it, and the root is GOVERN_WS_ROOT, which
-# the runner (lib/hub-resolve.sh) exports for every script it serves. An inherited WT_ROOT env var
+# the runner (lib/hub-resolve.sh) exports, beside SHIPLOOP_PLUGIN_ROOT, for every script it serves. An inherited WT_ROOT env var
 # is deliberately ignored, and so is GOVERN_WS_ROOT for a workspace copy: neither is a documented
 # knob there, and letting one redirect WT_REGISTRY/WT_LOCK below would point every registry
 # operation at a directory of the caller's choosing instead of the main checkout, silently, since
 # the guard only catches the linked-worktree case (.git as a file).
 WT_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WT_ROOT="$(cd "$WT_LIB_DIR/../../.." && pwd)"
-[ -f "$WT_ROOT/scripts/lib/workspace.sh" ] || WT_ROOT="${GOVERN_WS_ROOT:-$WT_ROOT}"
+[ -f "$WT_ROOT/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || WT_ROOT="${GOVERN_WS_ROOT:-$WT_ROOT}"
 
 # Registry operations are MAIN-CHECKOUT-ONLY. WT_ROOT above is derived from THIS file's
 # location, and every dispatch worktree carries its own full copy of scripts/, so a script

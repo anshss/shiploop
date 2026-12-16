@@ -135,17 +135,16 @@ EOF
 }
 
 # shiploop_resolve <workspace> <path> — the file to run for a mechanism path: the workspace's
-# override when present, else the plugin's template. Prints nothing when neither exists.
+# override when present, else the plugin's template, both inside the tree shiploop_templates_root
+# names. Prints nothing when no plugin resolves (an override is served only beside the plugin's
+# other files) or when neither file exists.
 shiploop_resolve() {
   local ws="$1" rel="$2" plugin
-  if [ -f "$ws/.shiploop/overrides/$rel" ]; then
-    plugin="$(shiploop_plugin_root)"
-    if [ -n "$plugin" ]; then printf '%s/%s\n' "$(shiploop_templates_root "$ws" "$plugin")" "$rel"
-    else printf '%s\n' "$ws/.shiploop/overrides/$rel"; fi
-    return 0
-  fi
   plugin="$(shiploop_plugin_root)"
-  [ -n "$plugin" ] && [ -f "$plugin/templates/$rel" ] && printf '%s/%s\n' "$(shiploop_templates_root "$ws" "$plugin")" "$rel"
+  [ -n "$plugin" ] || return 0
+  if [ -f "$ws/.shiploop/overrides/$rel" ] || [ -f "$plugin/templates/$rel" ]; then
+    printf '%s/%s\n' "$(shiploop_templates_root "$ws" "$plugin")" "$rel"
+  fi
   return 0
 }
 

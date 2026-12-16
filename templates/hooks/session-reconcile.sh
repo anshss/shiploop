@@ -26,8 +26,9 @@ set -uo pipefail
 
 SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # The workspace: SELF_ROOT for a workspace copy (<root>/scripts/<hook>.sh), else GOVERN_WS_ROOT,
-# which the runner exports when the plugin serves this hook from its templates/.
-HOOK_WS="$SELF_ROOT"; [ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
+# which the runner exports beside SHIPLOOP_PLUGIN_ROOT when the plugin serves this hook.
+HOOK_WS="$SELF_ROOT"
+[ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
 if [ "${GOVERN_QUEUE_STALE_GUARD:-1}" != "0" ] && [ -f "$HOOK_WS/queue/tickets.md" ]; then
   stale_out="$(
     GOVERN_WS_ROOT="$HOOK_WS" GOVERN_TICKETS_FILE="$HOOK_WS/queue/tickets.md"

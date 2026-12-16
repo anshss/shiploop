@@ -151,7 +151,7 @@ assert_contains "$o" "SHIPLOOP_PLUGIN_ROOT" "5. the refusal names the variable"
 assert_eq "$(grep -c '^wsp_\|^declare -F wsp_' "$WS/scripts/lib/workspace.sh")" "0" "6. a fresh scaffold writes a config-only workspace.sh"
 rm -rf "$WS/scripts/govern" "$WS/scripts/worktree" "$WS/scripts/dev.sh" "$WS/scripts/doctor.sh" "$WS/scripts/sync.sh"
 for f in "$WS"/scripts/lib/*.sh; do case "$f" in */workspace.sh|*/hub-resolve.sh) ;; *) rm -f "$f" ;; esac; done
-o="$(cd "$WS" && GOVERN_WS_ROOT="$WS" bash -c 'source "$1/templates/govern/lib/common.sh"; for f in wsp_repo_index wsp_repo_port wsp_repo_portvar wsp_repo_cmd wsp_repos_csv wsp_is_merge_repo wsp_is_local_first_repo wsp_repo_slug wsp_repo_localdir; do declare -F "$f" >/dev/null || echo "missing $f"; done; echo "port=$(wsp_repo_port api 2) var=$(wsp_repo_portvar api) csv=$(wsp_repos_csv) slug=$(wsp_repo_slug api) merge=$(wsp_is_merge_repo api && echo y)"' _ "$HUB" 2>&1)"
+o="$(cd "$WS" && GOVERN_WS_ROOT="$WS" SHIPLOOP_PLUGIN_ROOT="$HUB" bash -c 'source "$1/templates/govern/lib/common.sh"; for f in wsp_repo_index wsp_repo_port wsp_repo_portvar wsp_repo_cmd wsp_repos_csv wsp_is_merge_repo wsp_is_local_first_repo wsp_repo_slug wsp_repo_localdir; do declare -F "$f" >/dev/null || echo "missing $f"; done; echo "port=$(wsp_repo_port api 2) var=$(wsp_repo_portvar api) csv=$(wsp_repos_csv) slug=$(wsp_repo_slug api) merge=$(wsp_is_merge_repo api && echo y)"' _ "$HUB" 2>&1)"
 assert_not_contains "$o" "missing" "6. the plugin's common.sh finds all nine helpers for a config-only workspace.sh"
 assert_contains "$o" "port=3100 var=API_PORT csv=api,web slug=acme/api merge=y" "6. the helpers read the workspace's config"
 if command -v npm >/dev/null 2>&1; then

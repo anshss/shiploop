@@ -9,10 +9,11 @@ set -uo pipefail
 
 # MECH: the tree this script sits in (scripts/ in a workspace copy, templates/ when the plugin
 # serves it); its sibling mechanism files live there. ROOT: the workspace, which is MECH's parent
-# for a workspace copy and GOVERN_WS_ROOT (exported by the runner) when served.
+# for a workspace copy and GOVERN_WS_ROOT when the runner (lib/hub-resolve.sh) serves it, which it
+# marks by exporting SHIPLOOP_PLUGIN_ROOT.
 MECH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$MECH/.." && pwd)"
-[ -f "$ROOT/scripts/lib/workspace.sh" ] || ROOT="${GOVERN_WS_ROOT:-$ROOT}"
+[ -f "$ROOT/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || ROOT="${GOVERN_WS_ROOT:-$ROOT}"
 LOGS="$ROOT/logs"
 mkdir -p "$LOGS"
 

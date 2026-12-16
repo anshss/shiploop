@@ -30,10 +30,11 @@ set -uo pipefail
 
 # MECH: the tree this script sits in (scripts/ in a workspace copy, templates/ when the plugin
 # serves it); its sibling mechanism files live there. ROOT: the workspace, which is MECH's parent
-# for a workspace copy and GOVERN_WS_ROOT (exported by the runner) when served.
+# for a workspace copy and GOVERN_WS_ROOT when the runner (lib/hub-resolve.sh) serves it, which it
+# marks by exporting SHIPLOOP_PLUGIN_ROOT.
 MECH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="$(cd "$MECH/.." && pwd)"
-[ -f "$ROOT/scripts/lib/workspace.sh" ] || ROOT="${GOVERN_WS_ROOT:-$ROOT}"
+[ -f "$ROOT/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || ROOT="${GOVERN_WS_ROOT:-$ROOT}"
 # shellcheck source=../lib/workspace.sh
 if [ -f "$MECH/lib/workspace-lib.sh" ]; then source "$MECH/lib/workspace-lib.sh" "$ROOT"; else source "$ROOT/scripts/lib/workspace.sh"; fi
 # Liveness, the worktree's tickets and whether they resolved come from lib/facts.sh, which is

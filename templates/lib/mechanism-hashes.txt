@@ -60,6 +60,7 @@ fe25f4d234e6137f4f7d4720249f83b63eb97b224b844218d14863acd42dbdc1  .claude/agents
 99d747cda892b5aa8089ff4cd44eb45058683d3e999bf6b8b2dae22c055e0f41  .claude/commands/validated.md
 
 # -- dev.sh --
+64e3aaa4714d2fda3edc5643685b502f32c5654877a3522e3c1249156f4a6308  dev.sh
 a60a8934a0b1ccd3ac3ff2731a85951bae3009f24edcac4ae8705287cd286c31  dev.sh
 a9bfe14c884388ce1530f45b71685fc22f7c44e4db3f457ad213106408f6ec0a  dev.sh
 f10ec05eb6dd014bf82bc9f4a23237052b4aac5c27f97d6fd0279c82ab66f8c2  dev.sh
@@ -85,6 +86,7 @@ f10ec05eb6dd014bf82bc9f4a23237052b4aac5c27f97d6fd0279c82ab66f8c2  dev.sh
 946f3b9b3b261102e573c36542d177df9b6d19cdc4c78968dafd42b2d559f749  doctor.sh
 979dae877329d370a7ae71adecf81c3d4b6af84bf9c307af78bfcd8255e2081f  doctor.sh
 9fb5cab9b14f99e86b83e220873ce44d0e8c4fa06bcec57f052d1515ee1f5218  doctor.sh
+a11a1478f88464b86132a6f5aede572db43d093c4c45f579969c93449df8fff5  doctor.sh
 a70210ef4782a733a2f05b6113b7fa276cb0448cce0a079dcaf0fc7317df3bac  doctor.sh
 b5c401635d62ab72b88e78976f084e9fa9a1847012dc022c7619cf15f8cf5dc9  doctor.sh
 c0621809013f8c01c724f86ffc66d711f860ec98dc95049bcdfbfcfa88bc818d  doctor.sh
@@ -136,6 +138,7 @@ b62c0b7de23d729fea4238a5ef98079c22df6bfa402cf4a98410740c1e381d23  govern/claudem
 # -- govern/dispatch-packet.sh --
 0111b6eab10d56c5b1102f5da2c364911be282b13430bf5f6c936f5d4667746b  govern/dispatch-packet.sh
 02402449f1fbff302d35dcbcd133ce4f831d8fad9a5e9594802ab41c41c5ed46  govern/dispatch-packet.sh
+18c9b1443523f90593efcbff6388615a1171038bc8c62903261ee35b8f72f699  govern/dispatch-packet.sh
 2ac2fa15f2abda2e7c7a1cf2ed5f342ca66afe5216b4e17b0878489f0718f298  govern/dispatch-packet.sh
 2c1a51149273df33a615568934bf63c46b85850f24e7778d75bdd99eb470753d  govern/dispatch-packet.sh
 88c687cbbdb6a748edfc43be3d3d52cd0bfb07392364c9371945e51f14b7dbb9  govern/dispatch-packet.sh
@@ -297,6 +300,7 @@ f4e0f10a6ca736e309648480f02ab600ae974c7b581fed62a28fb77f72b0aeea  govern/lesson-
 3a225d76991dbe4988ddf4f204c91dfad819a4e6c4c2e1a6b4f3e2189bac31a4  govern/lib/common.sh
 3c3e45cda9f2c5db71b597fc4c96aa015103f5c097d0183b05b99ad09f9c8613  govern/lib/common.sh
 3c693bec5b4920a8bfc566483f467f2e3cb2832377f1f4b22438e5486b01734f  govern/lib/common.sh
+3e70eed79cea2cae5006006d2ed683cf4bf1d63a13628945f7dbc4049e84748a  govern/lib/common.sh
 42fc589f0082b7799442e2f7c5b0978b5e6d0c4ccb52f369eca1ae06095cbe95  govern/lib/common.sh
 446417249e4e13be916dee63825a39c188122c9cfcec76d2499cd8d6116547a2  govern/lib/common.sh
 48081f1ad8cab8fba2d1c82dd96aec882d200a3fe9b89b28151fa75248158f74  govern/lib/common.sh
@@ -397,6 +401,7 @@ fc1b62d7f6ad48ed0b889fdec8fe06ef05af04d22995a8e16f8b974804505636  govern/lib/com
 # -- govern/lib/facts.sh --
 64e44e4057f570255329f949bb898c2f111e07ca237b0238b5792b3080f04bc3  govern/lib/facts.sh
 69a3bc79409e4d5873ae7e58fa457cd6bce8970a01240f713dfcdf25cca88450  govern/lib/facts.sh
+74893919708d9f668c400b425d9f5067df7a88f10ac03fba7c036589e9ca927c  govern/lib/facts.sh
 
 # -- govern/lib/landed.sh --
 0a44276606bf668cddba96dc6f65047013c61e040ad12f24a95ed25ee64aa85c  govern/lib/landed.sh
@@ -526,6 +531,7 @@ d76ddceca7b60f9832dcc50ed358ffdaea116b8d599bec9dbeec540289d127f7  govern/preflig
 8cd6f67e515136a69ffdf036caef790d356c6a9606b6b89d29c088c76920171f  govern/resolve-ticket.sh
 a02a2f7364055e498f7bcf8ac3cacb8e8f993369b6021d4d71fabc218ba934ed  govern/resolve-ticket.sh
 a4438d96eebb1d7e9b98e7fa320f2bff14dd1619ba8a39452da6ee9c5f4d46e8  govern/resolve-ticket.sh
+a5dad98d7ee40be04c9028ea00d4b64e65ce19f5b9645ea790a990e08a88e57d  govern/resolve-ticket.sh
 ba29e57556028498dc7be537a7e41f82732ea25ccc23dc5360c8561d222cf88c  govern/resolve-ticket.sh
 c4d82d6541e1fb84312e66cbad32f36cf3b22d79956bbc73e0468011a9201da8  govern/resolve-ticket.sh
 c82d499f098ebf711b2b561a10839a3b16a212d545ffc2260cad4bb5fb9f669c  govern/resolve-ticket.sh
@@ -612,6 +618,7 @@ dbbb57e0ec91e67131c6299543ccba460bcd7e83d0214fe8a58f2267ef925d53  govern/validat
 # -- hooks/advisor-steer-guard.sh --
 28343c85f97604cfc721d82a3e51f1a5dcd652816b1bf57c8007cb8131c69405  hooks/advisor-steer-guard.sh
 3f5f59d2984cb121f52f59903c0a326707137f31d9cc4e8e43ffa7d4c752a076  hooks/advisor-steer-guard.sh
+75b431a79beb893c0f1c37474a96f51f98e6e9ece2ea4a50c977c7c3e27fa671  hooks/advisor-steer-guard.sh
 ae09fff35dce1bae53fc0847b59ddc7e69ac80b94081ea5380aacc2943696624  hooks/advisor-steer-guard.sh
 af3c211456d4fe66829951c7f7de0c83cf11ab17866c566c83b21b50e781e786  hooks/advisor-steer-guard.sh
 d0c89e69147b78a27d54313c5a0fd88ed1366b0dc4f1fd12fde54a11ac1d08f1  hooks/advisor-steer-guard.sh
@@ -643,10 +650,12 @@ d3e35c792a10daf355da4353be94b57cbcc1430efa644f4a476d572c2bca548d  hooks/agent-pr
 2d0c0770fa75361194713d065bfcf16a505f1fb8e55f688d4e3ae67b3ead5733  hooks/check-main-on-main.sh
 838c0f320726e913c36d40e0302c3c4d5f0a2cd1865706d890acceb38109462e  hooks/check-main-on-main.sh
 aac0bb77d33a0e2d172c9b21a923ff7f106299c90a95b54bf920074fde64abb6  hooks/check-main-on-main.sh
+cf5e270332568b55befaea749b515181c55b2567e1cafa73ba5ef76ada1b3211  hooks/check-main-on-main.sh
 e22e637a571435811ba21594a7fbeec5070e5523ace649d1716fbd0c88ffaa9e  hooks/check-main-on-main.sh
 
 # -- hooks/child-usage-line.sh --
 48b06192ee4bc50f93d17544609476f8460697c4db70f27226ca3f1a8be91832  hooks/child-usage-line.sh
+75eca0fee445222f754fd5dfe0973fbe125fdbafadf0428b4e0c53b72e27228f  hooks/child-usage-line.sh
 e95aa78c0e6aeec26b6fe621c77420c7350a2b1789d1118e26b52a3562cf03c2  hooks/child-usage-line.sh
 
 # -- hooks/learnings-digest.sh --
@@ -655,6 +664,7 @@ e95aa78c0e6aeec26b6fe621c77420c7350a2b1789d1118e26b52a3562cf03c2  hooks/child-us
 1ba3110e006e73dd03fffd81d7162cf7154f2f3cc205c33338ef9f671dbca4bd  hooks/learnings-digest.sh
 2cb2847005e31743be27463131900db81d590f079d227a3fd8b364d0420309a7  hooks/learnings-digest.sh
 65fa99dc914be0467cc6c0c1c575c02b562def1ebc30fbb87f710c2e193b4d17  hooks/learnings-digest.sh
+70b8835d16078aa0087fc60653972d0b948b18f1a0c76da6f7e8d974dd592990  hooks/learnings-digest.sh
 74f7d6ee72e53b47381e0f4cdb4c1ee67509a8de6400906bd216a14920113e63  hooks/learnings-digest.sh
 75e3633bba0cb633d924df38e7107425a1df1acc217c850b44cb2440d3b29663  hooks/learnings-digest.sh
 7bf85bf0fdd1bae386ae93783f0d0306333c6aff84b8e5129c0bd7ae93c4a0a0  hooks/learnings-digest.sh
@@ -663,6 +673,7 @@ d8650d54676be587084766254a39afe075cf8b862dae3f3189fa78bd0be7d6ca  hooks/learning
 f86a3d0d3b3db1e2ef8d169dbe637db5dc34b4ee407ef0e85e4cfbc02da36b97  hooks/learnings-digest.sh
 
 # -- hooks/model-family-line.sh --
+07d7ef502e871508d64f3e0f64ca2ffa06eb217261c2e1a5fe20a7d06a21957d  hooks/model-family-line.sh
 a5f528c410208ea7b5b41144a955257e6a8f6f728e81e96d6964952269fc0456  hooks/model-family-line.sh
 a9ef1d05fc5d154b0b9d4fb5d955925bfaeafa4145164af022da8c331a55e868  hooks/model-family-line.sh
 
@@ -675,6 +686,7 @@ a9ef1d05fc5d154b0b9d4fb5d955925bfaeafa4145164af022da8c331a55e868  hooks/model-fa
 22a07ed6c70cb922d337c9874927a6727f3412029ca1e3b7a2af7bd8621e45e6  hooks/router-posture-guard.sh
 24a0f4cd81604dc6c19c323bf172d26fa99234343f2a2ba7cf06acbd0f86d113  hooks/router-posture-guard.sh
 2895c8647ad77587105e9845e2d8361f21069194cacbf7bf804b6f803739b097  hooks/router-posture-guard.sh
+2d0937c3e5806631fb35a425d5c232f6ad349b21780f6cbd69d07301f6d4bc70  hooks/router-posture-guard.sh
 34c71e7fab62711881e7697792adaab9a6907b8c6f27793008b59fdded091b60  hooks/router-posture-guard.sh
 392e5b6ec720c5e0d577a91207b21498a330383c98b094f8e378d288980606e5  hooks/router-posture-guard.sh
 3ce298376c99002bed3277cd90f36a30fcf1e4100a228ca15d64646f94025f53  hooks/router-posture-guard.sh
@@ -721,6 +733,7 @@ f53df13e7ceea63e9ee834c1255eac18d532d978ea5177d7d56bd1800e56e358  hooks/router-p
 a11c56c1e472deda9466a9740483473193240b41dc274d5b57cd234467955267  hooks/router-posture-reminder.sh
 d4ed8d9485753ef9555ae7f760077b3ba726e3ffeba4071ba81234dff962e109  hooks/router-posture-reminder.sh
 df5be6867855e4b1295b554f8f5c5d490a5935df58b50cc288e348dd7be49b57  hooks/router-posture-reminder.sh
+e470d04597bb4489f02a852754373ea35855731f8a68b1c2830f8a43bb4396ea  hooks/router-posture-reminder.sh
 e69846829bb412dc52fe5fc36ddc880ff2484a45659e8fdba6afb6acd0caf7d7  hooks/router-posture-reminder.sh
 f6dcd99017140455c6dbd769993bed95a880e8bca773f48e1a98b0dbc0d9aea0  hooks/router-posture-reminder.sh
 
@@ -733,16 +746,19 @@ f6dcd99017140455c6dbd769993bed95a880e8bca773f48e1a98b0dbc0d9aea0  hooks/router-p
 89bd1cb01959824257da5d3babf1042197b9e389e10ff5a188dda51e683b293b  hooks/rules-on-touch.sh
 ac7b44f85328faa51d6921cd764c66622bc11ee90539e15c62e82a341c9e5e9a  hooks/rules-on-touch.sh
 b3c8bd8c9adcb1df65d464bfd797bcb6b4c58e14f252e7f326b7d09127492fad  hooks/rules-on-touch.sh
+d3d869915accae929662c6e1b73624213866c9f9d2eb66a4acc8d617d35301da  hooks/rules-on-touch.sh
 
 # -- hooks/session-reconcile.sh --
 0cb11bda316a2b3fc2551de5878e22a229a4fecca46f967b8d190d08d75f6064  hooks/session-reconcile.sh
 30359f31d7da80d7ac49c3de345b91888520e038f066b228a882faa5961599c9  hooks/session-reconcile.sh
+427b9f97465c187a12644e9eccb1708b7e9982511c2befe809e971500224b873  hooks/session-reconcile.sh
 6ada0a5915cf9a549cabb5f853a4096a39dac2e2d1a77cd6b8621506c7b54b2f  hooks/session-reconcile.sh
 7a34cb54c87040b2bfbf82d0a94be68522f4ebe9f189e46f1600146dc2223de2  hooks/session-reconcile.sh
 7f0b1a2cd1d522e7400bf288a6513b8f583781f360c77e63ee6def9f4e361b3f  hooks/session-reconcile.sh
 88c9bac02fb5ffb1599d5c7536c53b992ac2672d1d7ad12574f78bee40a72cea  hooks/session-reconcile.sh
 
 # -- hooks/ticket-sweep-reminder.sh --
+227eb29d6be6d0c3cffabf811b5df993799f284cf072a92a877002d07cf4fe9a  hooks/ticket-sweep-reminder.sh
 26d5c775d0742eef4c2596da94562b11845555d308af2bb8aa851edcbcced003  hooks/ticket-sweep-reminder.sh
 27df69315a7c879561cf31125bdbdd764f46473749a65d478a7296370c34bc98  hooks/ticket-sweep-reminder.sh
 2cf6c63b66d45eaa68cc8fae1b1f3b7f43a5bdc342f0ec6017e1a96feb9d67b4  hooks/ticket-sweep-reminder.sh
@@ -781,6 +797,7 @@ fd37a483dedbd077a5c7f218a0135332a693cdccf3f7d3b021f9f904da632e63  hooks/ticket-s
 395647d541746af0d1b10346cbd2cf9398d485f70837eb51f98b74b755880e86  hooks/worker-report-capture.sh
 8b13800039bd4e76085cd865b78f6575ed07ce96baa1d9e9d3186288892a9dd3  hooks/worker-report-capture.sh
 9fb3407afc3ba389eccaf66595cde8c4431595b147835dd78a2a14f15b15f70e  hooks/worker-report-capture.sh
+c80ab0dc686a040f4dcdafd89cc853ab6c004727ec21617e3ebcc37199b2b334  hooks/worker-report-capture.sh
 
 # -- lib/githooks.sh --
 1075eae87a2382824772009a05bc42044961c6d73978e69eaedc45591fa34947  lib/githooks.sh
@@ -789,6 +806,7 @@ cbb11549ebf7e1ee467947def4d0f6bbe303c173776f31a4309187109b68f5c7  lib/githooks.s
 
 # -- lib/hub-resolve.sh --
 6396c3590c66415567e8c676d5db5fba43ff1f9bbbaa6efa540944b6c6bac3af  lib/hub-resolve.sh
+adc4418d6fc5b54780965b0becde7243012e01dba63b1fef4b57747957e9aecf  lib/hub-resolve.sh
 
 # -- lib/model-profiles/claude.conf --
 2b331e8ef37b8109bc67a6cd2b1af63fcee7bd24afdae64de395c68e90eec6b0  lib/model-profiles/claude.conf
@@ -816,6 +834,9 @@ f86b53cc034e61075f3dcef538235adfb2894773b11fad6e3119bfb2b9f5af65  lib/run-probe.
 a4455e4ec00e66bed24dc01e0f926918aa58de185e23ec1f573cbc6aa1b28bcd  lib/session-state.sh
 aff8cb8c5da8e361e767462fc0c2e515a57fc68e3f5a90d0630199f067d60075  lib/session-state.sh
 
+# -- lib/workspace-lib.sh --
+d60ca507381ed12911c3f5802576f079ae391b0114e91a1eb9b3a5baa414d675  lib/workspace-lib.sh
+
 # -- sync.sh --
 1eadf785675afc560fd3de2dda7a610076595d08d37c6b5c14c7166b88515676  sync.sh
 28c880f6e8bcc2c02f1099dc76409a08afcb865b138d6721bf499d0898670607  sync.sh
@@ -825,6 +846,7 @@ ac60f142e3428c6fa79a0d1580fa8381e56c5f8ade3213c20c3a5eeda119183f  sync.sh
 b92a2f4769649143f53fd0317ab395c3a1d92386fdfc1ee0c816503c36fab11e  sync.sh
 c015d8d391520b60be38b216f755f49e1caa63ee067a885f648132253d0029b9  sync.sh
 e51c30ade2112b361c23616730c5508009f88754ad9ac85e6ec0e2d41d0899d0  sync.sh
+e8acee774547775cc84f421a24ffd1a2281f88c398fb7113a4264d2c9091b600  sync.sh
 
 # -- worktree/lib/base-ref.sh --
 02ed56ee8d8803060efe9e7fbb89c20316cee23345a7ca895769478be348ad30  worktree/lib/base-ref.sh
@@ -842,6 +864,7 @@ e5747bce185bb48dfbdc7ebf380a7b9b2b79ff5b34b0c4baab3a17ebd3a12e17  worktree/lib/b
 5cbac8eae540d6feb52a678b8f48234152624717f9cbdde6a67eeadff311ad00  worktree/lib/registry.sh
 5e0efe45e396df50e43362a5003fd735ade0192418a517b457867be9d88ae94e  worktree/lib/registry.sh
 63918a209fac8f297899ff3c4e11f3ba26e3fb72d9c92e6dba5077c2493c9e02  worktree/lib/registry.sh
+6d7b5e21421fbc5d47b9e2996682d315d8a9514bffcbdd7a09a00f74434e3202  worktree/lib/registry.sh
 747ac2c7bf3c81f401e3e65fab974807167903c7dc4be3355735c0e67dc810cb  worktree/lib/registry.sh
 8e57ba61c24ec8543ca180d30969f25931b48f6e64d05c90f10a0f42d65243ca  worktree/lib/registry.sh
 b8e5cfd10b2890fe6a9de2facb8b1dc28b658ba3d6af4080c2c60b83358f4121  worktree/lib/registry.sh
@@ -867,8 +890,10 @@ eb9ee1be81ef9c96656c967cb6393ddfd6fa01ea8d19cc38ac1b61aabbbb6db4  worktree/new.s
 ed3c73d8786543305a7a917a94119a189d4f6b18ab3d8753d85cd3d4eb9c954a  worktree/new.sh
 eed618debf5f22c53996d462c6010633aed537a067cefa5465e8ec6145c690c1  worktree/new.sh
 f7556e0a0bb69f7ad8db4396af327b10f8817cba6096c98a55af676806860552  worktree/new.sh
+f799c7fac43d560d7d1909ebbcf97c4d4057fb4adb142952bd4095f7a271603c  worktree/new.sh
 
 # -- worktree/reap.sh --
+4473fb5af10b55a411f83e0401099a95ddf2c55b65eff75d99219f52f650cbb3  worktree/reap.sh
 4e55c0bd5a38b50ef29be01069ca32b7edc02c7b9baca32d1e7fdf70e38c05c8  worktree/reap.sh
 63e70d21a5ce3daaa3b49f8aa76e2978f74a65bc5f5023b4eabf059f2bedea3f  worktree/reap.sh
 6e7ca90155a01f1f25eed892f41a28ef6a355725fa26b036429c98a8306dc784  worktree/reap.sh
@@ -890,6 +915,7 @@ ecab9d9b0e74eadec1ca56533ab57beb4a0ffce15f6efefc90b9b6800ff340d5  worktree/reap.
 6df57726f5856c34a8d5f01cf493c0e699e63c4ba8b02f96e590ff4fde3393ef  worktree/rm.sh
 7299005543be13a0ba96f3ec3735b3fbc52987dc087dfb9261a6ce25d4f9cb42  worktree/rm.sh
 a5dc4fd8c7dd4cb582701f778d60cce2039ab667cf63a33a93c86646b4660b30  worktree/rm.sh
+b45cdd397a0effd7a9b49ecada608b1f83eda2e3a040536f80f02bb9f9ae5ee0  worktree/rm.sh
 bb60f6fdc2846e4aff3a77c9f024d702222120e55eea9a282393db445b8d0780  worktree/rm.sh
 d201eb41b5585bc5d8dfa25b16ea404b7ab6c6087c946b3b8d120cdf02ffc195  worktree/rm.sh
 f892258b393fdd6a7a96218cd956d5609e1df4e82cd9829ca49b1b3b81b335ac  worktree/rm.sh
@@ -899,6 +925,7 @@ f892258b393fdd6a7a96218cd956d5609e1df4e82cd9829ca49b1b3b81b335ac  worktree/rm.sh
 926424a333309c9edc30dd84bb8449513d9574c4b5ada4ad46f1aa2eadf8be0e  worktree/session-end-cleanup.sh
 a2ee0dfd6cf0c47b91b9c716b888b2856122e5c450059af06af205ea2cf2a460  worktree/session-end-cleanup.sh
 aca257fb593adfb940993f73cbcccf451d313c4f401c16558c069aac84ce97f3  worktree/session-end-cleanup.sh
+c131f683aad9ba4d8e3c3e6e75c6ec2d2afe79c50b1aabf55786b5911f603b9a  worktree/session-end-cleanup.sh
 c791bbfd2f22f6c22413f7d9cbc7cbc1ddf661babdfcff9ace238e20a708b28a  worktree/session-end-cleanup.sh
 f985258f4be835f0b2fb612d7d3233cb890d31af480dec620ea584239fa921a3  worktree/session-end-cleanup.sh
 
@@ -908,6 +935,7 @@ f985258f4be835f0b2fb612d7d3233cb890d31af480dec620ea584239fa921a3  worktree/sessi
 a59115813247a4fd874a56e24959fc7e0b412d16dd1bc9eda94467a2db5cbcbf  worktree/status.sh
 c30aba0b47019a3fed889df35093eff2c88225dac92560b29d7962bfefdf72f1  worktree/status.sh
 d89bf752ffcbf716d2a22b59a732e1e04a7099028d4b5bafd121831f4eca8927  worktree/status.sh
+e8b7d7f85db90a112da531efc95d40b5147bd9a661f33c541c0b42c863abd9ac  worktree/status.sh
 
 # ---- retired paths (purge.txt), keyed by installed path ----
 

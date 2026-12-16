@@ -45,7 +45,8 @@ resolve_size_text() {
   [ -n "${SHIPLOOP_MODEL_PROFILE:-}" ] || return 0
   local root ws common models lk inv
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  ws="$root"; [ -f "$ws/scripts/lib/workspace.sh" ] || ws="${GOVERN_WS_ROOT:-$ws}"
+  ws="$root"
+  [ -f "$ws/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || ws="${GOVERN_WS_ROOT:-$ws}"
   common="$root/scripts/govern/lib/common.sh"
   [ -f "$common" ] || common="$root/govern/lib/common.sh"
   models="$( (
@@ -306,8 +307,9 @@ esac
 
 SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # The workspace: SELF_ROOT for a workspace copy (<root>/scripts/<hook>.sh), else GOVERN_WS_ROOT,
-# which the runner exports when the plugin serves this hook from its templates/.
-HOOK_WS="$SELF_ROOT"; [ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
+# which the runner exports beside SHIPLOOP_PLUGIN_ROOT when the plugin serves this hook.
+HOOK_WS="$SELF_ROOT"
+[ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
 
 if [ "$tool_name" = "Agent" ]; then
   # Read-only data-collection children are never routed.
