@@ -100,4 +100,16 @@ payload "worker-retry" "" "/tmp/fake-transcript.jsonl"
 out="$(GOVERN_RUN=1 bash "$GUARD" < "$PL" 2>&1)"
 assert_not_contains "$out" '"permissionDecision": "deny"' "6d. a driver dispatching worker-retry is never denied by this lever"
 
+# ── 7. the plugin serves the worker types as shiploop:<name>: a worker on either side of the
+#       call, bare or plugin-scoped, is the same worker ──────────────────────────────────────────
+for pair in "shiploop:worker shiploop:worker" "shiploop:worker worker" "worker shiploop:worker" "shiploop:worker-retry shiploop:worker"; do
+  set -- $pair
+  payload "$1" "$2" "/tmp/fake-transcript.jsonl"
+  out="$(GOVERN_RUN=1 bash "$GUARD" < "$PL" 2>&1)"
+  assert_contains "$out" '"permissionDecision": "deny"' "7. a $2 caller spawning subagent_type $1 is DENIED"
+done
+payload "shiploop:lookup" "shiploop:worker" "/tmp/.claude/subagents/abc/transcript.jsonl"
+out="$(env -u GOVERN_RUN bash "$GUARD" < "$PL" 2>&1)"
+assert_eq "$out" "" "7. a shiploop:worker spawning shiploop:lookup is never denied by this lever"
+
 assert_done

@@ -27,8 +27,8 @@ mk_main() { # -> $T with main/queue/tickets.md (git) and main/governor/reports
 bash_line() { # <command> -> one transcript line: a Bash tool_use
   python3 -c 'import json,sys; print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":sys.argv[1]}}]}}))' "$1"
 }
-agent_line() { # <prompt>
-  python3 -c 'import json,sys; print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","input":{"subagent_type":"worker","prompt":sys.argv[1]}}]}}))' "$1"
+agent_line() { # <prompt> [subagent_type]
+  python3 -c 'import json,sys; print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","input":{"subagent_type":sys.argv[2],"prompt":sys.argv[1]}}]}}))' "$1" "${2:-worker}"
 }
 sweep() { # <T> <sid> <transcript> [env...]
   printf '{"session_id":"%s","cwd":"%s/wt","transcript_path":"%s","stop_hook_active":false}' "$2" "$1" "$3" \
@@ -89,6 +89,15 @@ assert_eq "$(sweep "$T" s5b "$TR")" "" "a resolved report for a ticket no longer
 T="$(mk_main)"; TR="$T/tr.jsonl"; bash_line 'git status' > "$TR"
 printf '{"status":"resolved"}' > "$T/main/governor/reports/99.json"
 assert_eq "$(sweep "$T" s5c "$TR")" "" "a resolved report for a worker this session never spawned is silent"
+# the plugin serves the worker as shiploop:<name>; a spawn of it is a worker this session spawned.
+T="$(mk_main)"; TR="$T/tr.jsonl"
+agent_line 'Resolve #99. Read your packet at /x/.dispatch-packet.md first and follow it.' shiploop:worker > "$TR"
+printf '{"status":"resolved"}' > "$T/main/governor/reports/99.json"
+assert_contains "$(sweep "$T" s5d "$TR")" '#99: worker reported resolved' "a shiploop:worker spawn's resolved report blocks and names the ticket"
+T="$(mk_main)"; TR="$T/tr.jsonl"
+agent_line 'Resolve #99. Read your packet at /x/.dispatch-packet.md first and follow it.' shiploop:investigator > "$TR"
+printf '{"status":"resolved"}' > "$T/main/governor/reports/99.json"
+assert_eq "$(sweep "$T" s5e "$TR")" "" "a shiploop:investigator spawn is not a worker (negative control)"
 
 # ── 6. stop_hook_active, GOVERN_RUN and a missing transcript all stay silent.
 T="$(mk_main)"; TR="$T/tr.jsonl"; bash_line 'scripts/govern/file-ticket.sh x Low' > "$TR"

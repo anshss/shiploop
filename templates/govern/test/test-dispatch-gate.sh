@@ -174,6 +174,24 @@ rm -f "$FAKE/.claude/agents/worker-retry.md"
 out="$(spawn "Resolve #7. Do the work." "" worker-retry)"
 assert_contains "$(cat "$PK7")" "Model: sonnet" "8. a type whose definition file is absent falls back to sonnet"
 
+# 8b. a plugin-served type (shiploop:<name>) is a worker too, and its model comes from the plugin's
+#     agent file, read through the resolver (lib/hub-resolve.sh): the workspace's override of that
+#     file when one exists, else the plugin's template. The workspace's bare copy plays no part.
+mkdir -p "$FAKE/scripts/lib" "$T/plugin/templates/lib" "$T/plugin/templates/.claude/agents"
+cp "$DIR/../../lib/hub-resolve.sh" "$FAKE/scripts/lib/hub-resolve.sh" 2>/dev/null \
+  || cp "$DIR/../../scripts/lib/hub-resolve.sh" "$FAKE/scripts/lib/hub-resolve.sh"
+cp "$FAKE/scripts/lib/hub-resolve.sh" "$T/plugin/templates/lib/hub-resolve.sh"
+printf -- '---\nname: worker-retry\nmodel: opus\n---\n' > "$T/plugin/templates/.claude/agents/worker-retry.md"
+rm -f "$PK7"
+out="$(SHIPLOOP_PLUGIN_ROOT="$T/plugin" spawn "Resolve #7. Do the work." "" shiploop:worker-retry)"
+assert_contains "$(cat "$PK7" 2>/dev/null)" "Model: opus" "8b. a shiploop:worker-retry spawn cuts a packet recording the plugin definition's model"
+mkdir -p "$FAKE/.shiploop/overrides/.claude/agents"
+printf -- '---\nname: worker-retry\nmodel: haiku\n---\n' > "$FAKE/.shiploop/overrides/.claude/agents/worker-retry.md"
+rm -f "$PK7"
+out="$(SHIPLOOP_PLUGIN_ROOT="$T/plugin" spawn "Resolve #7. Do the work." "" shiploop:worker-retry)"
+assert_contains "$(cat "$PK7" 2>/dev/null)" "Model: haiku" "8b. the workspace's override of the plugin agent file takes precedence"
+rm -rf "$FAKE/.shiploop"
+
 # 9. print_blocks reads the proposal through the gate's own extractor (govern::ticket_proposal):
 #    a labelled real proposal beats the filing-time placeholder beside it, a placeholder-only
 #    ticket reads as none found, and two real proposals read as ambiguous instead of first-wins.
