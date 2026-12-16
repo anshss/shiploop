@@ -1059,6 +1059,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 0e2738ad53b82d59564ceb8f7316bfea5d187fd43b187a47f736256a568303c8  scripts/govern/test/test-escalation-pr-reconcile.sh
 0e58d2b86fde276b97d4f0207617adaca6690976940d2fa2bfd09d2dbea00a46  scripts/govern/test/test-pr-hygiene.sh
 0e8c5e2db390a791219c1c370da9683f32a055a3da738fdef923592cc925723e  scripts/govern/test/test-ticket-numbering.sh
+0eba356ac8bd6f1c7fac8912c7670ba09242398b69a7e11bc2da642354982859  scripts/govern/test/test-sync-port.sh
 0ebc9dfbb65aaf988d06444a340b53f960f15d5792f6c3061565306cffed6f8e  scripts/govern/test/test-public-pr-hygiene.sh
 0ed22be95272bc97f8ae84bd5cf53245663fd8b2b9af37f45b9e8502856e5117  scripts/govern/test/test-spawn-model-routing.sh
 0efa8db07d750744cc45162db21eaee44e1f44f448cf2a4b2e422686c8652c08  scripts/govern/test/test-multi-pr-merge.sh
@@ -1121,6 +1122,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 1d2fda2d5bc673dbfd57bbdd8c6719e1a95b700f511f1315f9c2422583b56e08  scripts/govern/test/test-lesson-admission.sh
 1d558542a209cf3a8599b5100a60f34b883eb9dbd1055b101a6cbbcd1d9404ca  scripts/govern/test/test-worker-agent-doctrine.sh
 1dc8d4f2da4ab1441ca293f1560f6eb241c6eca2a529084007268c3e73704bf3  scripts/govern/test/test-multi-pr-merge.sh
+1dd1b06ba501773b42d045820cfb473ee75178cbdebefe2491dac4a4df6489bc  scripts/govern/test/test-reconcile-push.sh
 1dd82a5786cfeae53656418b5c88501b6b63bf4b922f53bd06192d02208292ca  scripts/govern/test/test-disposition-parse.sh
 1eafe3a3ea2a01f0b66efd8524710660cfb013aa621ea058880bbc611ac89c9d  scripts/govern/test/test-scout-survey.sh
 1ef3fc4f6e03212c59fd94a8d1a34fa36c9a3b50aae2c08c6f060c85feb405ca  scripts/govern/test/test-learnings-digest.sh
@@ -1505,6 +1507,7 @@ f2f23eaf0b5f8de2903ab439ec7cd51bb261986adfd268fc2eab00ab9984a1e4  .claude/comman
 6c7499b93c78da21b7d2c624b630b0f287d4b8f2b8ffc8376e2073d90b9ec13c  scripts/govern/test/test-model-family-line.sh
 6c9e7054fc4869a507004935b73cf3a759922043f5c4203064e81c7aa95a20cd  scripts/govern/test/test-lint-tickets-tags.sh
 6ce7edf98f9bdfb1d80698405f9930e45f0e106a70056e6e05b02014044b134c  scripts/govern/test/test-ticket-numbering-log.sh
+6cef18ac519dd8e8aead0e52ee8c5813ece0ab43844db18f369e4dd027c4abed  scripts/govern/test/test-override-lifecycle.sh
 6cef74e312398965fe9811b0567bf98d1faf46cbbb0493dc1a00b37fa5ba4efb  scripts/govern/test/test-events-monitor.sh
 6d338825cc919d753fd043e3bae89f1510291b45ff6cb13db75a93ea0fc2d930  scripts/govern/test/test-retry-escalation.sh
 6dbf8c66848c08c40c17eedd26ecdc2de8f2c6f8ac2abb0025d9bd58d6c34146  scripts/govern/test/test-model-profile.sh
@@ -1760,6 +1763,7 @@ a5bb12b55c1d412336c0cf3d5e68fed86b91cea304685cc91d03b0002e9a70ac  scripts/govern
 a5c173aa54d88568c6a6fca776263b553b7362a3fb4ead02701cd96382ef65a5  scripts/govern/test/test-ticket-route-guard.sh
 a5d355852d439005f750fddb6628e6e44ab0b7267190428c0459515e275bcc2a  scripts/govern/test/test-claude-parse-probe.sh
 a5eb4cb404a29fd80194f7e4116faf73cbc5bcedb0bfe6fedef81db5ebb93f0b  scripts/govern/test/test-sync-port.sh
+a5f56ea51b8ef2b2cec2c4f1853129aa167db92ce256a5a39865d339e4ec004b  scripts/govern/test/pipefail-shape-allowlist.txt
 a6283a0bc9e3909ad7dface1b64ecb1772e03ae8828c5769b8155c2fe4ac775f  scripts/govern/test/test-govern-health.sh
 a666ef4cd587a3720cab203cba3256536eacab26b1413f868141d8905256dcba  scripts/govern/test/test-valjob.sh
 a6674177e0bb9c73938c6bfebc09eafaa679a9056d5d2aca1a24ecca916dd76b  scripts/govern/test/test-subagent-usage.sh
@@ -2096,6 +2100,7 @@ e3db249f04c690874ea3e198e300f4e81b72d2c3b15a2886ee5c8963de54042a  scripts/govern
 e3db2b03998d6af4fa921e6e5f8eeaa068947328880577d12077c96cbe896adc  scripts/govern/test/test-doctor-health.sh
 e4458ca6431bed5927563d2ac3877bc50b0d0cee9ead67b726a6b07cea95d580  scripts/govern/test/test-timeout-classification.sh
 e553002410e903f5b541acd5ef748bed4e6fdaafeac9d65bc9066f877dd4f97c  scripts/govern/test/test-pre-dispatch-resolved-skip.sh
+e56ca7cf10fe028c5872214eeb16f9dcdccace9eb42d72decbec60cbbc467a32  scripts/govern/test/test-worker-agent-doctrine.sh
 e5769b6219200bef87a7485172a5efb88398520cf09e8fc2c33c04d7dbf6c013  scripts/govern/test/test-escalations.sh
 e5b9ec8377c212279f5a592dbf040f364424f591753b591feafe2f8b160989b7  scripts/govern/test/assert.sh
 e5cd5713442ffe771c3e76a1c4567d472fce4150addcc731113abe3e0a3c85c8  scripts/govern/test/test-multi-pr-merge.sh

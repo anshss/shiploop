@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.20.53 - 2026-12-16
+
+### Changed
+
+**Send workspace overrides upstream through a subagent porter.**
+
+- A workspace improves a plugin file by writing its own version at `.shiploop/overrides/<path>`, and `/push` takes that folder as its input: `sync-port.sh --dry-run` lists the overrides that differ from the hub's file, `--prepare` cuts a branch in the hub clone and writes the porter's instructions, the `/push` session spawns the porter as a subagent to genericize each override, and `--finish` validates and opens the PR. It needs no hash history or sync marker, and the PR contains only the overrides' own files.
+- No headless `claude -p` spawn remains in the shipped scripts: the porter's spawn, its model, permission and timeout knobs and the parse probes that served only it are gone. `govern::claude_flag_parses` stays for the next CLI flag.
+- Override lifecycle at SessionStart: an override identical to the plugin's file is deleted, and an override that shadows a newer upstream version, or that has not been pushed, is reported as context.
+- A session outside the hub never edits the plugin directory; a local improvement is written as an override.
+
 ## 1.20.52 - 2026-12-16
 
 ### Changed
