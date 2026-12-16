@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.20.52 - 2026-12-16
+
+### Changed
+
+**Serve hooks, scripts and agents from the plugin.**
+
+- The plugin registers every shiploop hook in its `hooks/hooks.json` (16 entries, with the events, matchers and timeouts the scaffolded settings use). Each runs through one runner, `templates/lib/hub-resolve.sh --hook`, which exits at once and silently outside a shiploop workspace, and stays silent in a workspace whose `settings.json` still registers its own copy of that hook, so no hook fires twice before a workspace drops its copies. Outside a workspace a hook costs about 13 ms per call against a 6 ms bare shell.
+- One resolver finds the plugin at run time (`SHIPLOOP_PLUGIN_ROOT` first, then the plugin root Claude Code passes, the installed-plugin records, the skills link) and serves `<workspace>/.shiploop/overrides/<path>` when it exists, else the plugin's file. New installs' npm scripts run through it; `SHIPLOOP_PLUGIN_ROOT` points a workspace at a hub checkout for testing.
+- `workspace.sh` is config only. The helper functions live in `templates/lib/workspace-lib.sh` and fill in only what a workspace's config does not define, so a helper added to the plugin reaches every workspace, and `npm run dev` no longer fails on a missing `wsp_repo_portvar`.
+- Agents are served as `shiploop:worker`, `shiploop:worker-retry`, `shiploop:lookup`, `shiploop:investigator` and `shiploop:investigator-retry`, and `govern:dispatch` prints `shiploop:worker`. Every check accepts the plugin-scoped and the bare name. Claude Code ignores `permissionMode` in plugin agents, so a worker runs in the permission mode of the session that dispatched it: run the advisor in bypassPermissions or auto mode for workers that do not stop to ask. `scaffold.sh --worker-max-turns` is gone.
+- `worktree:rm` and `worktree:reap` require `facts.sh` and stop with an error without it, instead of proceeding with an empty process scan.
+
 ## 1.20.51 - 2026-12-16
 
 ### Changed
