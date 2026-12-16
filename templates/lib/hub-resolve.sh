@@ -42,7 +42,7 @@ _hub_installed_paths() {
   return 0
 }
 
-# hub_resolve_dir [probe] — print the first candidate directory containing <probe> (default
+# hub_resolve_dir [probe]: print the first candidate directory containing <probe> (default
 # VERSION), or nothing when none resolves. Never an error.
 hub_resolve_dir() { # [probe-filename] -> dir
   local probe="${1:-VERSION}" _cand
@@ -67,11 +67,11 @@ hub_resolve_dir() { # [probe-filename] -> dir
   return 0
 }
 
-# shiploop_plugin_root — the plugin root mechanism files are served from: the first candidate
+# shiploop_plugin_root: the plugin root mechanism files are served from: the first candidate
 # holding templates/lib/hub-resolve.sh. Prints nothing when none resolves.
 shiploop_plugin_root() { hub_resolve_dir templates/lib/hub-resolve.sh; }
 
-# shiploop_installed_path <path> — where scaffold installs the workspace copy of a mechanism path
+# shiploop_installed_path <path>: where scaffold installs the workspace copy of a mechanism path
 # (hooks/<x>.sh -> scripts/<x>.sh, everything else -> scripts/<path>).
 shiploop_installed_path() {
   case "$1" in
@@ -80,7 +80,7 @@ shiploop_installed_path() {
   esac
 }
 
-# _hub_link_children <src-dir> <dst-dir> — symlink every entry of src into dst.
+# _hub_link_children <src-dir> <dst-dir>: symlink every entry of src into dst.
 _hub_link_children() {
   local f
   for f in "$1"/* "$1"/.[!.]*; do
@@ -90,7 +90,7 @@ _hub_link_children() {
   return 0
 }
 
-# shiploop_templates_root <workspace> <plugin> — the templates tree to serve <workspace> from.
+# shiploop_templates_root <workspace> <plugin>: the templates tree to serve <workspace> from.
 # Without overrides that is <plugin>/templates. With any file under <workspace>/.shiploop/overrides/,
 # it is an overlay: a tree of links to <plugin>/templates with every override linked in place of
 # the plugin file it shadows, so a script's sibling lookups (`$DIR/lib/x.sh`) see the overrides too
@@ -134,7 +134,7 @@ EOF
   printf '%s\n' "$dir"
 }
 
-# shiploop_resolve <workspace> <path> — the file to run for a mechanism path: the workspace's
+# shiploop_resolve <workspace> <path>: the file to run for a mechanism path: the workspace's
 # override when present, else the plugin's template, both inside the tree shiploop_templates_root
 # names. Prints nothing when no plugin resolves (an override is served only beside the plugin's
 # other files) or when neither file exists.
@@ -148,7 +148,7 @@ shiploop_resolve() {
   return 0
 }
 
-# shiploop_find_workspace [dir] — the shiploop workspace a directory sits in: the nearest ancestor
+# shiploop_find_workspace [dir]: the shiploop workspace a directory sits in: the nearest ancestor
 # holding scripts/lib/workspace.sh, mapped from a git worktree of the workspace to its main
 # checkout (hooks act on the main checkout, as they did when its settings.json registered them by
 # absolute path). Prints nothing outside a workspace. Pure bash: it runs on every matching event
@@ -172,7 +172,7 @@ shiploop_find_workspace() {
   printf '%s\n' "$d"
 }
 
-# shiploop_hook_registered <workspace> <path> — 0 when a settings file Claude Code loads for this
+# shiploop_hook_registered <workspace> <path>: 0 when a settings file Claude Code loads for this
 # workspace still registers a command for this hook's workspace copy (a workspace the migration off
 # copied hooks has not reached yet), so the plugin's hook stays silent and nothing fires twice.
 shiploop_hook_registered() {

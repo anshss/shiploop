@@ -17,7 +17,7 @@
 # shellcheck source=/dev/null
 source "${1:-${GOVERN_WS_ROOT:-${META_ROOT:-$PWD}}}/scripts/lib/workspace.sh"
 
-# ── Derived helpers (bash 3.2 safe — index lookups, no associative arrays) ───
+# ── Derived helpers (bash 3.2 safe: index lookups, no associative arrays) ───
 # Index of <repo> in REPOS, or non-zero exit if absent.
 declare -F wsp_repo_index >/dev/null || wsp_repo_index() {
   local r="$1" i
@@ -59,7 +59,7 @@ declare -F wsp_repo_cmd >/dev/null || wsp_repo_cmd() {
 declare -F wsp_repos_csv >/dev/null || wsp_repos_csv() { local IFS=,; echo "${REPOS[*]}"; }
 
 # Is <repo> in the auto-merge allowlist? (word-split over the space
-# list; a blank GOVERN_MERGE_REPOS just iterates nothing — empty-safe under set -u)
+# list; a blank GOVERN_MERGE_REPOS just iterates nothing, so it is empty-safe under set -u)
 declare -F wsp_is_merge_repo >/dev/null || wsp_is_merge_repo() {
   local r="$1" a
   for a in ${GOVERN_MERGE_REPOS:-}; do [ "$r" = "$a" ] && return 0; done
@@ -74,7 +74,7 @@ declare -F wsp_is_local_first_repo >/dev/null || wsp_is_local_first_repo() {
   return 1
 }
 
-# owner/repo slug for a short repo name — what `gh --repo` wants. Default "$GITHUB_ORG/<repo>";
+# owner/repo slug for a short repo name, what `gh --repo` wants. Default "$GITHUB_ORG/<repo>";
 # a workspace overrides it in workspace.sh for a repo under a different owner.
 declare -F wsp_repo_slug >/dev/null || wsp_repo_slug() { # short-repo-name -> owner/repo
   printf '%s/%s' "$GITHUB_ORG" "$1"

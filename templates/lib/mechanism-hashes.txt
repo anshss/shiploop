@@ -809,7 +809,7 @@ cbb11549ebf7e1ee467947def4d0f6bbe303c173776f31a4309187109b68f5c7  lib/githooks.s
 
 # -- lib/hub-resolve.sh --
 6396c3590c66415567e8c676d5db5fba43ff1f9bbbaa6efa540944b6c6bac3af  lib/hub-resolve.sh
-adc4418d6fc5b54780965b0becde7243012e01dba63b1fef4b57747957e9aecf  lib/hub-resolve.sh
+d7509702376cf4aa7c8dbca22f2578d61c5e7679b24f6341c7107793e7829e88  lib/hub-resolve.sh
 
 # -- lib/model-profiles/claude.conf --
 2b331e8ef37b8109bc67a6cd2b1af63fcee7bd24afdae64de395c68e90eec6b0  lib/model-profiles/claude.conf
@@ -838,7 +838,7 @@ a4455e4ec00e66bed24dc01e0f926918aa58de185e23ec1f573cbc6aa1b28bcd  lib/session-st
 aff8cb8c5da8e361e767462fc0c2e515a57fc68e3f5a90d0630199f067d60075  lib/session-state.sh
 
 # -- lib/workspace-lib.sh --
-d60ca507381ed12911c3f5802576f079ae391b0114e91a1eb9b3a5baa414d675  lib/workspace-lib.sh
+81c29e41512b0f2ed5777ace1f554ec4c3d2833d9663adba4893f2eb3380c2b9  lib/workspace-lib.sh
 
 # -- sync.sh --
 1eadf785675afc560fd3de2dda7a610076595d08d37c6b5c14c7166b88515676  sync.sh
