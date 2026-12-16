@@ -63,8 +63,6 @@ MERGE_ALLOWLIST=""
 WORKTREE_BASE=""
 COMPONENT="all"
 COMPONENT_EXPLICIT=0
-WORKER_MAX_TURNS_SET=0  # 1 once --worker-max-turns was passed, even with the shipped default
-WORKER_MAX_TURNS=150   # worker.md's maxTurns frontmatter; --worker-max-turns overrides at scaffold time
 DO_GIT_INIT=0
 DO_VERIFY=0
 YES=0
@@ -96,7 +94,6 @@ while [ "$#" -gt 0 ]; do
     --worktree-base)     WORKTREE_BASE="$2"; shift 2 ;;
     --templates)         TEMPLATES_DIR="$2"; shift 2 ;;
     --component)         COMPONENT="$2"; COMPONENT_EXPLICIT=1; shift 2 ;;
-    --worker-max-turns)  WORKER_MAX_TURNS="$2"; WORKER_MAX_TURNS_SET=1; shift 2 ;;
     --git-init)          DO_GIT_INIT=1; shift ;;
     --verify)            DO_VERIFY=1; shift ;;
     --yes|-y)            YES=1; shift ;;
@@ -407,21 +404,12 @@ KEPT_SUMMARY=""    # one pre-formatted line per component
 # mechanism_state <template> <dest> <rel>: absent | identical | pristine | local
 #   pristine = differs from the hub but is byte-identical to a version shiploop shipped.
 mechanism_state() {
-  local template="$1" dest="$2" rel="$3" probe="$2" norm="" st
+  local template="$1" dest="$2" rel="$3" st
   if [ ! -e "$dest" ]; then echo absent; return 0; fi
-  # worker.md and worker-retry.md carry an operator-chosen maxTurns written by component_agents:
-  # compare them with that one line set to the template's value, so the rewrite alone never reads
-  # as a local edit.
-  case "$rel" in .claude/agents/worker.md|.claude/agents/worker-retry.md)
-    norm="$(mktemp)"
-    sed "s/^maxTurns: .*/$(grep -m1 '^maxTurns: ' "$template" || echo 'maxTurns: 150')/" "$dest" > "$norm"
-    probe="$norm"
-  esac
-  if cmp -s "$probe" "$template"; then st=identical
-  elif mechanism_pristine "$probe" "$rel"; then st=pristine
+  if cmp -s "$dest" "$template"; then st=identical
+  elif mechanism_pristine "$dest" "$rel"; then st=pristine
   else st=local
   fi
-  [ -z "$norm" ] || rm -f "$norm"
   echo "$st"
   return 0
 }
@@ -558,21 +546,6 @@ component_agents() {
   log "component: shipped subagent definitions (.claude/agents/)"
   mkdir -p .claude/agents
   mechanism_install_component agents
-  # The worker definitions' maxTurns is a plain frontmatter value, not a template placeholder --
-  # rewrite it in place whenever the flag was passed, including the shipped default so an earlier
-  # custom value can be restored; with no flag the installed value stays, so a diff against the
-  # template stays empty for every install that never touched the flag.
-  # worker-retry.md is the worker on its one retry and keeps the same turn budget.
-  if [ "$WORKER_MAX_TURNS_SET" = "1" ]; then
-    case "$WORKER_MAX_TURNS" in
-      *[!0-9]*|"") die "--worker-max-turns must be a positive integer (got: $WORKER_MAX_TURNS)" ;;
-    esac
-    for wdef in worker worker-retry; do
-      [ -f ".claude/agents/$wdef.md" ] || continue
-      sed -i.bak "s/^maxTurns: .*/maxTurns: $WORKER_MAX_TURNS/" ".claude/agents/$wdef.md" && rm -f ".claude/agents/$wdef.md.bak"
-      info "$wdef.md maxTurns set to $WORKER_MAX_TURNS (--worker-max-turns)"
-    done
-  fi
   info "installed .claude/agents/"
 }
 

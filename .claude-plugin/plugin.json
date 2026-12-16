@@ -11,6 +11,11 @@
   "homepage": "https://github.com/anshss/shiploop",
   "repository": "https://github.com/anshss/shiploop",
   "license": "Apache-2.0",
+  "agents": [
+    "./templates/.claude/agents/lookup.md",
+    "./templates/.claude/agents/investigator.md",
+    "./templates/.claude/agents/investigator-retry.md"
+  ],
   "keywords": [
     "self-improving",
     "multi-agent",
