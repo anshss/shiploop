@@ -120,13 +120,12 @@ assert_contains "$err74" "origin/main" "2. ...that names origin/main"
 # ── 6. the merged-PR mirror probe ────────────────────────────────────────────────────────────────
 cat > "$S/gh" <<'STUB'
 #!/usr/bin/env bash
-# Emulates the helper's `--jq` post-processing: pr list -> "num\turl\tmergedAt" rows,
-# pr view -> state. The merge timestamp is far in the future, so it always postdates the fixture
-# queue's first commit: the healthy shape (the PR merged after its ticket was filed) that must
-# still flag as bookkeeping-only.
+# `gh pr list --json` for the ticket's head branch (govern::branch_prs, one query, state included).
+# The merge timestamp is far in the future, so it always postdates the fixture queue's first commit:
+# the healthy shape (the PR merged after its ticket was filed) that must still flag as
+# bookkeeping-only. A squash merge reports MERGED like any other.
 case "$2" in
-  list) printf '77\thttps://github.com/acme/alpha/pull/77\t2999-01-01T00:00:00Z\n' ;;
-  view) echo 'MERGED' ;;
+  list) echo '[{"number":77,"state":"MERGED","url":"https://github.com/acme/alpha/pull/77","mergedAt":"2999-01-01T00:00:00Z","baseRefName":"main"}]' ;;
   *) exit 0 ;;
 esac
 STUB
@@ -148,8 +147,7 @@ mkdir -p "$S/stale"
 cat > "$S/stale/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$2" in
-  list) printf '77\thttps://github.com/acme/alpha/pull/77\t2020-01-01T00:00:00Z\n' ;;
-  view) echo 'MERGED' ;;
+  list) echo '[{"number":77,"state":"MERGED","url":"https://github.com/acme/alpha/pull/77","mergedAt":"2020-01-01T00:00:00Z","baseRefName":"main"}]' ;;
   *) exit 0 ;;
 esac
 STUB
