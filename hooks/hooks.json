@@ -1,4 +1,159 @@
 {
-  "description": "shiploop hooks module: the model router that maps a spawn's agent type to the active model profile's role model",
-  "modules": ["./model-router.js"]
+  "description": "shiploop hooks: the model router module, and every workspace hook, each run through templates/lib/hub-resolve.sh, which stays silent outside a shiploop workspace and while the workspace's own settings still register that hook",
+  "modules": [
+    "./model-router.js"
+  ],
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/learnings-digest.sh 2>/dev/null || true",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/check-main-on-main.sh 2>/dev/null || true",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/session-reconcile.sh 2>/dev/null || true",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/model-family-line.sh 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/router-posture-reminder.sh 2>/dev/null || true",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/child-usage-line.sh 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/bg-task-ledger.sh 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/child-usage-line.sh 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Read|Bash|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/router-posture-guard.sh 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/rules-on-touch.sh 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/advisor-steer-guard.sh 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/ticket-sweep-reminder.sh",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/agent-progress-guard.sh 2>/dev/null || true",
+            "timeout": 1800
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/worker-report-capture.sh 2>/dev/null || true",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "TeammateIdle": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/agent-progress-guard.sh",
+            "timeout": 1800
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook worktree/session-end-cleanup.sh 2>/dev/null || true",
+            "timeout": 90
+          }
+        ]
+      }
+    ]
+  }
 }
