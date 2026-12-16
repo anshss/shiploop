@@ -886,6 +886,7 @@ $(printf "$dev_lines" | sed '/^$/d')
     "govern:status": "bash scripts/govern/status.sh",
     "govern:trim": "bash scripts/govern/claudemd-trim.sh",
     "govern:externalize": "bash scripts/govern/externalize-low-tickets.sh",
+    "govern:ticket-set": "bash scripts/govern/ticket-set.sh",
     "validation:record": "bash scripts/govern/validation-record.sh",
     "preflight:base-ci": "bash scripts/govern/preflight-base-ci.sh",
     "preflight:main": "bash scripts/govern/preflight-main.sh .",
@@ -942,6 +943,7 @@ component_package_json_merge() {
     "govern:status":      "bash scripts/govern/status.sh",
     "govern:trim":        "bash scripts/govern/claudemd-trim.sh",
     "govern:externalize": "bash scripts/govern/externalize-low-tickets.sh",
+    "govern:ticket-set":  "bash scripts/govern/ticket-set.sh",
     "validation:record":  "bash scripts/govern/validation-record.sh",
     "preflight:base-ci":  "bash scripts/govern/preflight-base-ci.sh",
     "preflight:main":     "bash scripts/govern/preflight-main.sh .",
@@ -1663,7 +1665,7 @@ config_drift_report() {
       (.scripts // {}) as $have
       | ["dev","doctor","sync","worktree:new","worktree:rm","worktree:reap","worktree:status",
          "govern:resolve","govern:pre-dispatch","govern:dispatch-packet","govern:dispatch","govern:ship","govern:escalations-apply","govern:escalations-emit",
-         "govern:trim","govern:externalize",
+         "govern:trim","govern:externalize","govern:ticket-set",
          "validation:record","preflight:base-ci","preflight:main","vf"]
       | map(. as $k | select($have | has($k) | not)) | join(", ")
     ' package.json 2>/dev/null)"

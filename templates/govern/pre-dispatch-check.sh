@@ -34,8 +34,8 @@
 # external state (disk, git, gh, the hub diff) are fail-open: an inconclusive one resolves to
 # "proceed", because a false "skip"/"refuse" silently drops real work, so only POSITIVE evidence
 # short-circuits dispatch. Two gates are deliberately not fail-open: the proposed-solution gate
-# (gate 6) refuses a ticket with no proposal, and the plan checks (dependency, sub-repo, size,
-# precision) drop a member that fails one from its batch, named with its reason.
+# (gate 6) refuses a ticket with no proposal, and the plan checks (dependency, sub-repo, size)
+# drop a member that fails one from its batch, named with its reason.
 #
 # Gates, in order:
 #   0. disk pre-flight           (GOVERN_MIN_FREE_GB, default 5GB), a full disk must not
@@ -187,7 +187,7 @@ pdc_gate_one() {
   local _unmet="" _k
   while IFS= read -r _k; do
     [[ "$_k" =~ ^[0-9]+$ ]] || continue
-    grep -qE "^##[[:space:]]+#$_k([^0-9]|\$)" "$TICKETS_FILE" 2>/dev/null && _unmet="${_unmet:+$_unmet, }#$_k"
+    govern::ticket_exists "$_k" "$TICKETS_FILE" && _unmet="${_unmet:+$_unmet, }#$_k"
   done < <(govern::ticket_deps "$N" "$TICKETS_FILE")
   if [[ -n "$_unmet" ]]; then
     echo "skip: depends on unresolved $_unmet (still in tickets.md): no worker burned"

@@ -68,14 +68,10 @@ acted=0; n_unpark=0; n_defer=0; n_mitigated=0; n_rule=0; n_ext=0
 # Migrate a ticket block tickets.md → tickets-parked.md, renumbered to the parked queue's max+1.
 # Prints the new number, or empty if the block wasn't found in tickets.md.
 migrate_to_parked() { # N -> M
-  local N="$1" pmax M block tmp
-  pmax="$(grep -oE '^## #[0-9]+' "$TICKETS_PARKED_FILE" 2>/dev/null | grep -oE '[0-9]+' | sort -n | tail -1 || true)"; pmax="${pmax:-0}"
+  local N="$1" pmax M block
+  pmax="$(govern::ticket_filemax "$TICKETS_PARKED_FILE")"
   M=$((pmax+1))
-  block="$(awk -v n="$N" '
-    $0 ~ "^##[[:space:]]+#" n "([^0-9]|$)" {grab=1}
-    grab {print}
-    grab && /^---[[:space:]]*$/ {exit}
-  ' "$TICKETS_FILE")"
+  block="$(govern::ticket_block "$N" "$TICKETS_FILE")"
   [[ -n "$block" ]] || { echo ""; return 0; }
   # renumber the heading + stamp provenance, append to the parked queue.
   { printf '\n'
@@ -84,13 +80,7 @@ migrate_to_parked() { # N -> M
       { print }'
   } >> "$TICKETS_PARKED_FILE"
   # delete the block from tickets.md.
-  tmp="$(mktemp)"
-  awk -v n="$N" '
-    $0 ~ "^##[[:space:]]+#" n "([^0-9]|$)" {grab=1}
-    grab && /^---[[:space:]]*$/ {grab=0; next}
-    grab {next}
-    {print}
-  ' "$TICKETS_FILE" > "$tmp" && mv "$tmp" "$TICKETS_FILE"
+  govern::ticket_block_delete "$N" "$TICKETS_FILE"
   echo "$M"
 }
 
@@ -99,15 +89,9 @@ migrate_to_parked() { # N -> M
 # tickets-parked.md: the ticket is closed as accepted-current-state, not parked as still-todo.
 # Returns 0 if a block was removed, 1 if no `## #N` block was present.
 delete_ticket_block() { # N -> 0 removed | 1 not found
-  local N="$1" tmp
-  grep -qE "^##[[:space:]]+#$N([^0-9]|\$)" "$TICKETS_FILE" 2>/dev/null || return 1
-  tmp="$(mktemp)"
-  awk -v n="$N" '
-    $0 ~ "^##[[:space:]]+#" n "([^0-9]|$)" {grab=1}
-    grab && /^---[[:space:]]*$/ {grab=0; next}
-    grab {next}
-    {print}
-  ' "$TICKETS_FILE" > "$tmp" && mv "$tmp" "$TICKETS_FILE"
+  local N="$1"
+  govern::ticket_exists "$N" "$TICKETS_FILE" || return 1
+  govern::ticket_block_delete "$N" "$TICKETS_FILE"
   return 0
 }
 

@@ -61,6 +61,7 @@ Examples use `npm run` (default `ROOT_PM`); substitute `pnpm <script>` / `yarn <
 | `npm run govern:resolve -- <N>` | Reads the worker's report from `governor/reports/<N>.json` (or JSON on stdin): awaits CI, merges, lands the resolution and deletes the queue block |
 | `npm run govern:context-budgets` | Report context budgets (lesson-cap and total-budget overage) outside a dispatch; never edits `CLAUDE.md` |
 | `npm run govern:trim` | Evidence-based CLAUDE.md compression detector alone: classifies every over-budget block, never edits the file |
+| `npm run govern:ticket-set -- <N> <Label>` | Set one field of one ticket (value on stdin) under the queue lock, then commit and push it; the supported way to edit a ticket |
 | `npm run govern:externalize` | File open low-severity tickets as public good-first-issues and drop them from the queue (no-op until `GOVERN_EXTERNALIZE_REPO` is set) |
 | `/shiploop:compress` | Move mechanically-triggered `CLAUDE.md` rules into just-in-time rule packs (no rule is deleted) |
 

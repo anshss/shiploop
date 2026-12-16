@@ -43,7 +43,7 @@ mkdir -p "$T/scripts/worktree/lib" "$T/scripts/lib"
 cp "$DIR/../../worktree/status.sh" "$T/scripts/worktree/status.sh"
 cp "$DIR/../../worktree/rm.sh" "$T/scripts/worktree/rm.sh"
 cp "$DIR/../../worktree/lib/registry.sh" "$T/scripts/worktree/lib/registry.sh"
-mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
+mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
 cat > "$T/scripts/lib/workspace.sh" <<EOF
 ROOT_PM=npm
 WORKTREE_BASE="$T/.wt"

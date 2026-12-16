@@ -29,18 +29,6 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/lib/common.sh"
 
-# ── block extraction, straight out of the ticket block ───────────────────────────────────────────
-# A field runs from its marker line to the next bold `**Field:**` line, a `---` rule or a heading.
-ticket_field() { # <N> <marker-regex> -> the field's text, trailing blank lines trimmed
-  local n="$1" marker="$2"
-  govern::ticket_block "$n" "$TICKETS_FILE" | awk -v m="$marker" '
-    grab && (/^\*\*[A-Za-z][^*]*:?\*\*/ || /^---[[:space:]]*$/ || /^##[[:space:]]/) { exit }
-    !grab && $0 ~ m { grab = 1 }
-    grab { buf[++n] = $0 }
-    END { while (n > 0 && buf[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print buf[i] }'
-  return 0
-}
-
 print_blocks() { # <N>... -> each ticket's Proposed solution and Done when blocks, verbatim
   local n ps dw rc pa
   for n in "$@"; do
@@ -49,7 +37,7 @@ print_blocks() { # <N>... -> each ticket's Proposed solution and Done when block
     # (govern::ticket_proposal), so the summary can never show one proposal while the gate judges
     # another: its looser header match takes a labelled real proposal over the filing-time
     # placeholder beside it, and its rc distinguishes "none" from "ambiguous" and "stale" instead
-    # of silently printing the first match. Done-when stays on the plain field scan below.
+    # of silently printing the first match. Done-when and Pre-approvals are plain field reads.
     rc=0
     ps="$(govern::ticket_proposal "$n" "$TICKETS_FILE")" || rc=$?
     case "$rc" in
@@ -58,9 +46,9 @@ print_blocks() { # <N>... -> each ticket's Proposed solution and Done when block
       *) printf '%s\n' "${ps:-(none found)}" ;;
     esac
     printf '\n#%s Done when:\n' "$n"
-    dw="$(ticket_field "$n" '^(\\*\\*Done when:?\\*\\*|Done when:)')"
+    dw="$(govern::ticket_field "$n" "Done when" "$TICKETS_FILE")"
     printf '%s\n' "${dw:-(none found)}"
-    pa="$(ticket_field "$n" '^(\\*\\*Pre-approvals:?\\*\\*|Pre-approvals:)')"
+    pa="$(govern::ticket_field "$n" "Pre-approvals" "$TICKETS_FILE")"
     if [[ -n "$pa" ]]; then
       printf '\n#%s Pre-approvals:\n' "$n"
       printf '%s\n' "$pa"

@@ -61,46 +61,26 @@ govern::pregate_live_root() { # -> abs path of the workspace root ("" if undeter
   printf '%s\n' "$r"
 }
 
-# Extract candidate live FILE paths from #N's Where:/Files: line. Unlike
-# govern::ticket_paths (which yields MEASURED file paths for batching) this keeps
-# the full path — the drift question is per-file. Conservative on purpose: a token must be a
-# literal, glob-free, prefix-allowed path, and every filter below drops rather than guesses.
+# Candidate live FILE paths for #N: govern::ticket_paths (its **Files:**, then its **Where:**),
+# kept only when prefix-allowed and naming a real file in this workspace, because the drift question
+# is per-file. Conservative on purpose: every filter drops rather than guesses.
 govern::pregate_where_paths() { # N [tickets-file] -> repo-relative paths, one per line
   local n="$1"
   local f="${2:-${TICKETS_FILE:-}}"
-  local block line root p
+  local root p
   [[ -n "$f" && -f "$f" ]] || return 0
   root="$(govern::pregate_live_root)" || return 0
-  block="$(govern::ticket_block "$n" "$f" 2>/dev/null | tail -n +2)" || return 0
-  [[ -n "$block" ]] || return 0
-  # Both markers contribute (a ticket may name the mechanism in Where: and the exact file in
-  # Files:); dedup happens below.
-  line="$(printf '%s\n' "$block" \
-    | sed -n -E 's/^[[:space:]]*(-[[:space:]]+)?\*{0,2}([Ww]here|[Ff]iles)(:\*{0,2}|\*{0,2}:)[[:space:]]*//p')"
-  [[ -n "$line" ]] || return 0
-
-  printf '%s\n' "$line" | _GV_PREFIXES="$GOVERN_PREGATE_PREFIXES" awk '
+  govern::ticket_paths "$n" "$f" 2>/dev/null | _GV_PREFIXES="$GOVERN_PREGATE_PREFIXES" awk '
     BEGIN{ np=split(ENVIRON["_GV_PREFIXES"], P, /[ ]+/) }
     {
-      gsub(/\$[A-Za-z_][A-Za-z0-9_]*/, " ")   # shell interpolations name no real path
-      gsub(/[`(),;"]/, " ")
-      n=split($0, tok, /[[:space:]]+/)
-      for (i=1; i<=n; i++) {
-        p=tok[i]
-        sub(/^\.\//, "", p); sub(/[.,;:]+$/, "", p); sub(/\/+$/, "", p)
-        if (p == "" || p ~ /\*/ || p ~ /\?/ || p ~ /\[/) continue   # literals only — never a glob
-        if (p ~ /\.\./) continue                                     # no traversal
-        ok=0
-        for (j=1; j<=np; j++) if (P[j] != "" && index(p, P[j]) == 1) { ok=1; break }
-        if (!ok) continue
-        if (!(p in seen)) { seen[p]=1; print p }
-      }
+      for (j=1; j<=np; j++) if (P[j] != "" && index($0, P[j]) == 1) { print; next }
     }' \
   | while IFS= read -r p; do
       # Must name a real, regular file in THIS workspace. A path that does not exist locally
       # (renamed, aspirational, a directory) is not something we can diff — drop it.
       [[ -f "$root/$p" ]] && printf '%s\n' "$p"
     done
+  return 0
 }
 
 # The set of mirrored files this workspace has changed since the sync marker and that still

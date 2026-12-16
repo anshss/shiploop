@@ -53,7 +53,7 @@ setup_case() { # -> sets CASE_T; a real meta root + a real "alpha" sub-repo, wor
   mkdir -p "$t/scripts/worktree/lib" "$t/scripts/lib" "$t/alpha" "$t/queue" "$t/governor"
   cp "$DIR/../../worktree/new.sh" "$t/scripts/worktree/new.sh"
   cp "$DIR/../../worktree/lib/registry.sh" "$t/scripts/worktree/lib/registry.sh"
-  mkdir -p "$t/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$t/scripts/govern/lib/"  # registry.sh sources lock.sh
+  mkdir -p "$t/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$t/scripts/govern/lib/"  # registry.sh sources lock.sh
   cp "$DIR/../../worktree/lib/base-ref.sh" "$t/scripts/worktree/lib/base-ref.sh"
   cat > "$t/scripts/lib/workspace.sh" <<EOF
 ROOT_PM=npm

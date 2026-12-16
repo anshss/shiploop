@@ -20,7 +20,6 @@ govern/test/test-dual-lane-race.sh	printf '%s' "$ot" | grep -q '## #93 ' && f=1 
 govern/test/test-dual-lane-race.sh	printf '%s' "$ot" | grep -q '## #99 ' && f=1 || f=0
 govern/test/test-dual-lane-race.sh	printf '%s' "$ot" | grep -q '## #99 ' && f=1 || f=0
 govern/test/test-dual-lane-race.sh	printf '%s' "$ot" | grep -q '## #93 ' && f=1 || f=0
-govern/test/test-file-ticket-dup-flag.sh	if printf '%s' "$blk" | grep -q "possible duplicate"; then
 govern/test/test-file-ticket-guards.sh	if printf '%s' "$stderr2" | grep -q "marker is stripped"; then
 govern/test/test-flow-pipeline.sh	if printf '%s' "$tblk" | grep -qF "**Model:**"; then
 govern/test/test-flows-parser.sh	if printf '%s' "$probs" | grep -q "known vocabulary"; then vocabfp=1; else vocabfp=0; fi
@@ -44,7 +43,6 @@ govern/test/test-pipefail-shape-guard.sh	big_listing | head -n 5
 govern/test/test-pre-commit-hook.sh	if printf '%s' "$outA" | grep -qF "EXIT="; then
 govern/test/test-pre-commit-hook.sh	if printf '%s' "$outA" | grep -qF "running \$WSP_LINT_FIX_CMD"; then
 govern/test/test-ticket-parts.sh	if printf '%s' "$slice" | grep -q "do the A thing"; then
-govern/test/test-ticket-severity-value.sh	if printf '%s\n' "prose mentions **Severity:** mid-line" | grep -E "$GOVERN_SEVERITY_FIELD_RE" -q; then
 govern/test/test-ticket-sweep.sh	if printf '%s' "$out" | grep -q 'evidence summary is MISSING'; then mislabeled=1; else mislabeled=0; fi
 govern/test/test-update-config-converge.sh	if bash -c "source '$WS_TARGET' && echo SOURCED_OK" 2>/tmp/scaf-cfg-source.log | grep -q SOURCED_OK; then
 govern/test/test-valpending-apply-race.sh	echo "== mkdir identity"; type -a mkdir; command mkdir --version 2>&1 | head -2; readlink -f "$(command -v mkdir)" 2>&1 || true

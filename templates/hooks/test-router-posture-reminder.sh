@@ -44,6 +44,7 @@ fi
 if [ -n "$PROP_SRC" ]; then
   cp "$PROP_SRC" "$FAKE/scripts/govern/ticket-proposal.sh"
   cp "$COMMON_SRC" "$FAKE/scripts/govern/lib/common.sh"
+  cp "$DIR/../govern/lib/tickets.sh" "$FAKE/scripts/govern/lib/tickets.sh"
 fi
 cp "$HOOK" "$FAKE/scripts/router-posture-reminder.sh"
 cat > "$FAKE/queue/tickets.md" <<'TICKETS'

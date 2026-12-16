@@ -102,26 +102,25 @@ rc=$?
 assert_eq "$rc" "2" "two-proposal unfolded ticket refuses with rc 2"
 assert_eq "$out" "" "two-proposal unfolded ticket prints nothing"
 
-# precision: same part-awareness, same refusal on conflicting grades.
-assert_eq "$(govern::ticket_precision 900A "$T/tickets.md")" "" "precision placeholder reads absent"
+# the part slice reads only that part's proposal; a bare number on a folded ticket refuses.
 cat >> "$T/tickets.md" <<'EOF'
-## #903 — graded folded ticket
+## #903 — folded ticket, a proposal per part
 
 ### A. part A
 
 **Proposed solution:** A plan
-**Precision:** stated
+**Done when:** A done
 
 ### B. part B
 
 **Proposed solution:** B plan
-**Precision:** scoped
 
 ---
 EOF
-assert_eq "$(govern::ticket_precision 903A "$T/tickets.md")" "stated" "precision part slice reads A's grade"
-out="$(govern::ticket_precision 903 "$T/tickets.md")"
-assert_eq "$?" "2" "precision on folded ticket by bare number refuses rc 2"
+assert_eq "$(govern::ticket_proposal 903A "$T/tickets.md")" "A plan" "part A's proposal ends at its next field"
+assert_eq "$(govern::ticket_proposal 903b "$T/tickets.md")" "B plan" "part B's proposal ends at the block's rule"
+out="$(govern::ticket_proposal 903 "$T/tickets.md")"
+assert_eq "$?" "2" "a folded ticket by bare number refuses rc 2"
 
 # a missing part slice reads as absent, not as the parent's proposal.
 out="$(govern::ticket_proposal 900Z "$T/tickets.md")"

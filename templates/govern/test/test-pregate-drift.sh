@@ -73,10 +73,10 @@ export GOVERN_PREGATE_SYNC_TOOL="$REPO/scripts/govern/sync-templates.sh"
 export GOVERN_TEMPLATE_DIR="$TPL"
 export GOVERN_DIR="$REPO/scripts/govern"
 
-# govern::ticket_block comes from common.sh, but common.sh sources workspace.sh and asserts a
-# whole workspace layout. Source just the two helpers the gate depends on, hermetically.
+# common.sh sources workspace.sh and asserts a whole workspace layout. The gate depends only on the
+# ticket format module (govern::ticket_paths), which reads no workspace config: source the two.
 TICKETS_FILE="$TICKETS"
-eval "$(sed -n '/^govern::ticket_block() {/,/^}/p' "$DIR/../lib/common.sh")"
+source "$DIR/../lib/tickets.sh"
 source "$DIR/../lib/pregate.sh"
 
 # ── 1. HUB AHEAD: workspace untouched since the marker, template diverged ────────────────────

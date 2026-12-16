@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# ticket-proposal.sh <N> [tickets-file] — print ticket N's **Proposed solution:**
-# fields, or nothing if the ticket carries
-# neither yet (absent, or still the filing-time placeholder — filing is not specifying).
+# ticket-proposal.sh <N> [tickets-file]: print ticket N's **Proposed solution:** field, or nothing
+# if the ticket carries none yet (absent, or still the filing-time placeholder: filing is not
+# specifying).
 #
-# A worker's entry point into govern::ticket_proposal / govern::ticket_precision (lib/common.sh),
-# the one shared implementation. The dispatch packet already carries the whole ticket block, so a
+# A worker's entry point into govern::ticket_proposal (lib/tickets.sh), the one shared
+# implementation. The dispatch packet already carries the whole ticket block, so a
 # worker (.claude/agents/worker.md) needs this only to re-read the proposal alone.
 #
 # Usage: scripts/govern/ticket-proposal.sh <N>[part-letter] [tickets-file]

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deterministically apply a resolved worker's report (read from stdin) for ticket N:
-#   delete the ## #N block, append newTickets[] (per-queue numbering = this file's max+1),
+#   delete the ## #N block, append newTickets[] (numbered by govern::next_ticket_number),
 #   commit + CAS-push to origin/main under BK_LOCK. No Claude context involved. This is the
 #   RESOLVE path that lands a ticket resolution. Two split-off siblings own the rest:
 #   doctor.sh reports the CLAUDE.md/learnings.md context-ratchet budgets, and
@@ -92,20 +92,22 @@ fi
 # 0b. Capture the ticket TITLE before the block is deleted — the promoted validation
 # summary file is named ticket-<N>-<slug>.md, and the slug is derived from this title. Read it
 # now while the `## #N — <title>` heading still exists; an empty title falls back to "validation".
-# Portable sed (BSD/macOS awk lacks 3-arg match capture groups): strip the `## #N — ` prefix.
-ticket_title="$(grep -m1 -E "^##[[:space:]]+#$N([^0-9]|\$)" "$TICKETS_FILE" 2>/dev/null \
-  | sed -E "s/^##[[:space:]]+#$N[[:space:]]*(—|-)?[[:space:]]*//" || true)"
+ticket_title="$(govern::ticket_title "$N" "$TICKETS_FILE")"
 
 # 1. Delete the ## #N block via the shared parser (govern::ticket_block_delete): boundary is
-# the next `^##[[:space:]]+#<digits>` heading (or EOF), consuming the block's trailing `---`
+# the next ticket heading (or EOF), consuming the block's trailing `---`
 # separator so a doubled separator is never left behind AND a bare `---` inside the body no
 # longer terminates the delete early (leaving orphaned body lines under the next heading).
 # CAS check: after the origin sync above, verify the block is still present. If a
 # concurrent driver already resolved+deleted it, the delete is a harmless no-op — but log it
 # so a double-processed ticket is VISIBLE here rather than silently re-bookkept.
-if ! grep -qE "^##[[:space:]]+#$N([^0-9]|\$)" "$TICKETS_FILE"; then
+if ! govern::ticket_exists "$N" "$TICKETS_FILE"; then
   govern::log "bookkeep #$N: block already absent from tickets.md after origin sync (resolved by a concurrent driver?) — delete is a no-op"
 fi
+# The seq file is the only memory of a deleted number: raise it to cover #N (and any other number
+# the file holds above it) before the block goes, so a later filing can never mint #N again.
+SEQ_FILE="${GOVERN_TICKET_SEQ_FILE:-$GOVERNOR_DIR/.ticket-seq}"
+govern::ticket_seq_raise "$TICKETS_FILE" "$SEQ_FILE"
 govern::ticket_block_delete "$N" "$TICKETS_FILE"
 
 # Collapse the blank-line residue the block-delete leaves behind. The awk above removes the
@@ -122,13 +124,12 @@ tmp="$(mktemp)"; cat -s "$TICKETS_FILE" > "$tmp"; mv "$tmp" "$TICKETS_FILE"
 # a GAP instead of reclaiming the number, AND a number is never shared with a manual filing that
 # routes through the same helper. We already hold the bookkeep lock (BK_LOCK above), so tell the
 # helper to skip re-acquiring it — the mkdir mutex is not reentrant. The seq file is git-added below.
-SEQ_FILE="${GOVERN_TICKET_SEQ_FILE:-$GOVERNOR_DIR/.ticket-seq}"
 count="$(printf '%s' "$report" | jq '.newTickets | length' 2>/dev/null || echo 0)"
 i=0
 while [[ "$i" -lt "$count" ]]; do
-  # Floor at $N: the block is deleted above and the `resolve #$N` commit only lands below, so when
-  # the seq high-water mark is stale-low both filemax and logmax miss $N and an unfloored
-  # allocation would mint #$N again for a newTicket filed by the very run resolving it.
+  # Floor at $N: the block is deleted above, so when the seq high-water mark the allocator reads is
+  # stale-low the file no longer shows $N and an unfloored allocation would mint #$N again for a
+  # newTicket filed by the very run resolving it.
   maxn="$(GOVERN_BOOKKEEP_LOCK_HELD=1 govern::next_ticket_number "$TICKETS_FILE" "$N")"
   title="$(printf '%s' "$report" | jq -r ".newTickets[$i].title")"
   sev="$(printf '%s' "$report" | jq -r ".newTickets[$i].severity // \"Medium\"")"

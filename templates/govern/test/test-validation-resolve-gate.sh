@@ -34,7 +34,7 @@ mk_ws_stub "$T"
 mkdir -p "$T/scripts/govern/lib" "$T/queue" "$T/.claude/shiploop/validation"
 cp "$HOOK_SRC" "$T/scripts/ticket-sweep-reminder.sh"
 cp "$DIR/../lib/common.sh" "$T/scripts/govern/lib/common.sh"
-cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"  # common.sh sources both
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T/scripts/govern/lib/"  # common.sh sources them
 [[ -f "$DIR/../../lib/session-state.sh" ]] && cp "$DIR/../../lib/session-state.sh" "$T/scripts/lib/" 2>/dev/null
 
 # Two tickets: one validation-shaped, one ordinary.

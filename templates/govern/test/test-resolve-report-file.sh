@@ -41,7 +41,7 @@ setup_case() { # sets CASE_T (call un-subshelled: mk_ws_stub exports must reach 
   cp "$RT" "$t/bin/resolve-ticket.sh"
   cp "$LR" "$t/bin/land-resolution.sh"
   cp "$DIR/../lib/common.sh" "$t/bin/lib/common.sh"
-  cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$t/bin/lib/"  # common.sh sources both
+  cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$t/bin/lib/"  # common.sh sources them
   [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$t/bin/lib/"
   chmod +x "$t/bin"/*.sh
   git -C "$t" add -A; git -C "$t" commit -qm init

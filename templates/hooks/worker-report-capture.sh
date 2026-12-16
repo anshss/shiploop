@@ -21,9 +21,9 @@ is_worker_type() { case "$1" in worker|worker-retry) return 0 ;; *) return 1 ;; 
 # parked or failed. Prose, or JSON without such a status, is skipped and nothing is written.
 #
 # Which N: the ticket numbers come from the child's spawn prompt (the first user entry in its
-# transcript). A dispatch packet path named there wins: its `## Ticket #N` headings list the batch.
-# Without one, the `#N` tokens on the prompt's first line are used, "PR #N" excluded. No number,
-# no write.
+# transcript), read through lib/tickets.sh (govern::spawn_tickets): a dispatch packet path named
+# there wins, and its `## Ticket #N` headings list the batch; without one, the prompt line's own
+# `Resolve #N, #M.` clause, else its first `#N` that is not a "PR #N". No number, no write.
 #
 # Each later stop of the same child overwrites the file, so the last report it gives is the one on
 # disk. GOVERN_REPORT_CAPTURE=0 turns the hook off. Never blocks: every degenerate input (no jq, no
@@ -99,16 +99,12 @@ if [ -n "$entries" ]; then
       | select(length > 0) ] | first // empty' 2>/dev/null)"
 fi
 [ -n "$prompt" ] || exit 0
-nums=""
-packet="$(grep -oE '[^[:space:]"`'"'"']*\.dispatch-packet\.md' <<< "$prompt" | sed -n '1p')"
-if [ -n "$packet" ] && [ -f "$packet" ]; then
-  nums="$(sed -n 's/^## Ticket #\([0-9][0-9]*\).*/\1/p' "$packet" | awk '!seen[$0]++')"
-fi
-if [ -z "$nums" ]; then
-  # A prompt that opens with the advisor's `Model: <id>` line carries the ticket line after it.
-  first_line="$({ grep -v -E '^[[:space:]]*Model:[[:space:]]' <<< "$prompt" || true; } | sed -n '1p' | sed -E 's/([Pp][Rr]|[Pp]ull [Rr]equest)[[:space:]]*#[0-9]+/ /g')"
-  nums="$(grep -oE '#[0-9]+' <<< "$first_line" | tr -d '#' | awk '!seen[$0]++')"
-fi
+tickets_lib="$SELF_ROOT/scripts/govern/lib/tickets.sh"
+[ -f "$tickets_lib" ] || tickets_lib="$SELF_ROOT/govern/lib/tickets.sh"
+[ -f "$tickets_lib" ] || exit 0
+# shellcheck source=/dev/null
+source "$tickets_lib" 2>/dev/null || exit 0
+nums="$(govern::spawn_tickets "$prompt" 2>/dev/null || true)"
 [ -n "$nums" ] || exit 0
 
 governor="${GOVERNOR_DIR:-${GOVERN_WS_ROOT:-$SELF_ROOT}/governor}"

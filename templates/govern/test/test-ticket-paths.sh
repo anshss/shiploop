@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# govern::ticket_paths: the measured file scope a ticket carries. Proves:
-#   (A) it returns MEASURED file paths only (an explicit `**Files:**` field), ignores shell-variable
-#       interpolations and globs, and returns "" for a ticket whose only scope signal is `Where:`
-#       PROSE: prose is not a measurement, and keying on it forced a leaf-directory approximation
-#       that collapsed the backlog into a couple of buckets.
-# This is the same measured signal the dispatch-time overlap nudge keys off.
+# govern::ticket_paths: the path scope a ticket names, read through the one field rule. Proves:
+#   (A) it returns the path tokens of the `**Files:**` field, then of the `**Where:**` field (bulleted,
+#       colon-outside or plain label alike), backticked or bare, in that order; it drops shell
+#       interpolations and globs, and reads only each field's first paragraph, so body prose after
+#       a blank line never enters the scope.
+# The overlap nudge, the batch checks, the packet's gotcha lookup and the pregate all key off it.
 # Sandboxed: temp tickets.md, hermetic workspace stub; no network, no worker spawned.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,10 +39,19 @@ Body prose mentioning some/other/path.ts that must not enter the measured set.
 
 Where: the operator's judgment about how aggressive the default should be
 ---
-## #6, prose is not a measurement
+## #6, a plain label is a field
 **Severity:** Low
 
 Where: templates/govern/spawn-worker.sh and templates/govern/lib/common.sh
+---
+##  #7 - Files then a bulleted Where
+**Files:** templates/govern/lib/plan.sh
+- **Where:** `templates/govern/dispatch.sh:37` and `templates/govern/lib/plan.sh`, also templates/govern/lib/pregate.sh
+
+Later prose names templates/never/this.sh.
+---
+## #8 — colon outside the bold
+**Where**: `templates/hooks/a.sh` (the hook)
 ---
 EOF
 
@@ -54,8 +63,15 @@ assert_eq "$(govern::ticket_paths 3 "$TF" | tr '\n' ' ')" \
   "templates/govern/resolve-ticket.sh templates/govern/spawn-worker.sh " \
   "A2: \$VAR interpolation is dropped, not treated as a measured path"
 assert_eq "$(govern::ticket_paths 5 "$TF")" "" "A3: a ticket declaring no path is unmeasured"
-assert_eq "$(govern::ticket_paths 6 "$TF")" "" \
-  "A4: prose Where: is NOT a measurement (no key, so no batch)"
+assert_eq "$(govern::ticket_paths 6 "$TF" | tr '\n' ' ')" \
+  "templates/govern/spawn-worker.sh templates/govern/lib/common.sh " \
+  "A4: a plain Where: field's bare paths are the scope"
+assert_eq "$(govern::ticket_paths 7 "$TF" | tr '\n' ' ')" \
+  "templates/govern/lib/plan.sh templates/govern/dispatch.sh templates/govern/lib/pregate.sh " \
+  "A6: Files first, then a bulleted Where's backticked paths (file:line suffix dropped), deduped"
+assert_eq "$(govern::ticket_paths 8 "$TF" | tr '\n' ' ')" \
+  "templates/hooks/a.sh " \
+  "A7: a colon-outside **Where**: label is the same field"
 # Body prose must never leak into the measured set.
 assert_absent "$(govern::ticket_paths 1 "$TF")" "some/other/path.ts" \
   "A5: body prose paths are not measured scope"

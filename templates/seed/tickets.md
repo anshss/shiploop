@@ -7,8 +7,11 @@ writeup (durable lesson → `CLAUDE.md`).
 Each ticket is its own numbered `## #N — Title` block. **Numbers are stable IDs while a ticket is
 open** — never renumber an open ticket (in-flight PRs/commits reference it). Gaps from
 resolved-and-deleted tickets are expected. Numbering is **per-queue**: this file and the parked queue
-(`queue/tickets-parked.md`) are each their own serial `## #N` list; a new ticket takes **this file's own
-highest `## #N` + 1**.
+(`queue/tickets-parked.md`) are each their own serial `## #N` list. A new ticket's number comes from
+`scripts/govern/file-ticket.sh`: **the higher of this file's highest `## #N` and `governor/.ticket-seq`,
+plus one**, allocated under a lock, so a resolved number never comes back. Edit a ticket's field with
+`npm run govern:ticket-set -- <N> <Label>` (the value on stdin): it takes the same lock, rewrites only
+that field of that ticket, and commits and pushes.
 
 **Resolved = a fix PR is opened** (not merged). DELETE the entry in the same session the PR opens
 (git history + the PR are the record); reference the PR# in the deletion commit. Before deleting,
@@ -22,7 +25,7 @@ The governor reads this file when you DISPATCH a ticket by number
 `govern:dispatch-packet` are its internal steps; the spawn hook cuts a packet as the fallback when a
 worker is spawned directly; or just say "work on 42"), and deletes the entry on resolve. Nothing is selected for you: there is no backlog sweep.
 Naming several as one comma-joined PLAN (`pre-dispatch-check.sh 12,14`) sends them to ONE worker as a
-group, gated mechanically (dependency, sub-repo, size, precision; see `governor/README.md`'s
+group, gated mechanically (dependency, sub-repo, size; see `governor/README.md`'s
 "Batching" section); a bare number dispatches one worker on one ticket. Keep entries in the shape below
 so the parser finds them.
 
@@ -30,9 +33,10 @@ so the parser finds them.
 
 ### Optional per-ticket fields
 
-- `**Files:**` the repo-relative files the fix touches (each with a slash and an extension, no globs). A multi-ticket batch
-  (`govern:dispatch -- 12,14`) needs it: the batch checks measure shared files from this list, and a
-  batch whose members name none is limited to tiny `stated`-precision members.
+- `**Files:**` the repo-relative files the fix touches, when they differ from what `**Where:**` names.
+  Paths are read from `**Files:**` first, then `**Where:**` (backticked or bare, each with a slash, no
+  globs): a multi-ticket batch (`govern:dispatch -- 12,14`) resolves its sub-repo from them, and the
+  packet carries the recorded gotchas for them.
 
 Any other retired field on an existing ticket reads as plain text.
 

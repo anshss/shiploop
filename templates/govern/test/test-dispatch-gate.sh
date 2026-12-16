@@ -30,7 +30,7 @@ mk_ws_stub "$FAKE"
 mkdir -p "$FAKE/scripts/govern/lib" "$FAKE/queue" "$T/wt"
 cp "$HOOK" "$FAKE/scripts/router-posture-guard.sh"
 cp "$DIR/../lib/common.sh" "$FAKE/scripts/govern/lib/common.sh"
-cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$FAKE/scripts/govern/lib/"  # common.sh sources both
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$FAKE/scripts/govern/lib/"  # common.sh sources them
 [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$FAKE/scripts/govern/lib/"
 cp "$DIR/../dispatch.sh" "$FAKE/scripts/govern/dispatch.sh"
 cat > "$FAKE/queue/tickets.md" <<'TIX'
@@ -66,14 +66,16 @@ csv="\$1"; model="\$3"; primary="\${csv%%,*}"
 mkdir -p "$T/wt/t\$primary"
 p="$T/wt/t\$primary/.dispatch-packet.md"
 refs="\$(printf '%s' "\$csv" | sed 's/\([0-9][0-9]*\)/#\1/g; s/,/, /g')"
-{ printf '<!-- GOVERN:PACKET-CREATED %s -->\n# Dispatch packet for %s\n\nWorktree: x\nModel: %s\n' "\$(date +%s)" "\$refs" "\$model"; } > "\$p"
+{ printf '<!-- GOVERN:PACKET-CREATED %s -->\n# Dispatch packet for %s\n\nWorktree: x\nModel: %s\n' "\$(date +%s)" "\$refs" "\$model"; for n in \$(printf '%s' "\$csv" | tr ',' ' '); do printf '\n## Ticket #%s\n' "\$n"; done; } > "\$p"
 echo "\$csv \$model" >> "$FAKE/cuts.log"
 echo "\$p"; echo "Resolve \$refs. Read your packet at \$p first and follow it."
 EOF2
 
 mk_packet() { # <file> <heading-refs> <model-line> <created-epoch>
+  local n
   mkdir -p "$(dirname "$1")"
-  printf '<!-- GOVERN:PACKET-CREATED %s -->\n# Dispatch packet for %s\n\nWorktree: x\nModel: %s\n' "$4" "$2" "$3" > "$1"
+  { printf '<!-- GOVERN:PACKET-CREATED %s -->\n# Dispatch packet for %s\n\nWorktree: x\nModel: %s\n' "$4" "$2" "$3"
+    for n in $(printf '%s' "$2" | tr -dc '0-9 ,' | tr ',' ' '); do printf '\n## Ticket #%s\n' "$n"; done; } > "$1"
 }
 NOW="$(date +%s)"
 cuts() { [[ -f "$FAKE/cuts.log" ]] && wc -l < "$FAKE/cuts.log" | tr -d ' ' || echo 0; }

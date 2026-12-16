@@ -23,6 +23,11 @@ source "$WS_ROOT/scripts/lib/workspace.sh"
 # shellcheck source=../../lib/run-probe.sh
 [[ -f "$WS_ROOT/scripts/lib/run-probe.sh" ]] && source "$WS_ROOT/scripts/lib/run-probe.sh"
 
+# The queue/tickets.md format: headings, fields, blocks, numbering, the dispatch prompt line. Every
+# reader below goes through it, so it is required, not guarded.
+# shellcheck source=tickets.sh
+source "$GOVERN_LIB_DIR/tickets.sh"
+
 # Deterministic pre-dispatch gate (upstream-drift detection). Same existence guard pattern
 # so a workspace scaffolded before this module shipped simply runs without the gate: pre-dispatch-check.sh
 # probes for the function before calling it, so absence degrades to today's always-spawn path.
@@ -505,96 +510,6 @@ govern::kill_tree() { # leader_pid [grace_s=5]
   govern::_kill_tree_walk "$pid" KILL
 }
 
-# ── monotonic ticket numbering ───────────────────────────────────
-# THE single source of truth for "what's the next tickets.md number". Both the governor's
-# auto-filing (land-resolution.sh) AND any manual filing (operator/relay sessions, /resolve sweeps,
-# scripts/govern/file-ticket.sh) MUST route through here so a number is never silently reused.
-#
-# govern::ticket_filemax — highest `## #N` heading number in a file (0 if none). Scans ONE file:
-# tickets.md and the parked queue are independent serial lists, so never cross-check them.
-govern::ticket_filemax() { # [tickets-file] -> N
-  local f="${1:-$TICKETS_FILE}" m
-  m="$(grep -oE '^## #[0-9]+' "$f" 2>/dev/null | grep -oE '[0-9]+' | sort -n | tail -1 || true)"
-  echo "${m:-0}"
-}
-
-# govern::ticket_logmax: highest ticket number named by a `file #N`, `resolve #N` or `delete #N`
-# commit subject anywhere in the git history of the directory holding the tickets file (every ref),
-# or 0 when that directory is not a git repo or git fails. The three verbs are the ones the queue's
-# own commits mint (file-ticket.sh, land-resolution.sh). Matching is case-insensitive and the verb
-# must open the subject: either bare, or directly after a conventional-commit prefix
-# (`docs(tickets): file #12`), which is the only other shape genuine subjects take. A reference the
-# verb does not open ("as #300", "renumber #400 to #401", "fixes regression from #500") therefore
-# never matches and can never raise the ceiling, and neither does a `repo#230` PR reference. A
-# number whose block was filed by hand and later resolved and deleted leaves no trace in the file
-# or in .ticket-seq, but its commit subjects still carry it.
-govern::ticket_logmax() { # [tickets-file] -> N (0 if none)
-  local f="${1:-$TICKETS_FILE}" dir n
-  dir="$(cd "$(dirname "$f")" 2>/dev/null && pwd || true)"
-  [[ -n "$dir" ]] || { printf '0\n'; return 0; }
-  n="$(git -C "$dir" log --all --format=%s 2>/dev/null \
-        | grep -ioE '^([a-z]+(\([^)]*\))?:[[:space:]]+)?(file|resolve|delete) #[0-9]+' \
-        | grep -oE '[0-9]+$' | sort -n | tail -1 || true)"
-  printf '%s\n' "${n:-0}"
-  return 0
-}
-
-# govern::next_ticket_number — allocate the next number: max(highest `## #N` in tickets.md,
-# persisted high-water mark in governor/.ticket-seq, highest number in the queue's commit subjects)
-# + 1, then bump .ticket-seq to it. A number is
-# therefore NEVER reused — not after the highest ticket is resolved+deleted, and not by a
-# manual filing that never read/bumped the seq. The read+bump is serialized under the bookkeep
-# lock so two concurrent filers (a govern driver and an operator sweep) can't read the same max and
-# collide on one number. Reentrant: a caller already holding the bookkeep lock (land-resolution.sh
-# does) sets GOVERN_BOOKKEEP_LOCK_HELD=1 to skip re-acquiring (the mkdir mutex is NOT reentrant — a
-# second acquire from the same process would spin to timeout). Prints the allocated number to stdout.
-#
-# GOVERN_SEQ_PEEK=1: READ-ONLY mode (the doctor health-probe contract). Compute and print the
-# same number WITHOUT bumping .ticket-seq. doctor.sh's govern-config probe calls this function
-# for real, so every health check silently advanced the high-water mark in the operator's git tree.
-# Peek still takes the lock (a consistent read against a concurrent real allocation), it just skips
-# the write. Every real caller (file-ticket.sh, land-resolution.sh, sync-port.sh) leaves
-# GOVERN_SEQ_PEEK unset and keeps writing as before.
-#
-# FLOOR (arg 2): a caller that knows a number is already spent can force the allocation strictly
-# above it even when all three max sources miss it. land-resolution.sh passes the number being
-# resolved: its block is deleted BEFORE the allocation and the `resolve #N` commit does not exist
-# until AFTER it, so when the seq high-water mark is stale-low (the ticket was filed by hand or the
-# seq file was lost), every source misses N and the helper would hand N right back, reusing a
-# number this same run just resolved. The floor applies before the seq bump, so the persisted
-# high-water mark climbs past N too and the next allocation in the same run cannot collide.
-govern::next_ticket_number() { # [tickets-file] [floor] [seq-file] -> N
-  local tickets_file="${1:-$TICKETS_FILE}"
-  local floor="${2:-0}"
-  # The seq high-water mark lives at the workspace's governor/.ticket-seq; arg 3 overrides it
-  # explicitly (a caller operating on another workspace's file), never an env knob.
-  local seq_file="${3:-$GOVERNOR_DIR/.ticket-seq}"
-  local lock="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
-  local got_lock=0
-  if [[ "${GOVERN_BOOKKEEP_LOCK_HELD:-0}" != "1" ]]; then
-    # Busy >60s prints no number and returns 1: a number allocated unlocked can collide with a
-    # concurrent writer's, so every caller (an assignment under set -e) stops there instead.
-    if govern::lock_acquire "$lock" 60 300; then got_lock=1
-    else
-      printf '[govern ERROR] next_ticket_number: bookkeep lock %s busy >60s (%s); refusing to allocate a number without it\n' "$lock" "$(govern::lock_holder_desc "$lock")" >&2
-      return 1
-    fi
-  fi
-  local hwm filemax logmax maxn
-  hwm="$( [[ -f "$seq_file" ]] && tr -dc '0-9' < "$seq_file" 2>/dev/null || echo 0)"; hwm="${hwm:-0}"
-  filemax="$(govern::ticket_filemax "$tickets_file")"
-  maxn=$(( hwm > filemax ? hwm : filemax ))
-  logmax="$(govern::ticket_logmax "$tickets_file")"
-  maxn=$(( maxn > logmax ? maxn : logmax ))
-  maxn=$(( floor > maxn ? floor : maxn ))
-  maxn=$((maxn+1))
-  if [[ "${GOVERN_SEQ_PEEK:-0}" != "1" ]]; then
-    printf '%s\n' "$maxn" > "$seq_file" 2>/dev/null || true
-  fi
-  [[ "$got_lock" == "1" ]] && govern::lock_release "$lock"
-  printf '%s\n' "$maxn"
-}
-
 # govern::queue_foreign_changes: print a human-readable list of the tickets file's UNCOMMITTED
 # changes (staged or not), empty when the file matches HEAD. A script that is about to commit that
 # file calls this first: whatever is uncommitted at that point was written by something other than
@@ -618,8 +533,8 @@ govern::queue_foreign_changes() { # [tickets-file]
     [[ -n "$n" ]] || continue
     printf '  uncommitted ticket heading: ## #%s\n' "$n"
   done < <(comm -13 \
-      <(git -C "$dir" show "HEAD:./$base" 2>/dev/null | grep -oE '^## #[0-9]+' | grep -oE '[0-9]+' | sort -u || true) \
-      <(grep -oE '^## #[0-9]+' "$f" 2>/dev/null | grep -oE '[0-9]+' | sort -u || true))
+      <(git -C "$dir" show "HEAD:./$base" 2>/dev/null | govern::ticket_numbers - | sort -u || true) \
+      <(govern::ticket_numbers "$f" | sort -u || true))
   return 0
 }
 
@@ -628,350 +543,6 @@ govern::queue_foreign_changes() { # [tickets-file]
 govern::queue_foreign_refusal() { # <label> <changes>
   printf '%s: queue/tickets.md has uncommitted changes this script did not make. Commit them if they are yours, discard them if not, then re-run.\n%s\n' "$1" "$2" >&2
   return 0
-}
-
-# govern::duplicate_ticket_headings — cheap collision detector: print each ticket number that
-# appears more than once as a `## #N` heading in the file (with its count), one per line. Returns 0
-# (silent) when clean, 1 when any duplicate exists. The Stop hook / lint-tickets.sh treat a non-zero
-# return as a fault to surface immediately. Scans ONE file (see ticket_filemax).
-govern::duplicate_ticket_headings() { # [tickets-file]
-  # Headings inside a ``` fenced block are ignored: a ticket that quotes another ticket's heading
-  # as evidence (a diff, mangled output, a repro) is not a second filing.
-  local f="${1:-$TICKETS_FILE}" dups n stripped
-  [[ -f "$f" ]] || return 0
-  stripped="$(awk '/^```/ { infence = !infence; next } !infence' "$f")"
-  dups="$(printf '%s\n' "$stripped" | grep -oE '^## #[0-9]+' | grep -oE '[0-9]+' | sort -n | uniq -d || true)"
-  [[ -n "$dups" ]] || return 0
-  while IFS= read -r n; do
-    [[ -n "$n" ]] || continue
-    printf '#%s ×%s\n' "$n" "$(printf '%s\n' "$stripped" | grep -cE "^## #${n}([^0-9]|\$)")"
-  done <<<"$dups"
-  return 1
-}
-
-# The canonical `**Severity:**` field shape, line-ANCHORED: an optional list marker, the bold
-# marker in either colon placement (`**Severity:**` / `**Severity**:`). A prose mention mid-line,
-# or a backticked `**Severity:**`, is deliberately NOT a field.
-# Bracketed `[*]` rather than `\*` on purpose: this string is also handed to awk via -v, and awk
-# processes escape sequences in a -v assignment, so `\*` would reach the regex engine as a bare `*`.
-GOVERN_SEVERITY_FIELD_RE='^[[:space:]]*(-[[:space:]]+)?[*][*]Severity([*][*]:|:[*][*])'
-
-# The ticket-field labels some STRICT line-anchored reader consumes, i.e. the labels a leading list
-# marker hides. Only these are fields: a bold label on a prose bullet (`- **Live sitemap:** ...`)
-# is content, and de-bulleting it is harmful, because govern::ticket_proposal ends its capture at
-# the next line-anchored bold label, so a de-bulleted list inside a proposal truncates the proposal.
-# EXACT labels must be followed directly by the colon placement; SUFFIXED labels have readers that
-# accept a trailing qualifier (`**Proposed solution (v2):**`). Bracketed case classes, never `\`,
-# for the awk -v reason below. Not listed on purpose: Severity and Files, whose readers tolerate the
-# bullet, and Paths, whose reader parses `### ` sections, not tickets. A new strict reader adds its
-# label here; test-bullet-field-labels.sh fails when a `^\*\*<Label>` reader has no entry.
-GOVERN_STRICT_FIELD_LABELS='Where|Ref|Externalize|[Dd]epends on'
-GOVERN_STRICT_FIELD_LABELS_SUFFIXED='Proposed solution'
-
-# The bullet-prefixed shape of a STRICT ticket field marker (`- **Proposed solution:**` /
-# `* **Precision**:`): what a caller hands file-ticket.sh that must be de-bulleted to the canonical
-# line-anchored form before filing. Bracketed `[*]` for the same awk -v reason as the severity regex
-# above. A line matching this is invisible to the strict extractor for that label (see
-# GOVERN_STRICT_FIELD_LABELS); a bold label outside that set is prose and never matches.
-GOVERN_FIELD_MARKER_BULLET_RE='^[[:space:]]*[-*][[:space:]]+[*][*](('"$GOVERN_STRICT_FIELD_LABELS"')|('"$GOVERN_STRICT_FIELD_LABELS_SUFFIXED"')([^A-Za-z*][^*]*)?)([*][*]:|:[*][*])'
-
-# govern::duplicate_severity_fields [tickets-file] — print `#N ×count` for every ticket block
-# carrying MORE THAN ONE `**Severity:**` field, one per line. Returns 0 (silent) when clean, 1 when
-# any ticket has two. A second field is never harmless: whatever renders the ticket reads the FIRST,
-# so a second one is invisible dead text that can disagree with it.
-govern::duplicate_severity_fields() { # [tickets-file]
-  local f="${1:-$TICKETS_FILE}"
-  [[ -f "$f" ]] || return 0
-  local out
-  out="$(awk -v re="$GOVERN_SEVERITY_FIELD_RE" '
-    /^##[[:space:]]+#[0-9]+/ {
-      if (cur != "" && c > 1) printf "#%s \303\227%d\n", cur, c
-      cur = $0; sub(/^##[[:space:]]+#/, "", cur); sub(/[^0-9].*$/, "", cur); c = 0; next
-    }
-    cur != "" && $0 ~ re { c++ }
-    END { if (cur != "" && c > 1) printf "#%s \303\227%d\n", cur, c }
-  ' "$f")"
-  [[ -n "$out" ]] || return 0
-  printf '%s\n' "$out"
-  return 1
-}
-
-# govern::bullet_prefixed_fields [tickets-file]: print one line per ticket-body line carrying a
-# bullet-prefixed STRICT field marker (`- **Proposed solution:**`, any label in
-# GOVERN_STRICT_FIELD_LABELS), as `#N line <n>: <raw> -> <canonical>`. A bold label on a prose
-# bullet (`- **Live sitemap:**`) is content and never reported. Returns 0 (silent) when clean, 1
-# when any exists. Such a marker is invisible to its STRICT line-anchored extractor: a ticket
-# filed with `- **Proposed solution:**` read back as "no
-# proposed solution" through a pre-dispatch gate that had no way to say why. `**Severity:**` lines
-# are EXEMPT: GOVERN_SEVERITY_FIELD_RE deliberately tolerates the leading list marker, so that
-# field still reads. The canonical form is the raw line minus the bullet, which is exactly what
-# file-ticket.sh files since it de-bullets at file time; anything still in a stored file arrived
-# by hand-edit or an older filer, and this is the backstop that names it.
-govern::bullet_prefixed_fields() { # [tickets-file]
-  local f="${1:-$TICKETS_FILE}"
-  [[ -f "$f" ]] || return 0
-  local out
-  out="$(awk -v re="$GOVERN_FIELD_MARKER_BULLET_RE" -v sev="$GOVERN_SEVERITY_FIELD_RE" '
-    /^##[[:space:]]+#[0-9]+/ {
-      cur = $0; sub(/^##[[:space:]]+#/, "", cur); sub(/[^0-9].*$/, "", cur)
-    }
-    $0 ~ sev { next }
-    $0 ~ re {
-      canon = $0; sub(/^[[:space:]]*[-*][[:space:]]+/, "", canon)
-      printf "#%s line %d: %s -> %s\n", cur, NR, $0, canon
-    }
-  ' "$f")"
-  [[ -n "$out" ]] || return 0
-  printf '%s\n' "$out"
-  return 1
-}
-
-# ── not-govern-automatable markers ────────────────────────────────────
-# A ticket whose BODY carries a bold "not govern-automatable" marker
-# (**NOT govern-automatable…**, **requires web-UI…**, **handle interactively…**) cannot be
-# resolved by a headless CLI worker — selecting it just burns a worker / fast-fails every run
-# until an operator manually `--exclude`s it. This helper is the SINGLE source of truth for that
-# set: pre-dispatch-check.sh prints the human-readable why for each.
-# Prints one "N<TAB>reason" line per flagged ticket (reason = the canonical marker keyword).
-# Bold-ANCHORED on purpose: the marker must appear as `**marker…` so a ticket that merely
-# DISCUSSES automatability in prose is NOT matched — only a real `**marker**` directive whose
-# bold span STARTS with the marker phrase. Reads $1 (defaults to TICKETS_FILE).
-# ── shared ticket-block parser (single source of truth) ─────────────────────
-# A block bounded at the FIRST `^---$` is wrong (a bare `---` inside a ticket body truncates it:
-# the worker prompt gets a short block, the resolve delete leaves orphaned body lines), and a heading
-# regex requiring an exact `## #N ` (single space) misses `##  #N` (double-space) or `## #N—Title`
-# (em-dash, no space). These helpers are the SINGLE source of truth: block boundary = next tolerant
-# `^##[[:space:]]+#<digits>` heading OR EOF; a bare `---` inside the body is treated as content,
-# not a boundary; the block INCLUDES its trailing `---` separator so `_delete` doesn't leave
-# orphaned separators.
-#
-# govern::ticket_block — print the whole block for ticket $1 from its heading through the last
-# line before the next `## #<digits>` heading (or EOF). Includes the trailing `---` separator
-# if one is present. Reads $2 (default TICKETS_FILE). Empty output if the ticket isn't found.
-govern::ticket_block() { # N [tickets-file]
-  local n="$1" f="${2:-$TICKETS_FILE}"
-  [[ -f "$f" ]] || return 0
-  awk -v n="$n" '
-    /^##[[:space:]]+#[0-9]+/ {
-      if ($0 ~ ("^##[[:space:]]+#" n "([^0-9]|$)")) { grab=1; print; next }
-      if (grab) exit
-    }
-    grab { print }
-  ' "$f"
-}
-
-# govern::ticket_ref_part — split a ticket reference into number and optional PART letter.
-# `900A`, `900.A`, `900-a` all mean "part A of ticket 900"; a bare `900` carries no part and
-# falls back to $GOVERN_TICKET_PART (the headless lane's way in: a caller that takes a bare
-# number as $1 never learned about parts). Prints "<number> <PART>" (PART may be empty).
-govern::ticket_ref_part() { # <ref>
-  local ref="$1" n part=""
-  if [[ "$ref" =~ ^([0-9]+)[.:_-]?([A-Za-z])$ ]]; then
-    n="${BASH_REMATCH[1]}"; part="${BASH_REMATCH[2]}"
-  else
-    n="${ref//[^0-9]/}"; part="${GOVERN_TICKET_PART:-}"
-  fi
-  part="${part^^}"
-  printf '%s %s\n' "$n" "$part"
-}
-
-# govern::ticket_part_slice — stdin is a ticket block; print only the `### <letter>. ...`
-# subsection for part $1 (its heading through the line before the next `### <letter>.` heading or
-# the end of the block). Empty output when the block has no such part.
-govern::ticket_part_slice() { # <PART>
-  awk -v p="$1" '
-    /^###[[:space:]]+[A-Za-z][.):]/ {
-      h = $0; sub(/^###[[:space:]]+/, "", h)
-      grab = (toupper(substr(h, 1, 1)) == toupper(p))
-      if (grab) print
-      next
-    }
-    grab { print }
-  '
-}
-
-# govern::ticket_has_parts — is ticket block $1 FOLDED into `### <letter>.` parts, i.e. is a bare
-# ticket number not by itself enough to name one change? Takes the block as an ARGUMENT, not on a
-# pipe: `printf ... | grep -q` dies at exit 141 under pipefail.
-govern::ticket_has_parts() { # <block>
-  command grep -qE '^###[[:space:]]+[A-Za-z][.):]' <<<"$1"
-}
-
-# ── the dispatch contract carries a proposed solution ───────────────────────────────────────────
-# The advisor decides what the change is BEFORE dispatching a worker, and records that decision IN
-# THE TICKET rather than in a spawn prompt only pre-dispatch-check.sh can't see. One implementation,
-# the same section-bounded shape govern::gotchas_in_file already uses for a CLAUDE.md
-# entry: a marker line opens the section, capture continues until the NEXT bold `**Field:**` marker
-# (or the end of the ticket block), never a blank line — a real proposal is routinely more than one
-# paragraph, so bounding on blank lines the way a single-line field latch does would truncate it.
-# Nothing else re-parses the ticket file for this.
-#
-# A freshly filed ticket carries a placeholder (file-ticket.sh emits it, filing is not specifying),
-# and the placeholder must read as ABSENT, not as a proposal — otherwise the gate below would pass
-# on a ticket nobody has actually thought about yet, which is the exact defect this design exists to
-# close. Detected by a fixed sentinel substring, the same idiom govern::is_placeholder already uses
-# for an unanswered escalation.
-#
-# A FOLDED ticket (one carrying `### A.` / `### B.` parts) is AMBIGUOUS when called by bare
-# number: the old code silently returned the earliest part's proposal, which is how a worker
-# dispatched against part B could implement part A while believing it followed doctrine, and
-# because it always returned SOMETHING, the "empty output -> STOP" backstop stayed green on a
-# plausible wrong answer. Refuse rather than guess:
-#   * $1 may name a part (`900A`, or GOVERN_TICKET_PART=A alongside a bare number); the scan is
-#     then restricted to that `### A.` subsection.
-#   * the header match is loose — anything opening `**Proposed solution` — so a date, a
-#     parenthetical or a RESCOPED note in the header no longer hides the block.
-#   * with no part named, a block that is folded into parts, or that carries more than one real
-#     proposal, prints NOTHING and returns 2. Ambiguity is reported, never resolved by position.
-# The filing-time placeholder ("(advisor: fill in before dispatch") still reads as ABSENT, and does
-# not count toward ambiguity — file-ticket.sh appends one to EVERY ticket, including those whose
-# body already carries a real proposal.
-#
-# Exit: 0 with the body, 0 empty when there is genuinely no proposal, 2 empty when ambiguous,
-# 3 empty when the caller's tickets file is STALE (main's copy holds a proposal this copy lacks:
-# govern::_tickets_field_stale, message on stderr).
-govern::ticket_proposal() { # <N>[part] [tickets-file] -> proposal body (rc 2 ambiguous, rc 3 stale)
-  local ref="$1" f="${2:-$TICKETS_FILE}" n part
-  read -r n part <<<"$(govern::ticket_ref_part "$ref")"
-  local block; block="$(govern::ticket_block "$n" "$f")"
-  if [[ -z "$block" ]]; then
-    govern::_tickets_field_stale govern::ticket_proposal "$ref" "$f" # rc 3 when stale, else rc 0
-    return
-  fi
-  if [[ -n "$part" ]]; then
-    block="$(govern::ticket_part_slice "$part" <<<"$block")"
-    [[ -n "$block" ]] || { govern::_tickets_field_stale govern::ticket_proposal "$ref" "$f"; return; }
-  elif govern::ticket_has_parts "$block"; then
-    return 2
-  fi
-  # awk prints the count of REAL proposals on line 1, then the first of them — the count is what
-  # makes an ambiguous ticket refusable instead of silently first-wins.
-  local out; out="$(awk '
-    function flush(   i, body) {
-      if (!grab) return
-      while (n > 0 && buf[n-1] ~ /^[[:space:]]*$/) n--
-      body = ""
-      for (i = 0; i < n; i++) body = body buf[i] "\n"
-      if (body ~ /[^[:space:]]/ && index(body, "(advisor: fill in before dispatch") == 0) {
-        real++
-        if (real == 1) first = body
-      }
-      grab = 0; n = 0
-    }
-    /^\*\*Proposed solution[^A-Za-z]/ {
-      flush()
-      line = $0
-      sub(/^\*\*Proposed solution[^*]*\*\*[[:space:]]*/, "", line)
-      grab = 1; n = 0
-      if (line != "") buf[n++] = line
-      next
-    }
-    grab && (/^\*\*[A-Za-z][^*]*:\*\*/ || /^###[[:space:]]/) { flush(); next }
-    grab { buf[n++] = $0 }
-    END { flush(); printf "%d\n", real + 0; if (real >= 1) printf "%s", first }
-  ' <<<"$block")"
-  local count="${out%%$'\n'*}" raw=""
-  if [[ "$count" != "$out" ]]; then raw="${out#*$'\n'}"; fi
-  if (( count > 1 )); then return 2; fi
-  [[ -n "${raw//[[:space:]]/}" ]] || { govern::_tickets_field_stale govern::ticket_proposal "$ref" "$f"; return; }
-  printf '%s\n' "$raw"
-}
-
-# govern::ticket_precision — the sibling field: the **Precision:** line the advisor writes
-# adjacent to **Proposed solution:**, one of stated|scoped|open (case-insensitive on input, always
-# lowercase out). A missing or unrecognised value (including the filing-time placeholder, which
-# starts with an underscore and so never matches the bare-word capture) prints nothing — callers
-# resolve that to "scoped" themselves: absence must never silently buy the cheapest grade.
-# Part-aware the same way govern::ticket_proposal is: a part may be named on $1 (or via
-# GOVERN_TICKET_PART), and an unpartitioned call against a folded ticket — or a slice carrying two
-# DIFFERENT grades — returns 2 with no output rather than picking whichever one comes first.
-# Stale-aware like govern::ticket_proposal (rc 3, govern::_tickets_field_stale): an empty read is
-# cross-checked against the MAIN checkout's copy, so a worktree file predating main's precision
-# line never reads as a genuine absence.
-govern::ticket_precision() { # <N>[part] [tickets-file] -> stated|scoped|open (rc 2 ambiguous, rc 3 stale)
-  local ref="$1" f="${2:-$TICKETS_FILE}" n part
-  read -r n part <<<"$(govern::ticket_ref_part "$ref")"
-  local block; block="$(govern::ticket_block "$n" "$f")"
-  [[ -n "$block" ]] || { govern::_tickets_field_stale govern::ticket_precision "$ref" "$f"; return; }
-  if [[ -n "$part" ]]; then
-    block="$(govern::ticket_part_slice "$part" <<<"$block")"
-    [[ -n "$block" ]] || { govern::_tickets_field_stale govern::ticket_precision "$ref" "$f"; return; }
-  elif govern::ticket_has_parts "$block"; then
-    return 2
-  fi
-  local vals
-  vals="$(sed -n -E 's/^\*\*Precision[^*]*\*\*[[:space:]]*:?[[:space:]]*([A-Za-z]+).*/\1/p' <<<"$block" \
-    | tr '[:upper:]' '[:lower:]' | command grep -E '^(stated|scoped|open)$' || true)"
-  [[ -n "$vals" ]] || { govern::_tickets_field_stale govern::ticket_precision "$ref" "$f"; return; }
-  local uniq; uniq="$(sort -u <<<"$vals" | command grep -c . || true)"
-  if (( uniq > 1 )); then return 2; fi
-  sed -n '1p' <<<"$vals"
-}
-
-# govern::_main_checkout_tickets_file - the MAIN checkout's copy of a tickets file, resolved from
-# the git common dir (never the caller's own worktree copy). Empty when the caller's file IS the
-# main checkout's copy (nothing to compare against), or when no main copy resolves: a non-git dir,
-# a missing main copy, a file outside its repo toplevel. Every empty return degrades the staleness
-# probe below to the old no-cross-check behavior.
-govern::_main_checkout_tickets_file() { # [tickets-file] -> path | ""
-  local f="${1:-$TICKETS_FILE}" dir dirphys common wttop rel
-  dir="$(dirname "$f")"
-  [[ -d "$dir" ]] || return 0
-  # Physical dir path: git reports symlink-resolved roots (/tmp vs /private/tmp on macOS), so the
-  # worktree-relative path below must be built from the same physical form.
-  dirphys="$(cd "$dir" && pwd -P)" || return 0
-  common="$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null)" || return 0
-  [[ "$common" = /* ]] || common="$dir/$common"
-  common="$(cd "$common" && pwd -P)" || return 0
-  common="$(dirname "$common")"
-  wttop="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || return 0
-  [[ "$common" != "$wttop" ]] || return 0
-  rel="${dirphys%/}/$(basename "$f")"
-  rel="${rel#"$wttop"/}"
-  [[ "$rel" != "$f" ]] || return 0
-  [[ -f "$common/$rel" ]] || return 0
-  printf '%s' "$common/$rel"
-}
-
-# govern::_tickets_field_stale - the shared exit path behind ticket_proposal / ticket_precision
-# when the CALLER's copy of the queue file yields no field: re-read the field from the MAIN
-# checkout's copy, because a worker worktree's queue file can predate main's proposal-appending
-# commit and the resulting plain-empty reads as "genuinely no proposal", sending the session to
-# rewrite a proposal that already exists. rc 3 = STALE: main holds the field, a message on stderr
-# says so and stdout stays empty so every "empty output -> stop" backstop still fires. rc 0 = the
-# old plain-empty (main lacks the field too, or no main copy resolves).
-govern::_tickets_field_stale() { # <probe-fn> <ref> [caller-tickets-file] -> rc 3 stale | rc 0 empty
-  local probe="$1" ref="$2" f="${3:-$TICKETS_FILE}" m out rc=0
-  m="$(govern::_main_checkout_tickets_file "$f")"
-  [[ -n "$m" ]] || return 0
-  out="$("$probe" "$ref" "$m")" || rc=$?
-  case "$rc" in
-    0) [[ -n "${out//[[:space:]]/}" ]] || return 0 ;;
-    2) : ;; # ambiguous on MAIN: the field demonstrably exists there, so the caller copy is stale
-    *) return 0 ;;
-  esac
-  printf 'tickets-file STALE: this copy of the queue file lacks the field but the main checkout copy (%s) holds it - re-sync the worktree queue file from main\n' "$m" >&2
-  return 3
-}
-
-# govern::ticket_block_delete — rewrite $2 (default TICKETS_FILE) with ticket $1's block removed:
-# the heading line, its body, and the trailing `---` separator that belongs to this block. The
-# separator is consumed with the block so we never leave a doubled-separator artifact. A bare
-# `---` inside the body no longer terminates the delete early (the boundary is the next `## #`
-# heading, not the first `---`). Silent no-op if the ticket isn't present. Uses tmp+mv so the
-# original file is never truncated mid-write.
-govern::ticket_block_delete() { # N [tickets-file]
-  local n="$1" f="${2:-$TICKETS_FILE}" tmp
-  [[ -f "$f" ]] || return 0
-  tmp="$(mktemp)"
-  awk -v n="$n" '
-    /^##[[:space:]]+#[0-9]+/ {
-      if ($0 ~ ("^##[[:space:]]+#" n "([^0-9]|$)")) { grab=1; next }
-      grab=0
-    }
-    grab { next }
-    { print }
-  ' "$f" > "$tmp" && mv "$tmp" "$f" || rm -f "$tmp" 2>/dev/null
 }
 
 # ── PR hygiene: strip the internal ticket-id + surface leaked spec files ─────────────────────────
@@ -1083,33 +654,32 @@ govern::externalize_candidates() { # [tickets-file] -> eligible ticket numbers, 
   done
   # Harness markers: if the Where names any of these, the ticket is governor-internal → never externalize.
   local hmarkers="scripts/ governor/ queue/ workspace.sh meta-repo harness"
-  awk -v target="$target" -v siblings="${siblings[*]:-}" -v hmarkers="$hmarkers" '
+  govern::tickets_scan "$f" | awk -F'\t' -v target="$target" -v siblings="${siblings[*]:-}" -v hmarkers="$hmarkers" "$_GOVERN_TICKET_RAW_AWK"'
     function flush() { if (cur!="" && sev=="low" && oss==1 && harness==0 && valid==0 && never==0) print cur }
+    function where(w,   i, wl) {
+      for (i=1;i<=ns;i++) if (sib[i]!="") gsub(sib[i], "", w)
+      if (index(w, target) > 0) oss=1            # (2) targets the OSS sub-repo
+      wl=tolower(w)
+      for (i=1;i<=nh;i++) if (HM[i]!="" && index(wl, HM[i])>0) harness=1   # (3) harness-scoped: exclude
+    }
     BEGIN { ns=split(siblings, sib, " "); nh=split(hmarkers, HM, " ") }
-    /^## #[0-9]+/ {
-      flush(); cur=$0; sub(/^## #/,"",cur); sub(/[^0-9].*/,"",cur); sev=""; oss=0; harness=0; valid=0; never=0
-      # (4) validation/spike, or a maintainer-DECISION ticket ("… — decide X vs Y"), in the heading
-      if ($0 ~ /VALIDATION|SPIKE/ || tolower($0) ~ /decide /) valid=1
+    $2 == "H" {
+      flush(); cur=$1; sev=""; oss=0; harness=0; valid=0; never=0
+      # (4) validation/spike, or a maintainer-DECISION ticket ("… — decide X vs Y"), in the title
+      if ($3 ~ /VALIDATION|SPIKE/ || tolower($3) ~ /decide /) valid=1
       next
     }
-    cur!="" {
-      low=tolower($0)
-      if ($0 ~ /^\*\*Severity:\*\*/) { if (low ~ /low/) sev="low" }
-      # (5) operator opt-OUT: a `**Externalize:** never` field (set by the review gate move-back path)
-      # permanently excludes the ticket from staging, so a rejected ticket never re-stages.
-      else if ($0 ~ /^\*\*Externalize:\*\*/) { if (low ~ /never/) never=1 }
-      else if ($0 ~ /^\*\*Where:\*\*/) {
-        w=$0
-        for (i=1;i<=ns;i++) if (sib[i]!="") gsub(sib[i], "", w)
-        if (index(w, target) > 0) oss=1            # (2) targets the OSS sub-repo
-        wl=tolower(w)
-        for (i=1;i<=nh;i++) if (HM[i]!="" && index(wl, HM[i])>0) harness=1   # (3) harness-scoped → exclude
-      }
-      # (4) body-based validation markers
-      if (low ~ /live-verif/) valid=1
-    }
+    cur == "" { next }
+    $2 == "F" && $3 == "Severity" { if (tolower($4) ~ /low/) sev="low" }
+    # (5) operator opt-OUT: a `**Externalize:** never` field (set by the review gate move-back path)
+    # permanently excludes the ticket from staging, so a rejected ticket never re-stages.
+    $2 == "F" && $3 == "Externalize" { if (tolower($4) ~ /never/) never=1 }
+    ($2 == "F" || $2 == "V") && $3 == "Where" && $5 == 1 { where($4) }
+    # (4) body-based validation markers
+    { if (tolower(raw()) ~ /live-verif/) valid=1 }
     END { flush() }
-  ' "$f"
+  '
+  return 0
 }
 
 # ── externalization: label-apply permission rejection ──────────────────
@@ -1150,19 +720,18 @@ govern::tickets_already_issues() { # [tickets-file] -> "N\turl" lines
   [[ -f "${EXTERNALIZED_FILE:-}" ]] && led="$(grep -oE '^- #[0-9]+ ' "$EXTERNALIZED_FILE" 2>/dev/null | grep -oE '[0-9]+' || true)"
   # Pass issues/led via the ENVIRONMENT, not `-v`: awk's -v assignment can't carry embedded newlines
   # (a newline terminates the value), and both are multi-line. ENVIRON handles newlines fine.
-  _GV_ISSUES="$issues" _GV_LED="$led" awk '
+  govern::ticket_titles "$f" | _GV_ISSUES="$issues" _GV_LED="$led" awk -F'\t' '
     BEGIN {
       n=split(ENVIRON["_GV_ISSUES"], L, "\n"); for(i=1;i<=n;i++){ p=index(L[i],"\t"); if(p){ IU[substr(L[i],1,p-1)]=substr(L[i],p+1) } }
       m=split(ENVIRON["_GV_LED"], LD, "\n"); for(i=1;i<=m;i++) if(LD[i]!="") LED[LD[i]]=1
     }
-    /^## #[0-9]+ —/ {
-      num=$0; sub(/^## #/,"",num); sub(/ .*/,"",num)
-      title=$0; sub(/^## #[0-9]+ —[[:space:]]*/,"",title)
-      t=tolower(title); gsub(/[^a-z0-9]+/," ",t); gsub(/^ +| +$/,"",t)
+    {
+      num=$1; t=tolower($2); gsub(/[^a-z0-9]+/," ",t); gsub(/^ +| +$/,"",t)
       if (t in IU)      { print num "\t" IU[t]; next }
       if (num in LED)   { print num "\t(recorded in externalized ledger)" }
     }
-  ' "$f"
+  '
+  return 0
 }
 
 # ── advisory: tickets targeting NEITHER the project NOR the harness (isolation backstop) ─────────
@@ -1177,16 +746,19 @@ govern::out_of_scope_tickets() { # [tickets-file] -> "N\twhere" lines
   local f="${1:-$TICKETS_FILE}" r markers="scripts/ governor/ queue/ workspace.sh claude.md meta-repo harness .omc"
   [[ -f "$f" ]] || return 0
   for r in "${REPOS[@]}"; do markers="$markers ${r}"; done
-  _GV_MARKERS="$markers" awk '
+  govern::tickets_scan "$f" | _GV_MARKERS="$markers" awk -F'\t' '
     BEGIN{ n=split(tolower(ENVIRON["_GV_MARKERS"]), M, /[ ]+/) }
-    /^## #[0-9]+/ { if(cur!="" && wl!="" && !inscope) print cur "\t" wl; cur=$0; sub(/^## #/,"",cur); sub(/[^0-9].*/,"",cur); inscope=0; wl=""; next }
-    cur!="" && $0 ~ /^\*\*Where:\*\*/ {
-      wl=$0; sub(/^\*\*Where:\*\*[[:space:]]*/,"",wl); gsub(/`/,"",wl)
-      low=tolower($0)
+    function flush() { if(cur!="" && wl!="" && !inscope) print cur "\t" wl }
+    $2 == "H" { flush(); cur=$1; inscope=0; wl=""; next }
+    cur != "" && ($2 == "F" || $2 == "V") && $3 == "Where" && $5 == 1 && $4 ~ /[^[:space:]]/ {
+      v=$4; gsub(/`/,"",v); sub(/^[[:space:]]+/,"",v); sub(/[[:space:]]+$/,"",v)
+      wl=(wl=="") ? v : wl " " v
+      low=tolower($4)
       for(i=1;i<=n;i++){ if(M[i]!="" && index(low,M[i])>0){ inscope=1; break } }
     }
-    END{ if(cur!="" && wl!="" && !inscope) print cur "\t" wl }
-  ' "$f"
+    END{ flush() }
+  '
+  return 0
 }
 
 # ── lesson placement gate ────────────────────────────────────────────────────
@@ -1320,9 +892,13 @@ govern::validation_gate_action() { # report-json -> park-no-evidence | park-gate
 #
 # Deliberately fail-CLOSED: a false positive parks a ticket and asks a human (recoverable, noisy);
 # a false negative accepts an unproven "resolved" (silent, and exactly the bug). When in doubt, match.
-GOVERN_VALIDATION_TICKET_RE='^##[[:space:]]+#[0-9]+[[:space:]]*[—-]?.*(VALIDATION|SPIKE)|[Ll]ive-verif|[Aa]ctually work|PASS/FAIL'
+# The heading tell (VALIDATION or SPIKE in the title) is govern::is_validation_ticket_strict's; the
+# prose tells are these.
+GOVERN_VALIDATION_PROSE_RE='[Ll]ive-verif|[Aa]ctually work|PASS/FAIL'
 govern::is_validation_ticket() { # ticket-block -> rc 0 if it is a validation/spike ticket
-  grep -qE "$GOVERN_VALIDATION_TICKET_RE" <<< "${1:-}" 2>/dev/null
+  govern::is_validation_ticket_strict "${1:-}" && return 0
+  grep -qE "$GOVERN_VALIDATION_PROSE_RE" <<< "${1:-}" 2>/dev/null || return 1
+  return 0
 }
 
 # ── the STRICT half: structured fields only, no prose ───────────────────────────────────────────
@@ -1336,9 +912,9 @@ govern::is_validation_ticket() { # ticket-block -> rc 0 if it is a validation/sp
 # happened to appear in the Observed/Done-when text. So the BLOCKING gate (resolve-ticket.sh,
 # ticket-sweep-reminder.sh) uses only tells 1-2; the prose tells stay live for the advisory-only
 # nudge (govern::tickets_missing_validation_doc), which costs nothing when wrong.
-GOVERN_VALIDATION_STRICT_RE='^##[[:space:]]+#[0-9]+[[:space:]]*[—-]?.*(VALIDATION|SPIKE)'
 govern::is_validation_ticket_strict() { # ticket-block -> rc 0 only on the heading marker
-  grep -qE "$GOVERN_VALIDATION_STRICT_RE" <<< "${1:-}" 2>/dev/null
+  govern::tickets_scan - <<< "${1:-}" | awk -F'\t' '$2 == "H" && $3 ~ /VALIDATION|SPIKE/ { hit = 1 } END { exit !hit }' || return 1
+  return 0
 }
 
 # Which currently-OPEN tickets are validation-shaped (govern::is_validation_ticket) but have no
@@ -1358,25 +934,36 @@ govern::tickets_missing_validation_doc() { # [tickets-file] [meta-root] -> "N" l
       govern::is_validation_ticket "$block" || continue
       compgen -G "$meta/.claude/shiploop/validation/ticket-$n-"'*.md' >/dev/null 2>&1 && continue
       printf '%s\n' "$n"
-    done < <(grep -oE '^##[[:space:]]+#[0-9]+' "$f" 2>/dev/null | grep -oE '[0-9]+')
+    done < <(govern::ticket_numbers "$f" | awk '!seen[$0]++')
   fi
   return 0
 }
 
+# ── not-govern-automatable markers ────────────────────────────────────
+# A ticket whose BODY carries a bold "not govern-automatable" marker
+# (**NOT govern-automatable…**, **requires web-UI…**, **handle interactively…**) cannot be
+# resolved by a headless CLI worker — selecting it just burns a worker / fast-fails every run
+# until an operator manually `--exclude`s it. This helper is the SINGLE source of truth for that
+# set: pre-dispatch-check.sh prints the human-readable why for each.
+# Prints one "N<TAB>reason" line per flagged ticket (reason = the canonical marker keyword).
+# Bold-ANCHORED on purpose: the marker must appear as `**marker…` so a ticket that merely
+# DISCUSSES automatability in prose is NOT matched — only a real `**marker**` directive whose
+# bold span STARTS with the marker phrase. Reads $1 (defaults to TICKETS_FILE).
 govern::not_automatable_tickets() { # [tickets-file] -> "N\treason" lines
   local f="${1:-$TICKETS_FILE}"
   [[ -f "$f" ]] || return 0
-  awk '
-    /^##[[:space:]]+#[0-9]+/ { cur=$0; sub(/^##[[:space:]]+#/,"",cur); sub(/[^0-9].*/,"",cur); emitted=0; next }
+  govern::tickets_scan "$f" | awk -F'\t' "$_GOVERN_TICKET_RAW_AWK"'
+    $2 == "H" { cur=$1; emitted=0; next }
     cur!="" && !emitted {
-      low=tolower($0)
+      low=tolower(raw())
       if      (low ~ /\*\*[ \t]*not[ \t]+govern-automatable/) m="NOT govern-automatable"
       else if (low ~ /\*\*[ \t]*requires[ \t]+web-?ui/)       m="requires web-UI"
       else if (low ~ /\*\*[ \t]*handled?[ \t]+interactively/) m="handle interactively"
       else m=""
       if (m!="") { printf "%s\t%s\n", cur, m; emitted=1 }
     }
-  ' "$f"
+  '
+  return 0
 }
 
 # ── chronically-skipped NA tickets → permanent-disposition nudge ──────
@@ -1955,175 +1542,6 @@ govern::harness_pr_verify() { # repo number -> "repo\tnumber\turl"
 # (A `govern::retarget_pr_base` helper implementing exactly this was removed 2026-07-06 as unused dead
 # code — no caller ever needed it; re-add it with a stub test the day a real caller does.)
 
-# Dependency numbers a ticket DECLARES via a body line like `**Depends on:** #K` (or `Depends on: #K,
-# #J`), PLUS implicit deps declared FROM THE OTHER SIDE: any OTHER ticket whose body carries a
-# Reads #N's own `**Depends on:**` marker (branch A below) and prints one bare number per dep
-# (deduped order-preserving). The scan reads #N's block only — bounded by the next `## #` heading —
-# so a later ticket's declared deps never leak in. Reads $2 (def TICKETS_FILE).
-govern::ticket_deps() { # N [tickets-file] -> dep numbers, one per line
-  local n="$1" f="${2:-$TICKETS_FILE}"
-  [[ -f "$f" ]] || return 0
-  awk -v n="$n" '
-    # Track the number of the ticket block currently being scanned. `cur == n` ⇔ we are inside
-    # #N'"'"'s own block.
-    match($0, /^##[[:space:]]+#[0-9]+/) {
-      cur=substr($0, RSTART, RLENGTH); sub(/^##[[:space:]]+#/, "", cur)
-      inblk=(cur==n); next
-    }
-    # (A) deps #N DECLARES itself: `**Depends on:** #K` inside its own block. Anchored to the
-    # START of the line (optionally bold-wrapped) with the COLON required — either inside the bold
-    # (`**Depends on:**`) or just after it (`**Depends on**:`) — so PROSE elsewhere in the body,
-    # e.g. "Depends on the `budget-exceeded` outcome ... Coordinate with ticket #13 and ticket
-    # #10", is never mistaken for the marker and never contributes its own #N mentions as false
-    # dependencies. The colon is what does the work there: that prose sentence DOES start its
-    # line, so line-anchoring alone would still have matched it. Only #N on the MARKER line itself
-    # is harvested — never from the lines that follow it. (`\*?\*?` rather than `\*{0,2}`: ERE
-    # interval quantifiers are unsupported by pre-1.3.4 mawk, still the default awk on older
-    # Debian/Ubuntu, where a `{0,2}` would silently match literally and drop every declared dep.)
-    inblk {
-      low=tolower($0)
-      if (low ~ /^[[:space:]]*\*?\*?depends[ \t]+on(:\*?\*?|\*?\*?:)/) {
-        s=$0
-        while (match(s,/#[0-9]+/)) {
-          d=substr(s,RSTART+1,RLENGTH-1); if (!seen[d]++) print d
-          s=substr(s,RSTART+RLENGTH)
-        }
-      }
-    }
-  ' "$f"
-}
-
-# Non-blocking lint: a ticket that states a dependency in PROSE ("depends on #N", "blocked by
-# #N") but carries NO canonical bold marker (`**Depends on:**`) anywhere
-# in its block. Such a prose-only edge is invisible to the pre-spawn dependency gate
-# (govern::ticket_deps), so the dependent stays freely selectable — the exact miss that
-# a supervisor had to flag by hand. Prints one warning line per offending ticket (empty when clean);
-# advisory only — the operator canonicalizes to the bold marker; never gates selection. Conservative:
-# a block with ANY bold marker is suppressed (a second, differently-targeted prose edge is not
-# re-flagged), trading recall for near-zero false positives. Reads $1 (def TICKETS_FILE).
-govern::prose_dep_warnings() { # [tickets-file] -> "#N: prose dependency '<phrase>' has no marker" lines
-  local f="${1:-$TICKETS_FILE}"
-  [[ -f "$f" ]] || return 0
-  awk '
-    function flush() {
-      if (cur != "" && prose != "" && !marker)
-        print "#" cur ": prose dependency \x27" prose "\x27 has no **Depends on:** marker"
-    }
-    match($0, /^##[[:space:]]+#[0-9]+/) {
-      flush()
-      cur=substr($0, RSTART, RLENGTH); sub(/^##[[:space:]]+#/, "", cur)
-      prose=""; marker=0; next
-    }
-    cur != "" {
-      low=tolower($0)
-      # a canonical bold marker anywhere in the block suppresses the warning for the whole block.
-      if (low ~ /\*\*depends on/) { marker=1; next }
-      # informal phrase: a dep verb directly followed by whitespace + #N (records the first only).
-      if (prose=="" && match(low, /(depends on|blocked by)[ \t]+#[0-9]+/))
-        prose=substr($0, RSTART, RLENGTH)
-    }
-    END { flush() }
-  ' "$f"
-}
-
-# govern::dangling_dep_refs [tickets-file] — warn when a ticket declares a dependency on a ticket
-# number that no longer has a `## #N` heading.
-#
-# A ticket's FINDINGS are durable, but its "blocked on #M" is a claim about the PRESENT and it rots
-# silently: #M gets resolved and deleted, often by a DIFFERENT session working the same queue, and
-# the blocker line goes on reading authoritative. Observed in the field: a ticket still named three
-# blockers that had all been resolved during that same session, telling the next reader to wait on
-# work that was already finished. Nothing detected it; a human noticed.
-#
-# Deliberately narrow, because a warning that cries wolf gets trained away:
-#   • ONE regex pairs a dependency verb with a ref within 60 non-# characters. Matching any `#M` on
-#     the same LINE is useless: a big ticket's table row can be a single 2000-char line, so every
-#     historical "was #123" on it gets swept up (measured: 6 false positives out of 7).
-#   • bare `#M` only. `<repo>#123` is a PR, not a ticket, so a preceding word character disqualifies
-#     it, and so does `/` (the `#123/#124` PR-range form). That under-reports the second half of a
-#     `#123/#124` ticket pair, which is the right trade: the line is still flagged by its first ref,
-#     and a false positive costs more here than a missed duplicate.
-#   • self-references skipped.
-# Advisory only: the caller prints to stderr and leaves the exit code alone, because a dangling ref
-# can be deliberate history and this lint gates the Stop hook for everyone.
-govern::dangling_dep_refs() { # [tickets-file] -> "#N: depends on #M, which has no ## #M heading" lines
-  local f="${1:-$TICKETS_FILE}"
-  [[ -f "$f" ]] || return 0
-  awk '
-    NR==FNR {
-      if (match($0, /^##[[:space:]]+#[0-9]+/)) {
-        n=substr($0, RSTART, RLENGTH); sub(/^##[[:space:]]+#/, "", n); exists[n]=1
-      }
-      next
-    }
-    match($0, /^##[[:space:]]+#[0-9]+/) {
-      cur=substr($0, RSTART, RLENGTH); sub(/^##[[:space:]]+#/, "", cur); next
-    }
-    cur == "" { next }
-    {
-      rest=$0
-      while (match(rest, /(depends on|depend on|blocked by|blocked on|blocking on|blocks|waiting on|gated on)[^#]{0,60}#[0-9]+/)) {
-        oS=RSTART; oL=RLENGTH            # SAVE: the inner match() below clobbers RSTART/RLENGTH,
-        seg=substr(rest, oS, oL)          # and advancing on the clobbered values never terminates.
-        if (match(seg, /#[0-9]+$/)) {
-          num=substr(seg, RSTART+1, RLENGTH-1)
-          before=(RSTART<=1) ? "" : substr(seg, RSTART-1, 1)
-          if (before !~ /[A-Za-z0-9_\/-]/ && num != cur && !(num in exists) && !((cur "|" num) in seen)) {
-            seen[cur "|" num]=1; order[++k]=cur "|" num
-          }
-        }
-        rest=substr(rest, oS+oL)
-      }
-    }
-    END {
-      for (i=1; i<=k; i++) {
-        split(order[i], p, "|")
-        print "#" p[1] ": depends on #" p[2] ", which has no `## #" p[2] "` heading (resolved, or never existed)"
-      }
-    }
-  ' "$f" "$f"
-}
-
-govern::ticket_paths() { # N [tickets-file] -> measured repo-relative paths, one per line ("" = unmeasured)
-  local n="$1"
-  local f="${2:-$TICKETS_FILE}"
-  local out="" block line
-  # The measured file scope comes from ONE source: an explicit `**Files:**` list on the ticket.
-  # Matched the way govern::ticket_deps matches `**Depends on:**`: anchored to the START of a line,
-  # bold-wrapping optional, COLON REQUIRED. `**Where:**` is deliberately NOT a source: it is PROSE,
-  # written before anything was measured, and keying on it forced a leaf-DIRECTORY-NAME approximation
-  # that collapsed a whole backlog into a couple of buckets ("govern", "src", "lib").
-  if [[ -f "$f" ]]; then
-    block="$(govern::ticket_block "$n" "$f" | tail -n +2)"   # drop the heading (its title may say "files")
-    if [[ -n "$block" ]]; then
-      line="$(printf '%s\n' "$block" | sed -n -E 's/^[[:space:]]*(-[[:space:]]+)?\*{0,2}[Ff]iles(:\*{0,2}|\*{0,2}:)[[:space:]]*//p' | sed -n '1p')"
-      if [[ -n "$line" ]]; then
-        out="$(printf '%s\n' "$line" | awk '
-          {
-            # Drop shell-variable interpolations ($WORKTREE_BASE/ticket-N) — they name no real path.
-            gsub(/\$[A-Za-z_][A-Za-z0-9_]*/, " ")
-            gsub(/[`(),;"]/, " ")
-            n=split($0, tok, /[[:space:]]+/)
-            for (i=1; i<=n; i++) {
-              p=tok[i]
-              sub(/^\.\//, "", p); sub(/[.,;:]+$/, "", p); sub(/\/+$/, "", p)
-              if (p == "") continue
-              # A measured path names a FILE: it must contain a slash and an extension, and must not
-              # be a glob. A directory or a `src/**` pattern is not a measurement.
-              if (p !~ /\//) continue
-              if (p ~ /\*/) continue
-              if (p !~ /\.[A-Za-z0-9]+$/) continue
-              print p
-            }
-          }')"
-      fi
-    fi
-  fi
-  [[ -n "$out" ]] || return 0
-  printf '%s\n' "$out" | sed -e 's#^\./##' -e 's#//*#/#g' | awk 'NF && !seen[$0]++'
-  return 0
-}
-
 # Per-ticket outcome lookup for a BATCHED worker report: a group that partially
 # fails must report per-ticket outcomes, never collapse to one verdict — otherwise bookkeeping marks
 # unfixed tickets resolved and DELETES them. Reads the report's `tickets` array (one
@@ -2156,10 +1574,9 @@ govern::batch_ticket_note() { # report-json ticket -> note|""
 # non-blocking hint, not a batching decision. It never changes what gets dispatched.
 #
 # Two path-extraction tiers, deliberately asymmetric:
-#   • The NAMED set's own paths trust govern::ticket_paths (the ticket's explicit `**Files:**` list)
-#     first. Falling back to prose here would let a vague mention drag a real dispatch off course, so
-#     the fallback is narrow: only BACKTICKED tokens in the ticket's own body (an operator/worker who
-#     wrote `path/to/file.sh` meant it as a path).
+#   • The NAMED set's own paths are govern::ticket_paths (the ticket's `**Files:**`, then its
+#     `**Where:**`): what the ticket says it touches, never a mention elsewhere in its body, so a
+#     vague prose reference cannot drag a real dispatch off course.
 #   • Every OTHER open ticket's paths are extracted from its WHOLE body, backticks or not: the
 #     candidate is only ever printed as a hint, never dispatched, so a broader net costs nothing
 #     and a missed nudge (false negative) is the worse failure mode there.
@@ -2189,35 +1606,10 @@ govern::_overlap_pathlike_tokens() {
   return 0
 }
 
-# Reads text on stdin, prints path-like tokens found ONLY inside `backticks`, one per line.
-govern::_overlap_pathlike_tokens_backticked() {
-  awk '
-    {
-      line = $0
-      while (match(line, /`[^`]+`/)) {
-        seg = substr(line, RSTART + 1, RLENGTH - 2)
-        print seg
-        line = substr(line, RSTART + RLENGTH)
-      }
-    }
-  ' | govern::_overlap_pathlike_tokens
-  return 0
-}
-
-# A single named ticket's target paths for the nudge, most to least trusted:
-#   1. govern::ticket_paths, the ticket's explicit `**Files:**` field.
-#   2. backticked path-like tokens from the ticket's own body, narrower than the general body-text
-#      extraction used for OTHER (non-named) tickets below: a bare mention in prose is too weak a
-#      signal to steer a nudge about the ticket actually being dispatched.
-# Newline-separated, deduped, empty if none of the above yields anything.
+# A single named ticket's target paths for the nudge: govern::ticket_paths, deduped.
 govern::_overlap_named_paths() { # N [tickets-file]
-  local n="$1" f="${2:-$TICKETS_FILE}" out=""
-  out="$(govern::ticket_paths "$n" "$f" 2>/dev/null || true)"
-  if [[ -z "$out" ]]; then
-    out="$(govern::ticket_block "$n" "$f" 2>/dev/null | tail -n +2 | govern::_overlap_pathlike_tokens_backticked || true)"
-  fi
-  [[ -n "$out" ]] || return 0
-  printf '%s\n' "$out" | sed -e 's#^\./##' -e 's#//*#/#g' | awk 'NF && !seen[$0]++'
+  local n="$1" f="${2:-$TICKETS_FILE}"
+  govern::ticket_paths "$n" "$f" 2>/dev/null || true
   return 0
 }
 
@@ -2322,7 +1714,7 @@ govern::overlap_nudge() { # named-csv [tickets-file]
         echo "[overlap-dir] queued #$other shares a directory ($match_path) with #$tn (weak tier, no exact file match): consider dispatching #$tn and #$other as one named group"
       fi
       shown=$((shown+1))
-    done < <(grep -oE '^##[[:space:]]+#[0-9]+' "$f" 2>/dev/null | grep -oE '[0-9]+' || true)
+    done < <(govern::ticket_numbers "$f" | awk '!seen[$0]++' || true)
   } || true
   return 0
 }
@@ -2344,7 +1736,7 @@ govern::ticket_present_on_origin() { # <repo-dir> <N>
   git -C "$d" fetch -q origin main 2>/dev/null || return 0
   rel="$(govern::tickets_relpath)"
   content="$(git -C "$d" show "origin/main:$rel" 2>/dev/null)" || return 0
-  grep -qE "^##[[:space:]]+#$n([^0-9]|\$)" <<< "$content" && return 0
+  govern::ticket_exists "$n" - <<< "$content" && return 0
   return 1
 }
 
@@ -2366,18 +1758,20 @@ govern::_block_first_seen_iso() { # <N> [tickets-file]
   f="$(cd "$dir" && pwd -P)/$(basename "$f")"
   rel="${f#"$top"/}"
   [[ "$rel" == "$f" ]] && rel="$(basename "$f")"   # file directly at the toplevel
-  TZ=UTC git -C "$top" log --date=iso-strict-local --format=%cd -S"## #$n " -- "$rel" 2>/dev/null | tail -1
+  TZ=UTC git -C "$top" log --date=iso-strict-local --format=%cd -S"$(govern::ticket_heading_pickaxe "$n")" -- "$rel" 2>/dev/null | tail -1
 }
 
-# govern::_block_names_pr: does a queue block EXPLICITLY name PR <num> (a `Fix-PR:` field, a
-# `**PR:**`/`**PRs:**` field, or a literal `PR #<num>` mention). The block's own `#N` heading and
-# incidental body text never count, so only a deliberate reference the block author wrote can
-# vouch for a PR outside the recency window.
+# govern::_block_names_pr: does a queue block EXPLICITLY name PR <num> (a `Fix-PR:`, `**PR:**` or
+# `**PRs:**` field, or a literal `PR #<num>` mention). The block's own `#N` heading and incidental
+# body text never count, so only a deliberate reference the block author wrote can vouch for a PR
+# outside the recency window.
 govern::_block_names_pr() { # <block> <num>
-  local block="$1" num="$2" tail_re='([^0-9]|$)'
+  local block="$1" num="$2" tail_re='([^0-9]|$)' l v
   [[ -n "$block" && -n "$num" ]] || return 1
-  grep -qE "Fix-PR:.*#${num}${tail_re}" <<<"$block" && return 0
-  grep -qE "\*\*PRs?\*\*:.*#${num}${tail_re}" <<<"$block" && return 0
+  for l in Fix-PR PR PRs; do
+    v="$(govern::block_field "$l" full <<<"$block")"
+    [[ -n "$v" ]] && grep -qE "#${num}${tail_re}" <<<"$v" && return 0
+  done
   grep -qE "PR #${num}${tail_re}" <<<"$block" && return 0
   return 1
 }
@@ -3160,11 +2554,11 @@ govern::queue_stale_copy() { # [tickets-file]
   git -C "$dir" cat-file -e "HEAD:./$base" 2>/dev/null || return 0
   [[ -n "$(git -C "$dir" status --porcelain -- "$base" 2>/dev/null || true)" ]] || return 0
   local head_nums work_nums
-  head_nums="$(git -C "$dir" show "HEAD:./$base" 2>/dev/null | grep -oE '^## #[0-9]+' | grep -oE '[0-9]+' | sort -u || true)"
-  work_nums="$(grep -oE '^## #[0-9]+' "$f" 2>/dev/null | grep -oE '[0-9]+' | sort -u || true)"
+  head_nums="$(git -C "$dir" show "HEAD:./$base" 2>/dev/null | govern::ticket_numbers - | sort -u || true)"
+  work_nums="$(govern::ticket_numbers "$f" | sort -u || true)"
   while IFS= read -r n; do
     [[ -n "$n" ]] || continue
-    added="$(git -C "$dir" log -S"## #${n} " --format=%H -1 -- "$base" 2>/dev/null || true)"
+    added="$(git -C "$dir" log -S"$(govern::ticket_heading_pickaxe "$n")" --format=%H -1 -- "$base" 2>/dev/null || true)"
     if [[ -n "$added" ]]; then
       subjects="$(git -C "$dir" log --format=%s "${added}..HEAD" 2>/dev/null || true)"
       if grep -qE "resolve #${n}([^0-9]|\$)" <<<"$subjects"; then continue; fi

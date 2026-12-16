@@ -33,6 +33,12 @@
 
 GOVERN_FACTS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GOVERN_FACTS_WS_ROOT="${GOVERN_WS_ROOT:-$(cd "$GOVERN_FACTS_LIB_DIR/../../.." && pwd)}"
+# The ticket format (govern::ticket_exists, govern::ticket_heading_pickaxe) for ticket_resolved: a
+# caller that sourced lib/common.sh already has it; the worktree scripts get it here.
+if ! declare -F govern::ticket_exists >/dev/null 2>&1 && [ -f "$GOVERN_FACTS_LIB_DIR/tickets.sh" ]; then
+  # shellcheck source=tickets.sh
+  source "$GOVERN_FACTS_LIB_DIR/tickets.sh"
+fi
 
 # A squash merge reports MERGED like any other merge, and a PR GitHub reports CLOSED with a merge
 # time is also merged; that time is the fact that decides. The one normalization every PR state
@@ -251,8 +257,8 @@ govern::ticket_resolved() { # <N> -> rc 0 resolved, 1 open, 2 unknown
   fi
   rel="queue/tickets.md"
   content="$(git -C "$root" show "$ref:$rel" 2>/dev/null)" || return 2
-  grep -qE "^##[[:space:]]+#${n}([^0-9]|\$)" <<<"$content" && return 1
-  [[ -n "$(git -C "$root" log -1 --format=%H -S"## #$n " "$ref" -- "$rel" 2>/dev/null)" ]] || return 2
+  govern::ticket_exists "$n" - <<<"$content" && return 1
+  [[ -n "$(git -C "$root" log -1 --format=%H -S"$(govern::ticket_heading_pickaxe "$n")" "$ref" -- "$rel" 2>/dev/null)" ]] || return 2
   return 0
 }
 

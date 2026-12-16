@@ -146,7 +146,7 @@ setup_case() { # sets CASE_T
   mkdir -p "$t/scripts/worktree/lib" "$t/scripts/lib" "$t/alpha" "$t/queue" "$t/governor"
   cp "$DIR/../../worktree/new.sh" "$t/scripts/worktree/new.sh"
   cp "$DIR/../../worktree/lib/registry.sh" "$t/scripts/worktree/lib/registry.sh"
-  mkdir -p "$t/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$t/scripts/govern/lib/"  # registry.sh sources lock.sh
+  mkdir -p "$t/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$t/scripts/govern/lib/"  # registry.sh sources lock.sh
   cp "$DIR/../../worktree/lib/base-ref.sh" "$t/scripts/worktree/lib/base-ref.sh"
   cat > "$t/scripts/lib/workspace.sh" <<EOF2
 ROOT_PM=npm
@@ -241,7 +241,7 @@ mkdir -p "$FAKE/scripts/govern/lib" "$FAKE/queue"
 cp "$GUARD" "$FAKE/scripts/router-posture-guard.sh"
 cp "$STEER" "$FAKE/scripts/advisor-steer-guard.sh"
 cp "$COMMON" "$FAKE/scripts/govern/lib/common.sh"
-cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$FAKE/scripts/govern/lib/"  # common.sh sources both
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$FAKE/scripts/govern/lib/"  # common.sh sources them
 for lib in flows pregate landed valjob valpending plan; do [[ -f "$DIR/../lib/$lib.sh" ]] && cp "$DIR/../lib/$lib.sh" "$FAKE/scripts/govern/lib/"; done
 cp "$DS" "$FAKE/scripts/govern/dispatch.sh"
 cat > "$FAKE/queue/tickets.md" <<'TIX'
@@ -267,7 +267,7 @@ csv="\$1"; flag="\$2"; on="\$3"; primary="\${csv%%,*}"
 mkdir -p "$G/wt/t\$primary"
 p="$G/wt/t\$primary/.dispatch-packet.md"
 case "\$flag" in --role) line="Role: \$on" ;; *) line="Model: \$on" ;; esac
-{ printf '<!-- GOVERN:PACKET-CREATED %s -->\n# Dispatch packet for %s\n\nWorktree: x\n%s\n' "\$(date +%s)" "#\$primary" "\$line"; [ "\${4:-}" = "--model" ] && printf 'Model: %s\n' "\$5"; } > "\$p"
+{ printf '<!-- GOVERN:PACKET-CREATED %s -->\n# Dispatch packet for %s\n\nWorktree: x\n%s\n' "\$(date +%s)" "#\$primary" "\$line"; [ "\${4:-}" = "--model" ] && printf 'Model: %s\n' "\$5"; printf '\n## Ticket #%s\n' "\$primary"; } > "\$p"
 echo "\$flag \$on\${4:+ \$4 \$5}" >> "$FAKE/cuts.log"
 echo "\$p"; echo "Resolve #\$primary. Read your packet at \$p first and follow it."
 EOF2
@@ -320,7 +320,7 @@ rm -f "$FAKE/cuts.log" "$PK7"
 out="$(spawn worker "" "" "Model: tf-top[1m] Resolve #7. Do the work." SHIPLOOP_MODEL_PROFILE=)"
 assert_eq "$(cuts)" "--model sonnet;" "5. with no profile a Model line is ignored: the call's own model decides"
 # a fresh packet is reused as it is: the hook never rewrites its Role or Model line
-mk_packet() { mkdir -p "$(dirname "$1")"; printf '<!-- GOVERN:PACKET-CREATED %s -->\n# Dispatch packet for #7\n\nWorktree: x\n%s\n' "$3" "$2" > "$1"; }
+mk_packet() { mkdir -p "$(dirname "$1")"; printf '<!-- GOVERN:PACKET-CREATED %s -->\n# Dispatch packet for #7\n\nWorktree: x\n%s\n\n## Ticket #7\n' "$3" "$2" > "$1"; }
 mk_packet "$PK7" "Role: worker" "$NOW"; rm -f "$FAKE/cuts.log"
 out="$(spawn worker-retry "" "" "Resolve #7. Read your packet at $PK7 first and follow it." SHIPLOOP_MODEL_PROFILE=testfam)"
 assert_eq "$(cuts)" "" "5. a fresh packet is reused, not re-cut"

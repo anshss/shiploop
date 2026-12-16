@@ -26,7 +26,7 @@ W="$ROOT/fake"; mkdir -p "$W/scripts/govern/lib" "$W/scripts/lib/model-profiles"
 mk_ws_stub "$W"
 cp "$HOOK" "$W/scripts/model-family-line.sh"
 cp "$HUB/templates/govern/lib/common.sh" "$W/scripts/govern/lib/common.sh"
-cp "$HUB/templates/govern/lib/lock.sh" "$HUB/templates/govern/lib/facts.sh" "$W/scripts/govern/lib/"  # common.sh sources both
+cp "$HUB/templates/govern/lib/lock.sh" "$HUB/templates/govern/lib/facts.sh" "$HUB/templates/govern/lib/tickets.sh" "$W/scripts/govern/lib/"  # common.sh sources them
 for lib in flows pregate landed valjob valpending plan; do [ -f "$HUB/templates/govern/lib/$lib.sh" ] && cp "$HUB/templates/govern/lib/$lib.sh" "$W/scripts/govern/lib/"; done
 cp "$HUB/templates/lib/model-profiles/"*.conf "$W/scripts/lib/model-profiles/"
 run() { env -u GOVERN_MODEL_PROFILE_DIR "$@" bash "$W/scripts/model-family-line.sh"; }
