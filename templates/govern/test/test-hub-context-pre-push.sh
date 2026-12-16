@@ -16,7 +16,8 @@
 #   guard exiting 77 (hub resolution broken)               -> FAILURE, as CI treats it
 #   listed but missing guard file                           -> FAILURE, as CI treats it
 #   doc-subset entry absent from the main list              -> REFUSED (loud list drift)
-#   VERSION/CHANGELOG.md in the diff                        -> check-version-consistency runs
+#   VERSION/CHANGELOG.md in the diff                        -> doc scope, no version check (CI and
+#                                                              make-release.sh own that)
 #   stdin mode (no argv)                                    -> same verdicts as argv mode
 # The hub .githooks/pre-push wrapper gets the same verdicts via stdin and chains a default-path
 # hook. From a real hub checkout, the doc-only path (--run-doc-checks) must finish under 30s.
@@ -31,7 +32,7 @@ CHECKER="$DIR/../../../tools/hub-context-pre-push.sh"
 
 # mk_hub_fixture: a throwaway hub-shaped git repo with a one-test list whose pass/fail is
 # controlled by a marker file, the doc subset listing that same test, and a stubbed
-# check-version-consistency gated by its own marker. Commits: parent (remote main tip)
+# check-version-consistency that fails on its own marker (the guard must never run it). Commits: parent (remote main tip)
 # -> child (local main tip), a README edit so the doc path is exercised by default.
 # Prints the fixture root via FX; refs via REMOTE_TIP / LOCAL_TIP.
 mk_hub_fixture() {
@@ -161,7 +162,7 @@ assert_eq "$rc" "1" "doc subset naming an unlisted test REFUSES the push (loud d
 assert_contains "$err" "must be a subset of the main list" "drift refusal names the subset rule"
 cleanup_fixture
 
-# ── VERSION rollback: the diff stays doc-scope and check-version-consistency is wired in ──
+# ── VERSION change: the diff stays doc-scope and the version check is not the guard's ──
 mk_hub_fixture
 printf '1.0.0\n' > "$FX/VERSION"
 git -C "$FX" add -A
@@ -169,11 +170,8 @@ git -C "$FX" -c user.email=you@test -c user.name=you commit -qm "version change"
 REMOTE_TIP="$(git -C "$FX" rev-parse HEAD~1)"; LOCAL_TIP="$(git -C "$FX" rev-parse HEAD)"
 touch "$FX/MAKE_VERSION_FAIL"
 run_guard argv
-assert_eq "$rc" "1" "VERSION diff runs check-version-consistency and refuses on red"
-assert_contains "$err" "check-version-consistency.sh FAILED" "version refusal names the checker"
-rm -f "$FX/MAKE_VERSION_FAIL"
-run_guard argv
-assert_eq "$rc" "0" "VERSION diff with a green version check is allowed"
+assert_eq "$rc" "0" "VERSION diff runs the doc subset only, never check-version-consistency"
+assert_not_contains "$err" "check-version-consistency" "the guard names no version check"
 cleanup_fixture
 
 # ── stdin mode (git pre-push wiring): same verdicts with refs on stdin ──

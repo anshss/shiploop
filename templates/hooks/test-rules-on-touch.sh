@@ -90,7 +90,8 @@ expect_text "pr pack: the gh api replacement"      "gh api -X PATCH"    t11 Bash
 expect_text "release pack: ask before minor/major" "ASK the operator"   t12 Bash "" "npm version minor"
 expect_text "release pack: never x.0.0 alone"      "x.0.0"              t13 Bash "" "npm version minor"
 expect_text "govern pack: cached --help probe"     'CACHED `--help` probe' t14 Edit "/ws/scripts/govern/x.sh" ""
-expect_text "govern pack: diff against the hub"    "sync-templates.sh --check" t15 Edit "/ws/scripts/govern/x.sh" ""
+expect_text "govern pack: change it as an override" ".shiploop/overrides/<path>" t15 Edit "/ws/scripts/govern/x.sh" ""
+expect_text "govern pack: fires on an override"   'CACHED `--help` probe' t15b Edit "/ws/.shiploop/overrides/govern/x.sh" ""
 
 echo "negative: no pack fires on unrelated work"
 expect_silent "plain ts edit"                n1 Edit  "/ws/backend/src/index.ts" ""

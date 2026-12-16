@@ -45,11 +45,6 @@ fi
 # shellcheck source=tickets.sh
 source "$GOVERN_LIB_DIR/tickets.sh"
 
-# Deterministic pre-dispatch gate (upstream-drift detection). Same existence guard pattern
-# so a workspace scaffolded before this module shipped simply runs without the gate: pre-dispatch-check.sh
-# probes for the function before calling it, so absence degrades to today's always-spawn path.
-[[ -f "$GOVERN_LIB_DIR/pregate.sh" ]] && source "$GOVERN_LIB_DIR/pregate.sh"
-
 # The lock primitive (claim, stale reclaim, wait, release), shared with the worktree registry's
 # slot-allocation lock. A missing lock.sh leaves govern::lock_acquire undefined, and every caller
 # refuses to proceed when it cannot take its lock, so the absence fails loudly rather than unlocked.
