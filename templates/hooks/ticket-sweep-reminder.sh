@@ -257,7 +257,7 @@ if [ "${GOVERN_VALIDATION_GATE:-1}" != "0" ] && [ -f "$MAIN/queue/tickets.md" ];
   if [ -n "${gate_out:-}" ]; then
     gate_ids="$(printf '%s' "$gate_out" | tr '\n' ' ' | sed -E 's/ +$//')"
     reason="${reason:+$reason
-}Validation record missing: #$(printf '%s' "$gate_ids" | sed 's/ /, #/g') (validation-shaped, no longer in tickets.md, no .claude/shiploop/validation/ticket-<N>-*.md). /validated <N> records it; GOVERN_VALIDATION_GATE=0 if it was dropped for another reason."
+}Validation record missing: #$(printf '%s' "$gate_ids" | sed 's/ /, #/g') (validation-shaped, no longer in tickets.md, no .claude/shiploop/validation/ticket-<N>-*.md). /shiploop:validated <N> records it; GOVERN_VALIDATION_GATE=0 if it was dropped for another reason."
   fi
 fi
 
@@ -284,7 +284,7 @@ if [ -n "${touched_ids// /}" ] && [ -f "$MAIN/queue/tickets.md" ]; then
     fi
     if [ "${GOVERN_VALIDATION_NUDGE:-1}" != "0" ] && command -v govern::tickets_missing_validation_doc >/dev/null 2>&1; then
       v="$(govern::tickets_missing_validation_doc "$MAIN/queue/tickets.md" "$MAIN" 2>/dev/null | pick)"
-      [ -z "$v" ] || printf 'Validation record: %s look validation-shaped and open with no .claude/shiploop/validation/ticket-<N>-*.md; /validated <N> records a live test.\n' "$v"
+      [ -z "$v" ] || printf 'Validation record: %s look validation-shaped and open with no .claude/shiploop/validation/ticket-<N>-*.md; /shiploop:validated <N> records a live test.\n' "$v"
     fi
   )"
   [ -z "${extra:-}" ] || reason="${reason:+$reason

@@ -30,9 +30,9 @@ whole doctrine; your packet carries only per-ticket data.
    `command grep -A40 '^## #<N>' queue/tickets.md`. **NEVER use the Agent tool's
    `isolation: "worktree"`**: it worktrees the root repo only, so nested sub-repo `.git` dirs do not
    come along and you would edit a tree that cannot commit or push.
-2. **Before touching a file the ticket does not name**, run `scripts/govern/gotchas-for-paths.sh
-   <repo>/<path> ...` from the workspace root (empty output is common), and read that sub-repo's
-   `CLAUDE.md`: the script never returns a file's untagged rules.
+2. **Before touching a file the ticket does not name**, run `bash scripts/lib/hub-resolve.sh --run
+   govern/gotchas-for-paths.sh <repo>/<path> ...` from the workspace root (empty output is common),
+   and read that sub-repo's `CLAUDE.md`: the script never returns a file's untagged rules.
 3. **No Proposed solution in the ticket: STOP** and ask the advisor (section 5). Never invent one.
 4. **A `.governor-notes.md` already in your worktree** is an earlier attempt's own claims, and
    not verified fact: re-run anything load-bearing before building on it.
@@ -74,8 +74,8 @@ brief is a failed ticket.
 - **A tree search from the workspace root runs `command grep -r`, never bare `grep`**: Claude Code's
   injected `grep` shims `ugrep` with `--ignore-files`, which honors the root `.gitignore` that excludes
   each sub-repo, so a plain `grep -r` silently returns clean while a match sits inside one.
-- Run every build/test/lint through `scripts/govern/verify-filter.sh -- <cmd>`. Docs get a lint/parse
-  check; any executable file touched gets the full suite.
+- Run every build/test/lint through `bash scripts/lib/hub-resolve.sh --run govern/verify-filter.sh --
+  <cmd>`. Docs get a lint/parse check; any executable file touched gets the full suite.
 - Delegate only when the read is bigger than the answer, never what you already hold. Children are
   read-only: `lookup` (a fact) or `investigator` (multi-file diagnosis), never passing `model`; bound
   the reply ("terse, at most N lines"), treat claims as leads and spot-check one, and write findings to

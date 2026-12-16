@@ -932,9 +932,9 @@ govern::is_validation_ticket_strict() { # ticket-block -> rc 0 only on the headi
 # Which currently-OPEN tickets are validation-shaped (govern::is_validation_ticket) but have no
 # matching .claude/shiploop/validation/ticket-<N>-*.md evidence file yet? Backs the ticket-sweep
 # Stop-hook nudge (GOVERN_VALIDATION_NUDGE): a coarse, ALWAYS-ADVISORY proxy for "this session may
-# have validated it live but never ran /validated to record the evidence": a Stop hook has no
+# have validated it live but never ran /shiploop:validated to record the evidence": a Stop hook has no
 # per-ticket session attribution, so a false positive here just costs one extra advisory line
-# pointing at /validated <N>, never a block. Always exits 0 (a reusable helper must never abort a
+# pointing at /shiploop:validated <N>, never a block. Always exits 0 (a reusable helper must never abort a
 # caller through the "while read hit EOF" exit-status gotcha, hard rule #1).
 govern::tickets_missing_validation_doc() { # [tickets-file] [meta-root] -> "N" lines
   local f="${1:-$TICKETS_FILE}" meta="${2:-}" n block

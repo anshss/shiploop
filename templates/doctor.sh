@@ -145,13 +145,13 @@ if [ -f "$MECH/lib/githooks.sh" ]; then
         prepare-commit-msg:mismatch) warn "$sub: attribution hook STUBBED/stale (a husky/framework reinstall wiped it?) — re-run installers ('$ROOT_PM run doctor' won't fix; run /shiploop:update or recreate the worktree)" ;;
         prepare-commit-msg:absent)   warn "$sub: attribution hook missing — re-run installers (/shiploop:update or worktree:new)" ;;
         prepare-commit-msg:skip)     : ;;   # not a git repo / no canonical source — nothing to assert
-        pre-commit:stale-ours)       warn "$sub: workspace pre-commit hook stale (drifted from .githooks/pre-commit) — re-run installers (/shiploop:update)" ;;
+        pre-commit:stale-ours)       warn "$sub: workspace pre-commit hook stale (drifted from the plugin's) — re-run installers (/shiploop:update)" ;;
         pre-commit:*)                : ;;   # match/foreign/absent/skip are all acceptable (pre-commit is optional + chain-safe)
       esac
     done < <(audit_subrepo_hooks "$ROOT" "$subdir")
   done
 else
-  warn "scripts/lib/githooks.sh missing — cannot audit sub-repo commit hooks"
+  warn "lib/githooks.sh missing beside doctor.sh — cannot audit sub-repo commit hooks"
 fi
 
 # Git drift across the checkout (root + every sub-repo): off-main branch, dirty
@@ -436,7 +436,7 @@ if [ -f "$stamp" ]; then
       # `scaffold.sh --component <name>` invocation with an unresolved $HUB and a literal
       # `<name>` the operator had to guess — so the actionable step was effectively hidden,
       # and workspaces sat many releases behind while doctor "warned" every run.
-      warn "harness $stamp_v BEHIND hub $hub_v — run /shiploop:update to converge (mechanism scripts, retired-file purge, and config)"
+      warn "harness $stamp_v BEHIND hub $hub_v — run /shiploop:update to converge (config, seeds, git hook stubs)"
     elif [ "$behind" = "ahead" ]; then
       warn "harness $stamp_v AHEAD of installed hub $hub_v (dev checkout?)"
     else
@@ -445,6 +445,22 @@ if [ -f "$stamp" ]; then
   fi
 else
   warn "no scripts/lib/.harness-version stamp — re-run scaffold.sh once to write one (harmless if the hub is unresolvable)"
+fi
+
+# ── Copied mechanism files: the plugin serves every mechanism file, so a copy an older scaffold
+# installed only shadows it or goes stale. templates/migration/migrate.sh retires them once and
+# writes .shiploop/migrated; its --check says whether anything is left.
+_migrate="$MECH/migration/migrate.sh"
+if [ ! -f "$_migrate" ] && command -v hub_resolve_dir >/dev/null 2>&1; then
+  _migrate="$(hub_resolve_dir templates/migration/migrate.sh 2>/dev/null || true)/templates/migration/migrate.sh"
+fi
+if [ -f "$_migrate" ]; then
+  _mline="$(bash "$_migrate" --workspace-dir "$ROOT" --check 2>/dev/null)" && _mrc=0 || _mrc=$?
+  case "$_mrc" in
+    0) ok "$_mline" ;;
+    3) warn "$_mline — run /shiploop:update (the one-time migration; --dry-run shows the plan first)" ;;
+    *) warn "could not check for copied mechanism files ($_migrate exited $_mrc)" ;;
+  esac
 fi
 
 # ── Summary ──

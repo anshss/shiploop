@@ -68,7 +68,7 @@ assert_contains     "$out" '"decision": "block"'   "hook fires (the session file
 assert_contains     "$out" 'Validation record'    "a validation-shaped ticket with no doc surfaces the nudge"
 assert_contains     "$out" '#30'                  "the validation ticket #30 is named in the nudge"
 assert_not_contains "$out" '#31'                  "the ordinary ticket #31 is NOT flagged"
-assert_contains     "$out" '/validated'           "the nudge tells the operator which command to run"
+assert_contains     "$out" '/shiploop:validated' "the nudge tells the operator which command to run"
 
 # ── 2. The same ticket, but its evidence doc already exists → no nudge ────────────────────────────
 T="$(mk_main)"
