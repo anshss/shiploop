@@ -47,17 +47,17 @@ Any other retired field on an existing ticket reads as plain text.
 <!--
 Shape of a ticket (file one with scripts/govern/file-ticket.sh, which numbers it):
 
-## #N — Title
+  ## #N — Title
 
-**Severity:** High | Medium | Low
-**Where:** `path/to/file.ts` (which sub-repo / area)
-**Observed:** What is wrong or missing, concretely.
-**Fix direction:** The filer's intended approach (not a full design).
-**Proposed solution:** The advisor's decided change; required before a worker is dispatched.
-**Done when:** The acceptance check that closes this.
-**Ref:** A log line, PR or investigation, if any.
-**Depends on:** #K (only when it must land first)
-**Files:** `path` (only when the measured paths differ from Where)
+  **Severity:** High | Medium | Low
+  **Where:** `path/to/file.ts` (which sub-repo / area)
+  **Observed:** What is wrong or missing, concretely.
+  **Fix direction:** The filer's intended approach (not a full design).
+  **Proposed solution:** The advisor's decided change; required before a worker is dispatched.
+  **Done when:** The acceptance check that closes this.
+  **Ref:** A log line, PR or investigation, if any.
+  **Depends on:** #K (only when it must land first)
+  **Files:** `path` (only when the measured paths differ from Where)
 
----
+  ---
 -->

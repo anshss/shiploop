@@ -20,9 +20,8 @@
 # ONCE PER FACT. A fact already reported is not reported again, judged two ways: a key file in the
 # session's state dir, and the transcript itself (an earlier "Stop hook feedback" message carrying
 # the fact's text). The key file alone is not enough: the SessionEnd hook removes the session's
-# state dir, and a session resumed later reuses its session id with a clean slate, so its marker was
-# gone (of 36 repeat fires in the transcripts on disk, 26 were over 30 minutes apart). The
-# transcript survives a resume. stop_hook_active (the hook's own loop) exits silently.
+# state dir, and a session resumed later reuses its session id with a clean slate, so its marker is
+# gone. The transcript survives a resume. stop_hook_active (the hook's own loop) exits silently.
 set -uo pipefail
 
 # A governor-spawned headless session (today: the sync-porter's claude -p spawn) is not resolving a
