@@ -114,7 +114,7 @@ def action_segments(cmd):
         if not w or w[0] in ("for", "while", "until", "if", "done", "fi", "esac", "case", "select"):
             continue
         prog = w[0].rsplit("/", 1)[-1]
-        if prog in SEARCHERS and not (prog == "cat" and re.search(r">\\s*[^&\\s>]", seg)):
+        if prog in SEARCHERS and not (prog == "cat" and re.search(r">\s*[^&\s>]", seg)):
             continue
         acts.append(" ".join(w))
     return acts

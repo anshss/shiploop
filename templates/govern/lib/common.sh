@@ -3541,3 +3541,19 @@ govern::agent_meta() { # <child-jsonl> <field> -> value | empty
   jq -r --arg k "${2:-}" '.[$k] // empty | strings' "$meta" 2>/dev/null || true
   return 0
 }
+
+# Is this UserPromptSubmit payload a prompt the operator typed? A background task finishing, a
+# teammate message or a system notification arrives through the same event as a `<task-notification>`
+# or SYSTEM NOTIFICATION turn, and a router that reads its text as an operator request fires on
+# vocabulary and on tickets already resolved. Returns 1 for those, 0 otherwise, and 0 when jq is
+# absent (the hook then behaves as before). A workspace-local router calls this first:
+#   govern::is_operator_prompt "$payload" || exit 0
+govern::is_operator_prompt() { # <hook-payload-json> -> rc 0 operator prompt, 1 notification turn
+  local payload="${1:-}" prompt
+  command -v jq >/dev/null 2>&1 || return 0
+  prompt="$(printf '%s' "$payload" | jq -r '.prompt // empty' 2>/dev/null || true)"
+  case "$prompt" in
+    *"<task-notification>"*|*"SYSTEM NOTIFICATION"*) return 1 ;;
+  esac
+  return 0
+}

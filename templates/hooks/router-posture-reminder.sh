@@ -36,6 +36,19 @@ get() { printf '%s' "$payload" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\\
 session_id="$(get session_id)"
 [ -n "$session_id" ] || session_id="nosession"
 
+# A notification turn (a background task finishing, a system notification) is not an operator
+# prompt: stay silent and leave the once-per-session marker unspent for the next real one.
+_hroot="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+_hcommon="$_hroot/scripts/govern/lib/common.sh"
+[ -f "$_hcommon" ] || _hcommon="$_hroot/govern/lib/common.sh"
+if [ -f "$_hcommon" ]; then
+  if ! ( export GOVERN_WS_ROOT="${GOVERN_WS_ROOT:-$_hroot}"; source "$_hcommon" 2>/dev/null || exit 0; govern::is_operator_prompt "$payload" ); then
+    exit 0
+  fi
+else
+  case "$payload" in *'<task-notification>'*|*'SYSTEM NOTIFICATION'*) exit 0 ;; esac
+fi
+
 # --- session opt-out (GOVERN_SESSION_OPTOUT_DIR; unset = off) ---
 # A workspace whose own tooling drives some sessions (a loop that owns its Stop decision, say) marks
 # them by touching $GOVERN_SESSION_OPTOUT_DIR/<session_id>; a marker younger than
@@ -73,7 +86,7 @@ marker="$_sstate/router-posture"
 
 # --- default clause: the unconditional wording, used whenever the proposal lookup
 #     below can't run or finds nothing conclusive ---
-ticket_clause='Ticket work the operator asked for (they name tickets or say go; a `## #N` block existing is not an ask) → a WORKER, one per ticket:'
+ticket_clause='Ticket work the operator asked for goes to a worker, one per ticket.'
 
 # --- best-effort proposal lookup: extract the prompt via python3 (handles embedded
 #     quotes and newlines the sed `get()` helper above can't -- same reason
@@ -111,8 +124,8 @@ print(d.get("prompt") or "")
       tickets_file="$tickets_root/queue/tickets.md"
       if [ -f "$prop_sh" ] && [ -n "$tickets_root" ] && [ -f "$tickets_file" ]; then
         prop_out="$(bash "$prop_sh" "$tnum" "$tickets_file" 2>/dev/null || true)"
-        if [ -z "$prop_out" ]; then
-          ticket_clause="Ticket work the operator asked for, #${tnum} has no \`**Proposed solution:**\` yet → write one first; with one → a WORKER, one per ticket:"
+        if [ -z "$prop_out" ] && grep -qE "^##[[:space:]]+#${tnum}([^0-9]|\$)" "$tickets_file" 2>/dev/null; then
+          ticket_clause="#${tnum} has no \`**Proposed solution:**\` yet."
         fi
       fi
     fi
@@ -142,7 +155,7 @@ if [ -n "${SHIPLOOP_MODEL_PROFILE:-}" ]; then
   fi
 fi
 
-banner_template='[ROUTER POSTURE] Route by SHAPE before acting. __TICKET_CLAUSE__ `npm run govern:pre-dispatch -- <N>[,<N>...] [<N>[,<N>...] ...]` (comma = one worker, space = parallel), obey its verdict, then `npm run govern:dispatch-packet -- <N>[,<N>...]` per surviving batch and dispatch `Agent(subagent_type: "worker")` with the prompt it prints, steering it as needed; else adjacently, own worktree each. The worker ENDS at PR-open plus a structured report; landing it is `npm run govern:resolve -- <N>` fed that report, which awaits CI, merges under GOVERN_AUTONOMY=auto, and edits the queue file; the queue block is deleted only by that command (after the merge under auto, at once with the PR left open under pr-only or observe). A worker that fails reports it, honest `status` plus `escalation`, rather than retrying; you own the one retry. Heavy but NOT ticket-shaped (multi-file investigation, codebase sweep, diagnosis, build/test, multi-file change) → delegate to a subagent (run_in_background if long) and relay ONLY its verdict; don'"'"'t Read big files or run verbose builds here. Size subagents per CLAUDE.md'"'"'s delegation rule, reaching for the shipped `lookup` (single-fact, __LOOKUP__) or `investigator` (multi-file diagnosis, __INVESTIGATOR__) agent types when they fit.__MODEL_CLAUSE__ Multi-stage dependent steps → drive with a `Workflow` (final object only). Trivial (single answer/edit/command/known lookup) → inline. Wrap test/build commands as `npm run vf -- <cmd>` so a passing run stays silent.'
+banner_template='[ROUTER POSTURE] __TICKET_CLAUSE__ `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` is the front door; `govern:pre-dispatch` and `govern:dispatch-packet` are its internal steps; the spawn hook cuts a packet as the fallback when a worker is spawned directly. Heavy but not ticket-shaped (multi-file investigation, sweep, diagnosis, build/test) goes to a subagent: `lookup` (single fact, __LOOKUP__) or `investigator` (multi-file diagnosis, __INVESTIGATOR__).__MODEL_CLAUSE__ Wrap test/build commands as `npm run vf -- <cmd>`.'
 
 # Plain parameter substitution, NOT eval/sed -- $ticket_clause's own backticks and
 # `$` stay literal text, never re-parsed as command/variable substitution.
