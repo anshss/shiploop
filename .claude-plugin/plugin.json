@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "shiploop",
   "displayName": "shiploop",
-  "version": "1.20.47",
+  "version": "1.20.48",
   "description": "Self-improving multi-agent harness that dispatches the work you name across every repo in your product: guarded auto-merge on green CI, and every resolved task writes a lesson into your git-tracked CLAUDE.md. Each task runs as a worker subagent whose model comes from your session's model family (sonnet on a plain Claude session), and the advisor names a different model for one dispatch when the work needs it; deterministic fixes skip the model entirely; and the lessons file evicts old entries rather than growing without bound.",
   "author": {
     "name": "anshss",

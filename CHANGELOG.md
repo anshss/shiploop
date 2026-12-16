@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.20.48 - 2026-12-16
+
+### Changed
+
+**Workers can message the advisor again, operator rules reach every packet, worker doctrine lives in worker.md, and every doc gives one dispatch procedure.**
+
+- Workers ask the advisor directly: a worker that needs an answer only the advisor has sends one scoped `SendMessage` to the session that dispatched it and waits. `advisor-consult.sh`, its ledger in `lib/common.sh`, the `GOVERN_ADVISOR*` knobs and the packet's budget line are gone; the consult gate was off by default, so every claim had answered "disabled".
+- Operator rules from answered escalations reach every worker: `dispatch-packet.sh` appends an "## Operator rules" section with `governor/preferences.md` when it holds a rule line. Nothing had read that file since the headless launcher was retired.
+- One worker doctrine: `worker-prompt.md` is deleted, and what a worker needed from it (the stop valve, the report schema) lives in `.claude/agents/worker.md`. The packet carries per-ticket data and the operator rules only, without the `Created:`, `Role:`/`Model:` and budget lines. worker.md says what the packet provides, and adds a rule that one worker at a time drives a shared browser profile and a stated exception for gitignored files that exist only in the main checkout.
+- Retry agents are generated: `tools/gen-retry-agents.sh` writes `worker-retry.md` and `investigator-retry.md` from their bases, changing only name, description and model, and `test-retry-agents-generated.sh` fails on drift.
+- Reports: one `prs` array of `{repo,number,url}` objects, read everywhere through `govern::report_prs`, which still accepts older reports that carry `pr`. `crossRefs`, `validation.required` and `notes` are gone. Resolve prints a report's `doneWhen` entries (one per Done-when clause, with evidence), its `mainCheckout` paths and a parked or failed report's `escalation`, and refuses nothing on them.
+- One dispatch procedure in every doc: `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` is the front door, `govern:pre-dispatch` and `govern:dispatch-packet` are its internal steps, and the spawn hook cuts a packet as the fallback; advisor docs say to run `govern:resolve` in the background. Claims that were no longer true (PR reuse, headless MCP tokens, watchdog resume, deleted subsystems) are fixed in SKILL.md, README.md, `governor/README.md` and the seeds.
+
 ## 1.20.47 - 2026-12-15
 
 ### Changed
