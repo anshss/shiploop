@@ -177,7 +177,8 @@ Done when: done.
   git add -A && git commit -qm "restore locally" >/dev/null ) >/dev/null 2>&1
 
 out60="$( cd "$X/ws" && GOVERN_WS_ROOT="$X/ws" GOVERN_NO_PUSH=0 bash "$PDC" 60 2>/dev/null )"
-assert_contains "$out60" "skip" "8. an item no longer on origin/main is skipped (a peer already landed it)"
-assert_contains "$out60" "origin/main" "8. ...and the verdict says so"
+err60="$( cd "$X/ws" && GOVERN_WS_ROOT="$X/ws" GOVERN_NO_PUSH=0 bash "$PDC" 60 2>&1 >/dev/null )"
+assert_contains "$out60" "proceed" "8. an item no longer on origin/main still proceeds (the advisor decides)"
+assert_contains "$err60" "origin/main" "8. ...with a warning that names origin/main"
 
 assert_done

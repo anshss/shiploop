@@ -24,10 +24,10 @@ ASSERT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 for _cand in "$ASSERT_DIR/../../governor" "$ASSERT_DIR/../../../governor"; do
   if [[ -f "$_cand/sync-porter-prompt.md" ]]; then GOVERN_PROMPTS_DIR="$(cd "$_cand" && pwd)"; break; fi
 done
-# Hooks dir (session-snapshot.sh + ticket-sweep-reminder.sh): templates/hooks (template) |
+# Hooks dir (ticket-sweep-reminder.sh and its siblings): templates/hooks (template) |
 # <root>/scripts (workspace, where the hooks install beside govern/).
 for _cand in "$ASSERT_DIR/../../hooks" "$ASSERT_DIR/../.."; do
-  if [[ -f "$_cand/session-snapshot.sh" ]]; then GOVERN_HOOKS_DIR="$(cd "$_cand" && pwd)"; break; fi
+  if [[ -f "$_cand/ticket-sweep-reminder.sh" ]]; then GOVERN_HOOKS_DIR="$(cd "$_cand" && pwd)"; break; fi
 done
 export GOVERN_PROMPTS_DIR="${GOVERN_PROMPTS_DIR:-}" GOVERN_HOOKS_DIR="${GOVERN_HOOKS_DIR:-}"
 
@@ -89,31 +89,6 @@ export GOVERN_DISPATCH_GATE=0        # router-posture-guard.sh's dispatch-packet
                                       # spawn that names no fresh packet, which would deny every
                                       # pre-existing worker-dispatch fixture. Its own test
                                       # (test-dispatch-gate.sh) opts back in explicitly.
-export GOVERN_VF_DENY=0              # same shape of divergence: router-posture-guard.sh's
-                                      # verify-filter denial ships ON by default (per CLAUDE.md
-                                      # rule 12, a new blocking mechanism defaults off in THIS
-                                      # file, not in the shipped script). Forced off so no
-                                      # pre-existing fixture whose command field happens to look
-                                      # like an unwrapped test/build runner picks up a surprise
-                                      # deny. Its own test (test-router-posture-vf-deny.sh) opts
-                                      # back in explicitly. (Rule 12, narrowed 2026-12-15, guards
-                                      # only new `claude` CLI flags; this line is hermeticity, not
-                                      # a guard obligation.)
-export GOVERN_AGENT_SUPERVISION=1    # same shape
-                                      # of divergence as GOVERN_PROPOSAL_GATE just above — this
-                                      # hook's SHIPPED default is ON.
-                                      # Pinned explicitly (not left ambient) so a live governor
-                                      # session's own GOVERN_AGENT_SUPERVISION=0 export can't leak
-                                      # into a suite run and mask a regression. Unlike the knobs
-                                      # forced OFF above, there is no pre-existing fixture to
-                                      # protect: test-agent-progress-guard.sh is the only test that
-                                      # ever invokes this hook, and it covers the ON default and
-                                      # the GOVERN_AGENT_SUPERVISION=0 kill switch directly.
-export GOVERN_STEER_CAP=12           # advisor-steer-guard.sh's per-session cap on messages sent
-                                      # down to a dispatched worker. Pinned at the shipped default,
-                                      # not forced off: this gate only ever DENIES a message, it
-                                      # never spawns, so no dispatch fixture is perturbed by it.
-                                      # Explicit so a live session's own override cannot leak in.
 export GOVERN_WORKER_ALERTS=0         # the fleet monitor's stuck-worker alerts ship ON; forced off so
                                       # no other fixture's monitor reads a transcript. Its own test opts back in.
 export GOVERN_BG_WAIT_GUARD=0 GOVERN_BG_LEDGER=0 GOVERN_REPORT_CAPTURE=0

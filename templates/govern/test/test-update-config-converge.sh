@@ -175,8 +175,8 @@ assert_eq "$after_edit" "$before_edit" "6. CRITICAL SAFETY: a seed with ONE unre
 W7="$ROOT/ws7"; mkdir -p "$W7/.claude"
 cat > "$W7/.claude/settings.json" <<EOF
 { "hooks": { "SessionStart": [ { "matcher": "*", "hooks": [
-  { "type": "command", "command": "bash $W7/scripts/session-snapshot.sh --wrong-flag 2>/dev/null || true", "timeout": 999 },
-  { "type": "command", "command": "bash /opt/other-workspace/scripts/session-snapshot.sh --custom 2>/dev/null || true", "timeout": 5 }
+  { "type": "command", "command": "bash $W7/scripts/session-reconcile.sh --wrong-flag 2>/dev/null || true", "timeout": 999 },
+  { "type": "command", "command": "bash /opt/other-workspace/scripts/session-reconcile.sh --custom 2>/dev/null || true", "timeout": 5 }
 ] } ] } }
 EOF
 bash "$SCAFFOLD" --workspace-dir "$W7" --templates "$TEMPLATES" \
@@ -189,17 +189,17 @@ else
   printf 'FAIL - 7. resulting settings.json is INVALID JSON\n'
   ASSERT_FAILS=$((ASSERT_FAILS+1))
 fi
-canonical_cmd="bash $W7/scripts/session-snapshot.sh 2>/dev/null || true"
+canonical_cmd="bash $W7/scripts/session-reconcile.sh 2>/dev/null || true"
 repaired="$(jq -r --arg root "$W7" \
-  '.hooks.SessionStart[].hooks[] | select(.command | contains($root)) | select(.command | contains("session-snapshot.sh")) | .command' \
+  '.hooks.SessionStart[].hooks[] | select(.command | contains($root)) | select(.command | contains("session-reconcile.sh")) | .command' \
   "$W7/.claude/settings.json")"
 assert_eq "$repaired" "$canonical_cmd" "7. stale in-workspace hook command repaired to canonical"
 repaired_timeout="$(jq -r --arg root "$W7" \
-  '.hooks.SessionStart[].hooks[] | select(.command | contains($root)) | select(.command | contains("session-snapshot.sh")) | .timeout' \
+  '.hooks.SessionStart[].hooks[] | select(.command | contains($root)) | select(.command | contains("session-reconcile.sh")) | .timeout' \
   "$W7/.claude/settings.json")"
 assert_eq "$repaired_timeout" "15" "7. stale in-workspace hook timeout repaired to canonical"
 foreign_cmd="$(jq -r '.hooks.SessionStart[].hooks[] | select(.command | contains("/opt/other-workspace")) | .command' "$W7/.claude/settings.json")"
-assert_eq "$foreign_cmd" "bash /opt/other-workspace/scripts/session-snapshot.sh --custom 2>/dev/null || true" \
+assert_eq "$foreign_cmd" "bash /opt/other-workspace/scripts/session-reconcile.sh --custom 2>/dev/null || true" \
   "7. same-named but OUT-OF-WORKSPACE operator hook command untouched"
 foreign_timeout="$(jq -r '.hooks.SessionStart[].hooks[] | select(.command | contains("/opt/other-workspace")) | .timeout' "$W7/.claude/settings.json")"
 assert_eq "$foreign_timeout" "5" "7. same-named but OUT-OF-WORKSPACE operator hook timeout untouched"

@@ -1,138 +1,108 @@
 #!/usr/bin/env bash
-# Guard test for the ticket-sweep Stop hook + SessionStart snapshot.
-# Builds a sandbox "main checkout" (owns queue/tickets.md) and a "worktree" with one
-# sub-repo, then drives session-snapshot.sh and ticket-sweep-reminder.sh through
-# the "Done when" scenarios — all deterministic, no real Claude, no network.
+# Guard test for the ticket-sweep Stop hook: it blocks only on facts its OWN session's transcript
+# shows (a tickets.md write, file-ticket.sh, govern:resolve, govern:ship, gh pr create, or a
+# resolved worker report whose ticket is still open), once per fact, and says nothing otherwise.
+# Deterministic: no real Claude, no network.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
-# Both hooks install to scripts/ at scaffold time (see commands/setup.md) so in a live
-# workspace they sit two levels up; in the template repo they live under templates/hooks/.
-# GOVERN_HOOKS_DIR (from assert.sh) resolves whichever layout we're in.
-SNAP="$GOVERN_HOOKS_DIR/session-snapshot.sh"
+command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 required"; exit 77; }
 SWEEP="$GOVERN_HOOKS_DIR/ticket-sweep-reminder.sh"
-# $GOVERN_WS_ROOT/scripts/lib/workspace.sh. Seed a hermetic stub + export GOVERN_WS_ROOT so it
-# resolves in the template layout; otherwise common.sh's source-error noise is captured as a
-# spurious "evidence summary MISSING" block and fails the silent-stop cases.
-WSSTUB="$(mktemp -d)"; trap 'rm -rf "$WSSTUB"' EXIT
-mk_ws_stub "$WSSTUB"
-
-# Discover the workspace's first sub-repo generically — the fingerprint iterates the
-# REAL REPOS list from workspace.sh, so the sandbox sub-repo must be a name it knows.
-# shellcheck source=../../lib/workspace.sh
+trap 'rm -rf "$TMPDIR"' EXIT
 source "$DIR/../../lib/workspace.sh"
 REPO="${REPOS[0]}"
-
-# Build a sandbox: $T/main (queue/tickets.md) + $T/wt (worktree.env + sub-repo $REPO).
-# Echoes $T.
-mk_sandbox() {
-  local T; T="$(mktemp -d)"
-  mkdir -p "$T/main/queue" "$T/wt"
-  ( cd "$T/main" && git init -q && git config user.email t@t && git config user.name t \
-      && printf '## #99 — placeholder\n' > queue/tickets.md && git add -A && git commit -q -m init )
-  printf 'export WORKTREE_NAME=test\n' > "$T/wt/worktree.env"
-  ( cd "$T/wt" && mkdir "$REPO" && cd "$REPO" && git init -q \
-      && git config user.email t@t && git config user.name t \
-      && printf 'v1\n' > app.txt && git add -A && git commit -q -m init )
-  echo "$T"
-}
-
-# run the SessionStart snapshot for <session_id> against sandbox <T>. META_ROOT is the
-# generic test seam (workspace.sh honors the env override) — the snapshot reads it as MAIN.
-snap() { printf '{"session_id":"%s","cwd":"%s/wt"}' "$2" "$1" \
-  | META_ROOT="$1/main" bash "$SNAP"; }
-
-# run the Stop hook for <session_id> against sandbox <T>; capture its stdout
-sweep() { printf '{"session_id":"%s","cwd":"%s/wt","stop_hook_active":false}' "$2" "$1" \
-  | META_ROOT="$1/main" TMPDIR="${TMPDIR:-/tmp}" bash "$SWEEP"; }
-
-dirty_subrepo() { printf 'changed\n' >> "$1/wt/$REPO/app.txt"; }
-commit_subrepo() { ( cd "$1/wt/$REPO" && git add -A && git commit -q -m work ); }
-
-# Use a private TMPDIR per run so baseline/marker files never collide across cases.
 export TMPDIR; TMPDIR="$(mktemp -d)"
 
-# ── 1. Prior-session RESIDUE, no NEW work this session → stops silently ──
-T="$(mk_sandbox)"
-dirty_subrepo "$T"          # residue exists BEFORE the session starts
-snap "$T" sess1             # baseline captures the residue
-out="$(sweep "$T" sess1)"
-assert_eq "$out" "" "residue present at session start + no new work → silent (no block)"
+mk_main() { # -> $T with main/queue/tickets.md (git) and main/governor/reports
+  local T; T="$(mktemp -d)"
+  mkdir -p "$T/main/queue" "$T/main/governor/reports" "$T/wt"
+  ( cd "$T/main" && git init -q && git config user.email t@t && git config user.name t \
+      && printf '## #99 — placeholder\n' > queue/tickets.md && git add -A && git commit -q -m init )
+  mk_ws_stub "$T/main"
+  printf 'export WORKTREE_NAME=test\n' > "$T/wt/worktree.env"
+  ( cd "$T/wt" && mkdir "$REPO" && cd "$REPO" && git init -q && git config user.email t@t \
+      && git config user.name t && printf 'v1\n' > app.txt && git add -A && git commit -q -m init )
+  echo "$T"
+}
+bash_line() { # <command> -> one transcript line: a Bash tool_use
+  python3 -c 'import json,sys; print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":sys.argv[1]}}]}}))' "$1"
+}
+agent_line() { # <prompt>
+  python3 -c 'import json,sys; print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","input":{"subagent_type":"worker","prompt":sys.argv[1]}}]}}))' "$1"
+}
+sweep() { # <T> <sid> <transcript> [env...]
+  printf '{"session_id":"%s","cwd":"%s/wt","transcript_path":"%s","stop_hook_active":false}' "$2" "$1" "$3" \
+    | env META_ROOT="$1/main" GOVERN_WS_ROOT="$1/main" "${@:4}" bash "$SWEEP" 2>/dev/null
+}
 
-# ── 2. NEW code work after the baseline → fires the reminder ──
-T="$(mk_sandbox)"
-snap "$T" sess2             # clean baseline
-dirty_subrepo "$T"          # new edit THIS session
-out="$(sweep "$T" sess2)"
-assert_contains "$out" '"decision":"block"' "new uncommitted work after baseline → fires"
+# ── 1. A session with no ticket or PR action stays silent even when another session's commit lands
+#       on tickets.md and a sub-repo moves between its start and its stop.
+T="$(mk_main)"; TR="$T/tr.jsonl"
+{ bash_line 'git status'; bash_line 'ls -la'; } > "$TR"
+printf '## #100 — another session filed this\n' >> "$T/main/queue/tickets.md"
+( cd "$T/main" && git add -A && git commit -q -m "other session" )
+printf 'pulled\n' >> "$T/wt/$REPO/app.txt"; ( cd "$T/wt/$REPO" && git add -A && git commit -q -m pull )
+assert_eq "$(sweep "$T" s1 "$TR")" "" "no ticket action in the transcript: silent despite other sessions' changes"
 
-# ── 3. Residue AND new work → still fires (long session that does work) ──
-T="$(mk_sandbox)"
-dirty_subrepo "$T"          # residue
-snap "$T" sess3
-commit_subrepo "$T"         # new commit THIS session (HEAD advances vs baseline)
-out="$(sweep "$T" sess3)"
-assert_contains "$out" '"decision":"block"' "residue + a new commit this session → fires"
+# ── 2. file-ticket.sh in the transcript blocks once and names it; the second Stop is silent.
+T="$(mk_main)"; TR="$T/tr.jsonl"
+bash_line 'scripts/govern/file-ticket.sh "A bug" Low' > "$TR"
+out="$(sweep "$T" s2 "$TR")"
+assert_contains "$out" '"decision": "block"' "file-ticket.sh in this session's transcript blocks"
+assert_contains "$out" 'filed a ticket with file-ticket.sh' "the block names the fact"
+assert_eq "$(sweep "$T" s2 "$TR")" "" "a second Stop in the same session is silent"
 
-# ── 4. New commit after baseline (the classic "ahead of origin" case) → fires ──
-T="$(mk_sandbox)"
-snap "$T" sess4
-dirty_subrepo "$T"; commit_subrepo "$T"
-out="$(sweep "$T" sess4)"
-assert_contains "$out" '"decision":"block"' "fresh commit after a clean baseline → fires"
+# ── 3. The once marker survives the state dir being removed (a resumed session): the transcript
+#       already carries the earlier block's text.
+T="$(mk_main)"; TR="$T/tr.jsonl"
+{ bash_line 'scripts/govern/file-ticket.sh "A bug" Low'
+  python3 -c 'import json; print(json.dumps({"type":"user","message":{"role":"user","content":"Stop hook feedback:\nTicket facts this session: filed a ticket with file-ticket.sh. Check queue/tickets.md matches."}}))'
+} > "$TR"
+assert_eq "$(sweep "$T" s3 "$TR")" "" "a fact the transcript shows as already reported is not reported again after the state dir is gone"
 
-# ── 5. queue/tickets.md edited this session → fires ──
-T="$(mk_sandbox)"
-snap "$T" sess5
-printf '## #100 — new\n' >> "$T/main/queue/tickets.md"
-out="$(sweep "$T" sess5)"
-assert_contains "$out" '"decision":"block"' "queue/tickets.md changed this session → fires"
+# ── 4. A Write/Edit to queue/tickets.md, gh pr create, govern:ship and govern:resolve each count;
+#       a quoted mention does not.
+for c in 'gh pr create --title x --body y' 'npm run govern:ship -- 5' 'npm run govern:resolve -- 5'; do
+  T="$(mk_main)"; TR="$T/tr.jsonl"; bash_line "$c" > "$TR"
+  assert_contains "$(sweep "$T" "s4$RANDOM" "$TR")" '"decision": "block"' "'$c' blocks"
+done
+T="$(mk_main)"; TR="$T/tr.jsonl"
+python3 -c 'import json; print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/x/queue/tickets.md","old_string":"a","new_string":"## #7 - n"}}]}}))' > "$TR"
+assert_contains "$(sweep "$T" s4e "$TR")" 'edited queue/tickets.md' "an Edit to queue/tickets.md blocks"
+T="$(mk_main)"; TR="$T/tr.jsonl"
+{ bash_line 'echo "run gh pr create and file-ticket.sh later"'; bash_line "cat <<'EOF'
+npm run govern:ship
+EOF"; } > "$TR"
+assert_eq "$(sweep "$T" s4q "$TR")" "" "quoted and heredoc mentions never count"
 
-# ── 6. At-most-once: after a fire drops the marker, a second stop is silent ──
-T="$(mk_sandbox)"
-snap "$T" sess6
-dirty_subrepo "$T"
-out1="$(sweep "$T" sess6)"; out2="$(sweep "$T" sess6)"
-assert_contains "$out1" '"decision":"block"' "first stop fires"
-assert_eq "$out2" "" "second stop is short-circuited by the once-per-session marker"
+# ── 5. A worker this session spawned reported resolved while its ticket is still headed in
+#       tickets.md: the block names the ticket. A ticket no longer headed does not.
+T="$(mk_main)"; TR="$T/tr.jsonl"
+agent_line 'Resolve #99. Read your packet at /x/.dispatch-packet.md first and follow it.' > "$TR"
+printf '{"status":"resolved"}' > "$T/main/governor/reports/99.json"
+out="$(sweep "$T" s5 "$TR")"
+assert_contains "$out" '#99: worker reported resolved' "a resolved report for a still-open ticket blocks and names it"
+T="$(mk_main)"; TR="$T/tr.jsonl"
+agent_line 'Resolve #98. Read your packet.' > "$TR"
+printf '{"status":"resolved"}' > "$T/main/governor/reports/98.json"
+assert_eq "$(sweep "$T" s5b "$TR")" "" "a resolved report for a ticket no longer headed is silent"
+T="$(mk_main)"; TR="$T/tr.jsonl"; bash_line 'git status' > "$TR"
+printf '{"status":"resolved"}' > "$T/main/governor/reports/99.json"
+assert_eq "$(sweep "$T" s5c "$TR")" "" "a resolved report for a worker this session never spawned is silent"
 
-# ── 7. stop_hook_active=true → never re-fire inside its own loop ──
-T="$(mk_sandbox)"
-snap "$T" sess7
-dirty_subrepo "$T"
-out="$(printf '{"session_id":"sess7","cwd":"%s/wt","stop_hook_active":true}' "$T" \
-  | META_ROOT="$T/main" bash "$SWEEP")"
-assert_eq "$out" "" "stop_hook_active honored → silent"
+# ── 6. stop_hook_active, GOVERN_RUN and a missing transcript all stay silent.
+T="$(mk_main)"; TR="$T/tr.jsonl"; bash_line 'scripts/govern/file-ticket.sh x Low' > "$TR"
+out="$(printf '{"session_id":"s6","cwd":"%s/wt","transcript_path":"%s","stop_hook_active":true}' "$T" "$TR" | env META_ROOT="$T/main" bash "$SWEEP" 2>/dev/null)"
+assert_eq "$out" "" "stop_hook_active honored"
+assert_eq "$(sweep "$T" s6b "$TR" GOVERN_RUN=1)" "" "GOVERN_RUN=1 exits silently"
+assert_eq "$(sweep "$T" s6c "$T/missing.jsonl")" "" "no transcript: silent"
 
-# ── 8. Snapshot is idempotent: resume/compact must NOT rebase the baseline ──
-T="$(mk_sandbox)"
-snap "$T" sess8                          # original clean baseline
-base="${TMPDIR:-/tmp}/shiploop-sess8/ticket-sweep-baseline"
-first="$(cat "$base")"
-dirty_subrepo "$T"
-snap "$T" sess8                          # a second SessionStart (resume) — must be a no-op
-assert_eq "$(cat "$base")" "$first" "second SessionStart keeps the ORIGINAL baseline"
-out="$(sweep "$T" sess8)"
-assert_contains "$out" '"decision":"block"' "work since the ORIGINAL baseline still fires after resume"
-
-# ── 9. No-baseline fallback (session predates the hook): clean → silent, dirty → fires ──
-T="$(mk_sandbox)"                        # NO snap call → no baseline file
-out="$(sweep "$T" sess9clean)"
-assert_eq "$out" "" "no baseline + clean tree → absolute fallback stays silent"
-dirty_subrepo "$T"
-out="$(sweep "$T" sess9clean)"
-assert_contains "$out" '"decision":"block"' "no baseline + dirty tree → absolute fallback fires"
-
-# ── 12. GOVERN_RUN=1 (a dispatch worker's spawn) exits silently, even on a scenario that fires
-#        without it. Same setup as case 2 (new work after a clean baseline blocks), GOVERN_RUN=1
-#        added: a dispatch worker's own prompt (.claude/agents/worker.md) forbids editing
-#        queue/tickets.md, so this hook must never order it to reconcile. Case 2 above already
-#        proves the other half: GOVERN_RUN unset still blocks a normal interactive session.
-T="$(mk_sandbox)"
-snap "$T" sess12
-dirty_subrepo "$T"          # identical to case 2's "new work after baseline"
-out="$(printf '{"session_id":"sess12","cwd":"%s/wt","stop_hook_active":false}' "$T" \
-  | META_ROOT="$T/main" TMPDIR="$TMPDIR" GOVERN_RUN=1 bash "$SWEEP")"
-assert_eq "$out" "" "GOVERN_RUN=1: exits silently even though the identical scenario fires without it (case 2)"
+# ── 7. Lint faults ride in the block only when a fact fired.
+T="$(mk_main)"; TR="$T/tr.jsonl"
+printf '\n## #99 — dup\n' >> "$T/main/queue/tickets.md"
+bash_line 'git status' > "$TR"
+assert_eq "$(sweep "$T" s7a "$TR")" "" "a lint fault alone never blocks"
+bash_line 'scripts/govern/file-ticket.sh x Low' > "$TR"
+assert_contains "$(sweep "$T" s7b "$TR")" 'tickets.md lint' "a lint fault rides in the block when a fact fired"
 
 assert_done

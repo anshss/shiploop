@@ -56,7 +56,6 @@ assert_contains "$out" '"permissionDecision": "deny"' \
   "1a. a worker (agent_type=worker) spawning subagent_type worker is DENIED under GOVERN_RUN=1"
 assert_contains "$out" "worker" "1b. the deny reason names what it is (a worker itself)"
 assert_contains "$out" "lookup" "1c. the deny reason names the allowed alternative (lookup/investigator)"
-assert_contains "$out" "GOVERN_TICKET_ROUTE_GUARD=0" "1d. the deny reason names its own kill switch"
 
 # ── 2. same, under the INTERACTIVE lane (.../subagents/ transcript) instead of GOVERN_RUN ───
 payload "worker" "worker" "/tmp/.claude/subagents/abc/transcript.jsonl"

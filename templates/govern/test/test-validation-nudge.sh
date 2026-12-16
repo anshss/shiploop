@@ -24,16 +24,17 @@ mk_main() {
   echo "$T"
 }
 
-# Run the Stop hook against sandbox <T> with a fresh session id. No SessionStart baseline exists,
-# so did_code_work falls back to the absolute check: an UNcommitted queue/tickets.md (which every
-# case below writes) counts as this-session work, so the hook fires and we can inspect the
-# reconcile reason. Private TMPDIR per call so the once-per-session marker never collides across
-# cases. GOVERN_WS_ROOT points at the sandbox for the same reason test-ticket-sweep.sh and
-# test-queue-isolation-advisory.sh do (a layout gotcha with the earlier lint subshells).
+# Run the Stop hook against sandbox <T> for a session whose transcript shows file-ticket.sh filing
+# the tickets listed in $FILED (so the hook blocks, and names only tickets this session touched).
+FILED=""
 sweep() { # <T> <session_id> [extra env assignment...]
-  local T="$1" sid="$2" td; shift 2
-  td="$(mktemp -d)"
-  printf '{"session_id":"%s","cwd":"%s/main","stop_hook_active":false}' "$sid" "$T" \
+  local T="$1" sid="$2" td tr n; shift 2
+  td="$(mktemp -d)"; tr="$T/tr.jsonl"
+  python3 -c 'import json; print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"scripts/govern/file-ticket.sh x Low"}}]}}))' > "$tr"
+  for n in $FILED; do
+    python3 -c 'import json,sys; print(json.dumps({"type":"user","message":{"content":[{"type":"tool_result","content":"file-ticket: filed #"+sys.argv[1]}]}}))' "$n" >> "$tr"
+  done
+  printf '{"session_id":"%s","cwd":"%s/main","transcript_path":"%s","stop_hook_active":false}' "$sid" "$T" "$tr" \
     | META_ROOT="$T/main" GOVERN_WS_ROOT="$T/main" TMPDIR="$td" "$@" bash "$SWEEP"
 }
 
@@ -62,9 +63,9 @@ body
 
 ---
 EOF
-out="$(sweep "$T" nudge1)"
-assert_contains     "$out" '"decision":"block"'   "hook fires (dirty tickets.md → this-session work)"
-assert_contains     "$out" 'VALIDATION RECORD'    "a validation-shaped ticket with no doc surfaces the nudge"
+FILED="30 31"; out="$(sweep "$T" nudge1)"
+assert_contains     "$out" '"decision": "block"'   "hook fires (the session filed tickets)"
+assert_contains     "$out" 'Validation record'    "a validation-shaped ticket with no doc surfaces the nudge"
 assert_contains     "$out" '#30'                  "the validation ticket #30 is named in the nudge"
 assert_not_contains "$out" '#31'                  "the ordinary ticket #31 is NOT flagged"
 assert_contains     "$out" '/validated'           "the nudge tells the operator which command to run"
@@ -82,9 +83,9 @@ body
 EOF
 mkdir -p "$T/main/.claude/shiploop/validation"
 printf 'already recorded\n' > "$T/main/.claude/shiploop/validation/ticket-40-spike-does-caching-help.md"
-out="$(sweep "$T" nudge2)"
-assert_contains     "$out" '"decision":"block"' "hook still fires"
-assert_not_contains "$out" 'VALIDATION RECORD'  "no nudge once the evidence doc already exists"
+FILED="40"; out="$(sweep "$T" nudge2)"
+assert_contains     "$out" '"decision": "block"' "hook still fires"
+assert_not_contains "$out" 'Validation record'  "no nudge once the evidence doc already exists"
 
 # ── 3. Only ordinary tickets → no nudge at all ─────────────────────────────────────────────────────
 T="$(mk_main)"
@@ -97,9 +98,9 @@ body
 
 ---
 EOF
-out="$(sweep "$T" nudge3)"
-assert_contains     "$out" '"decision":"block"' "hook fires with only ordinary tickets"
-assert_not_contains "$out" 'VALIDATION RECORD'  "no nudge when nothing is validation-shaped"
+FILED="50"; out="$(sweep "$T" nudge3)"
+assert_contains     "$out" '"decision": "block"' "hook fires with only ordinary tickets"
+assert_not_contains "$out" 'Validation record'  "no nudge when nothing is validation-shaped"
 
 # ── 4. Kill switch: GOVERN_VALIDATION_NUDGE=0 suppresses the nudge even though it would fire ──────
 T="$(mk_main)"
@@ -112,8 +113,14 @@ body
 
 ---
 EOF
-out="$(sweep "$T" nudge4 env GOVERN_VALIDATION_NUDGE=0)"
-assert_contains     "$out" '"decision":"block"' "hook still fires under the kill switch"
-assert_not_contains "$out" 'VALIDATION RECORD'  "GOVERN_VALIDATION_NUDGE=0 suppresses the advisory"
+FILED="60"; out="$(sweep "$T" nudge4 env GOVERN_VALIDATION_NUDGE=0)"
+assert_contains     "$out" '"decision": "block"' "hook still fires under the kill switch"
+assert_not_contains "$out" 'Validation record'  "GOVERN_VALIDATION_NUDGE=0 suppresses the advisory"
+
+# ── 5. A validation-shaped ticket this session never touched is not named ───────────────────────────
+T="$(mk_main)"
+printf '## #70 — VALIDATION: untouched\n\n**Severity:** Low\n\nbody\n\n---\n\n## #71 — ordinary\n\nbody\n' > "$T/main/queue/tickets.md"
+FILED="71"; out="$(sweep "$T" nudge5)"
+assert_not_contains "$out" 'Validation record' "an untouched validation ticket is not named"
 
 assert_done

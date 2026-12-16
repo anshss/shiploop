@@ -11,7 +11,7 @@
 #
 # WHAT THIS DOES. Before spawning, read #N's `**Where:**` / `**Files:**` line, and for each
 # named live path ask: is the HUB ahead of us on this exact file? If so, surface it to the
-# operator ("port the hub diff down") instead of dispatching a fresh-fix worker.
+# advisor as a warning ("port the hub diff down") beside the dispatch; it never stops one.
 #
 # THE DIRECTION TEST (this is the whole trick — a bare `cmp` is NOT enough). live != tpl
 # means the two sides disagree, but says nothing about WHO moved. sync-templates.sh already
@@ -26,8 +26,7 @@
 #
 # SAFETY CONTRACT (all four are load-bearing; the tests assert each):
 #   1. Deterministic — pure file/git reads. No LLM call, no network, no writes.
-#   2. It can never mark a ticket RESOLVED. Its only outcome is "park + escalate to the
-#      operator", which is strictly weaker than what a worker could have done.
+#   2. It can never mark a ticket RESOLVED or stop a dispatch. Its only outcome is a warning.
 #   3. FAIL-OPEN everywhere. Missing tool, missing marker, unparseable Where:, unmirrored
 #      path, ambiguity of ANY kind → emit nothing → the loop spawns the worker exactly as
 #      it does today. A false negative costs one session; a false positive would silently

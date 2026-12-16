@@ -11,7 +11,6 @@ source "$DIR/assert.sh"
 set +e
 REMIND="$GOVERN_HOOKS_DIR/router-posture-reminder.sh"
 SWEEP="$GOVERN_HOOKS_DIR/ticket-sweep-reminder.sh"
-SNAP="$GOVERN_HOOKS_DIR/session-snapshot.sh"
 SYNC="$DIR/../../sync.sh"
 [ -f "$SYNC" ] || SYNC="$DIR/../../sync.sh.missing"
 
@@ -40,37 +39,20 @@ touch "$OPT/r-hours"; old_stamp "$OPT/r-hours"
 assert_eq "$(remind r-hours GOVERN_SESSION_OPTOUT_DIR="$OPT" GOVERN_SESSION_OPTOUT_HOURS=12)" "" \
   "reminder: GOVERN_SESSION_OPTOUT_HOURS widens the window"
 
-# ── ticket-sweep-reminder (needs a session that did code work so it would fire) ──────────────
-# The sweep iterates the REPOS of the workspace.sh it sources itself (beside the hook), so the
-# sandbox sub-repo takes that list's first name, the same way test-ticket-sweep.sh does.
-REPO="$(source "$DIR/../../lib/workspace.sh" >/dev/null 2>&1; printf '%s' "${REPOS[0]:-alpha}")"
-mk_sandbox() {
-  local S="$1"
-  mkdir -p "$S/main/queue" "$S/wt"
-  ( cd "$S/main" && git init -q && git config user.email t@t && git config user.name t \
-      && printf '## #99 - placeholder\n' > queue/tickets.md && git add -A && git commit -q -m init )
-  printf 'export WORKTREE_NAME=test\n' > "$S/wt/worktree.env"
-  ( cd "$S/wt" && mkdir "$REPO" && cd "$REPO" && git init -q && git config user.email t@t \
-      && git config user.name t && printf 'v1\n' > app.txt && git add -A && git commit -q -m init )
-}
-sweep_case() { # <session> [env...] -> the sweep's stdout after real work this session
-  local S="$T/sb-$1"; mk_sandbox "$S"
-  printf '{"session_id":"%s","cwd":"%s/wt"}' "$1" "$S" | META_ROOT="$S/main" bash "$SNAP" >/dev/null 2>&1
-  printf 'changed\n' >> "$S/wt/$REPO/app.txt"
-  printf '{"session_id":"%s","cwd":"%s/wt","stop_hook_active":false}' "$1" "$S" \
-    | env META_ROOT="$S/main" "${@:2}" bash "$SWEEP" 2>/dev/null
+# ── ticket-sweep-reminder (needs a session whose transcript shows a ticket action) ──────────
+sweep_case() { # <session> [env...] -> the sweep's stdout after this session ran file-ticket.sh
+  local tr="$T/tr-$1.jsonl"
+  printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"scripts/govern/file-ticket.sh \"x\" Low"}}]}}' > "$tr"
+  printf '{"session_id":"%s","cwd":"%s","transcript_path":"%s","stop_hook_active":false}' "$1" "$T" "$tr" \
+    | env META_ROOT="$T" "${@:2}" bash "$SWEEP" 2>/dev/null
 }
 touch "$OPT/s-fresh"
 assert_eq "$(sweep_case s-fresh GOVERN_SESSION_OPTOUT_DIR="$OPT")" "" "sweep: a fresh marker exits silently"
 touch "$OPT/s-stale"; old_stamp "$OPT/s-stale"
-assert_contains "$(sweep_case s-stale GOVERN_SESSION_OPTOUT_DIR="$OPT")" '"decision":"block"' "sweep: a stale marker runs"
-assert_contains "$(sweep_case s-absent GOVERN_SESSION_OPTOUT_DIR="$OPT")" '"decision":"block"' "sweep: no marker runs"
+assert_contains "$(sweep_case s-stale GOVERN_SESSION_OPTOUT_DIR="$OPT")" '"decision": "block"' "sweep: a stale marker runs"
+assert_contains "$(sweep_case s-absent GOVERN_SESSION_OPTOUT_DIR="$OPT")" '"decision": "block"' "sweep: no marker runs"
 touch "$OPT/s-unset"
-assert_contains "$(sweep_case s-unset)" '"decision":"block"' "sweep: switch unset runs"
-out="$(sweep_case s-wording)"
-assert_contains "$out" "govern:resolve" "sweep: a resolved ticket is landed through govern:resolve"
-case "$out" in *"delete it from tickets.md now"*) echo "FAIL - sweep: still tells the session to hand-delete the block"; ASSERT_FAILS=$((ASSERT_FAILS+1)) ;;
-  *) echo "ok   - sweep: no longer tells the session to hand-delete the block" ;; esac
+assert_contains "$(sweep_case s-unset)" '"decision": "block"' "sweep: switch unset runs"
 
 # ── sync.sh push-ahead ───────────────────────────────────────────────────────────────────────
 if [ -f "$SYNC" ]; then

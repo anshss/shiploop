@@ -11,7 +11,8 @@
 //      the advisor naming a family model on purpose: the spawn gets that model, uncapped.
 //   2. A retry type (a role whose name ends in -retry) gets its ROLE_ model, uncapped.
 //   3. Any other role type gets its ROLE_ model, capped at the session's own model: a role model
-//      that ranks above the parent is replaced by the parent.
+//      that ranks above the parent is replaced by the parent. The router has no channel to the
+//      advisor; templates/hooks/child-usage-line.sh reports the lowering in the child's usage line.
 //   4. Any other type (general-purpose, Explore, a custom agent, no type at all) gets the parent's
 //      model, whatever its definition or the call said.
 //

@@ -102,7 +102,7 @@ bash "$SCAFFOLD" --workspace-dir "$W3" --templates "$TEMPLATES" \
    --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" \
    --worktree-base "$W3.wt" --component settings-merge >/tmp/scaf-w3.log 2>&1
 merged="$(cat "$W3/.claude/settings.json")"
-assert_contains "$merged" "session-snapshot.sh" "6. SessionStart hook added"
+assert_contains "$merged" "session-reconcile.sh" "6. SessionStart hook added"
 assert_contains "$merged" "router-posture-reminder.sh" "6. UserPromptSubmit hook added"
 assert_contains "$merged" "ticket-sweep-reminder.sh" "6. Stop hook added"
 assert_contains "$merged" '"my": "config"' "6. pre-existing custom top-level key preserved"
@@ -111,19 +111,19 @@ bash "$SCAFFOLD" --workspace-dir "$W3" --templates "$TEMPLATES" \
    --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" \
    --worktree-base "$W3.wt" --component settings-merge >>/tmp/scaf-w3.log 2>&1
 merged2="$(cat "$W3/.claude/settings.json")"
-# Same count of session-snapshot references before + after → idempotent.
-n1=$(grep -c 'session-snapshot' <<<"$merged")
-n2=$(grep -c 'session-snapshot' <<<"$merged2")
+# Same count of session-reconcile references before + after → idempotent.
+n1=$(grep -c 'session-reconcile' <<<"$merged")
+n2=$(grep -c 'session-reconcile' <<<"$merged2")
 assert_eq "$n1" "$n2" "6. idempotent (no duplicate stanzas on re-run)"
 
 # ── 6b. a NEWLY-introduced hook lands on an install whose event already has SOME harness hooks ──
 # Regression: the old whole-event marker test skipped SessionStart entirely if ANY marker matched, so
-# a hook added after an install already carried session-snapshot.sh never appended. Per-hook checking
+# a hook added after an install already carried session-reconcile.sh never appended. Per-hook checking
 # must add the missing hook WITHOUT duplicating the sibling already there.
 W3b="$ROOT/ws3b"; mkdir -p "$W3b/.claude"
 cat > "$W3b/.claude/settings.json" <<'EOF'
 { "hooks": { "SessionStart": [ { "matcher": "*", "hooks": [
-  { "type": "command", "command": "bash SOMEROOT/scripts/session-snapshot.sh 2>/dev/null || true", "timeout": 15 },
+  { "type": "command", "command": "bash SOMEROOT/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 },
   { "type": "command", "command": "bash SOMEROOT/scripts/check-main-on-main.sh 2>/dev/null || true", "timeout": 10 }
 ] } ] } }
 EOF
@@ -132,7 +132,7 @@ bash "$SCAFFOLD" --workspace-dir "$W3b" --templates "$TEMPLATES" \
    --worktree-base "$W3b.wt" --component settings-merge >>/tmp/scaf-w3.log 2>&1
 merged3="$(cat "$W3b/.claude/settings.json")"
 assert_contains "$merged3" "session-reconcile.sh" "6b. newly-introduced SessionStart hook appended despite an existing sibling"
-assert_eq "$(grep -c 'session-snapshot' <<<"$merged3")" "1" "6b. pre-existing sibling hook not duplicated"
+assert_eq "$(grep -c 'session-reconcile' <<<"$merged3")" "1" "6b. pre-existing sibling hook not duplicated"
 assert_contains "$merged3" "router-posture-reminder.sh" "6b. an entirely-missing event is still wired"
 
 # ── 7. relocations.txt hit → --verify prints stale-relocated warning ───────

@@ -137,7 +137,7 @@ if command -v jq >/dev/null 2>&1 && [ -f "$SCAFFOLD" ]; then
   W="$T/legacy"; mkdir -p "$W/.claude"
   cat > "$W/.claude/settings.json" <<'MD'
 { "hooks": { "SessionStart": [ { "matcher": "*", "hooks": [
-  { "type": "command", "command": "bash OLDROOT/scripts/session-snapshot.sh 2>/dev/null || true", "timeout": 15 },
+  { "type": "command", "command": "bash OLDROOT/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 },
   { "type": "command", "command": "if [ -f OLDROOT/learnings.md ]; then echo 'x'; head -30 OLDROOT/learnings.md; echo '...'; fi", "timeout": 5 }
 ] } ] }, "custom": {"keep": "me"} }
 MD
@@ -149,7 +149,7 @@ MD
   assert_eq "$(grep -c 'learnings-digest' <<<"$merged")" "1" \
     "exactly ONE learnings hook after migration (rewritten in place, not appended beside)"
   assert_contains "$merged" '"keep"' "unrelated settings keys survive the migration"
-  assert_eq "$(grep -c 'session-snapshot' <<<"$merged")" "1" "sibling hooks are not duplicated"
+  assert_eq "$(grep -c 'session-reconcile' <<<"$merged")" "1" "sibling hooks are not duplicated"
 
   before="$(cat "$W/.claude/settings.json")"
   bash "$SCAFFOLD" --workspace-dir "$W" --templates "$HUB/templates" --pm npm --org t \

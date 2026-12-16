@@ -345,4 +345,11 @@ if git -C "$commit_dir" rev-parse --git-dir >/dev/null 2>&1; then
     fi )
 fi
 
+# Report a stored-file fault (duplicate heading, second Severity, bullet-prefixed field, number above
+# the seq file) the moment it is written, so it is read at the filing and not at the end of a session.
+if [[ -x "$DIR/lint-tickets.sh" ]]; then
+  lint_faults="$("$DIR/lint-tickets.sh" "$TICKETS_FILE" 2>/dev/null | tr '\n' ';' || true)"
+  [[ -z "$lint_faults" ]] || govern::log "file-ticket: tickets.md lint faults: ${lint_faults%;}"
+fi
+
 echo "$n"

@@ -36,7 +36,7 @@ Done when: PR opens.
 TIX
 PL="$T/payload.json"
 
-# A ticket-shaped prompt from the driver: a general-purpose child is denied by the ticket-route check.
+# A ticket-shaped prompt from the driver: a general-purpose child gets the ticket advisory.
 payload() { # <subagent_type>
   python3 -c '
 import json, sys
@@ -55,7 +55,8 @@ run() { # <knob value> <subagent_type>
 }
 
 base_lens="$(run "" lens)"
-assert_contains "$base_lens" '"permissionDecision": "deny"' "1. knob unset: a ticket-shaped lens spawn is denied as today"
+assert_contains "$base_lens" 'ticket #60' "1. knob unset: a ticket-shaped lens spawn gets the ticket advisory"
+assert_not_contains "$base_lens" 'permissionDecision' "1. ...and is never denied"
 
 out="$(run "lens" lens)"
 assert_eq "$out" "" "2. knob=lens: a lens spawn passes silently"
@@ -66,9 +67,9 @@ assert_eq "$out" "" "3. knob=foo, lens: a listed type passes (spaces ignored)"
 for t in general-purpose worker; do
   assert_eq "$(run "lens" "$t")" "$(run "" "$t")" "4. knob=lens: a $t spawn behaves exactly as with the knob unset"
 done
-assert_contains "$(run "lens" general-purpose)" '"permissionDecision": "deny"' "5. knob=lens: a general-purpose spawn is still denied"
+assert_contains "$(run "lens" general-purpose)" 'ticket #60' "5. knob=lens: a general-purpose spawn still gets the advisory"
 
 assert_eq "$(run "lens" investigator)" "" "6. knob=lens: investigator still passes"
-assert_contains "$(run "lens" lens-extra)" '"permissionDecision": "deny"' "7. knob=lens: a prefix-sharing type is not matched"
+assert_contains "$(run "lens" lens-extra)" 'ticket #60' "7. knob=lens: a prefix-sharing type is not matched"
 
 assert_done

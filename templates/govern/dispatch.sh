@@ -12,8 +12,7 @@
 #      verbatim (the advisor re-reads what it is about to hand over), then ONE ready Agent call:
 #      subagent_type "worker", name worker-<first N>, `model` only when it is not sonnet (the
 #      Agent call's own model param wins over the worker frontmatter), and the packet's one-line
-#      prompt. router-posture-guard.sh denies a worker spawn that does not match this packet, so
-#      the printed call is the one that passes.
+#      prompt.
 #
 # Under an active model profile (SHIPLOOP_MODEL_PROFILE) the worker's model is the profile's model
 # for its role, chosen at spawn by the model-router mod: the packet gets a `Role:` line and the
@@ -70,8 +69,7 @@ print_blocks() { # <N>... -> each ticket's Proposed solution and Done when block
   return 0
 }
 
-# --print-blocks <N>[,<N>...]: only the blocks, no gates and no packet. router-posture-guard.sh calls
-# it to hand the advisor the ticket at spawn time.
+# --print-blocks <N>[,<N>...]: only the blocks, no gates and no packet.
 if [[ "${1:-}" == "--print-blocks" ]]; then
   IFS=',' read -r -a _pb <<< "${2:-}"
   print_blocks "${_pb[@]}"

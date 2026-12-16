@@ -152,6 +152,7 @@ fa5af2147001f1c568fe30e6b74ce10a687b0fda2180aca9d507552e4fd5dee7  govern/dispatc
 7d8db2b7725c74ffe2b32091d82383b37025a95762adf90d30df1110e8135353  govern/dispatch.sh
 80bf328698330ed6b2d03e620ea29d36a4f9c3049bbb11d97a127887ff7d21f5  govern/dispatch.sh
 8e2269731bde7f7cd14fbbe462acca300697610bc6af7b8b1bf50122516be0bb  govern/dispatch.sh
+c75e81bda8e74c0ce8959010be0771943575ee0138615c9027dda14b21dfd67a  govern/dispatch.sh
 d285db7fe024ed664ecc9afbd04e54596ed94f18440d78a190b179019bc77aa9  govern/dispatch.sh
 ea147fc1b9aadeb2926a0e0c31ab8215d2fb28ccab805b9bd0f7a44423c94750  govern/dispatch.sh
 
@@ -217,6 +218,7 @@ ac49ca08b0b1831e88e6354dda1209b5733d4df39fbf457adbbaee82b55b4dae  govern/file-ti
 ade0555f211b9a28aedc65d7b856a173816bdf5506bf90503421e855f3b365f4  govern/file-ticket.sh
 b0080e2d6967bff4604c99ac0ca869f4faecf959e0d1f7b15b65859496114b93  govern/file-ticket.sh
 b2d00f8da4cc4e580b274cad01b7de89ae7c3cd499fd67901c71b99d375a5749  govern/file-ticket.sh
+b556d554f94c7bc9c41c34b647688fdb31e8651ff9bca2aea38c3a04f9f279b0  govern/file-ticket.sh
 b575df346b61fa315e5550966b7092694592229e6704234407576627ba24f661  govern/file-ticket.sh
 bdccfb87c069e5edfa9edf3f53fb1c1ff0c9351f83e92d2c134eda37051e9128  govern/file-ticket.sh
 d955592b3a0518c7c12ec478ebfa7e1c230cc1c7238fa7fd585d29fb9838abc9  govern/file-ticket.sh
@@ -342,6 +344,7 @@ b6270eb082f5fbd97eff09afe6102f368a1ed94d00cb3932a0218ac613689924  govern/lib/com
 b894838aa322f4d4aff9e2f34bf478a60e75fa1e9c4490ea277b216e76e8c02e  govern/lib/common.sh
 b89c29872c53b667b9befe34a382aa60c2c2babced876a71d1e89511d7485215  govern/lib/common.sh
 b9575caa68685ace8095fde44b45ca564447f4b471746bd6eb8c1bf1cbdd3717  govern/lib/common.sh
+bc9e3219604870fbdbb17e00c67b908d1381c11d04ba9acf823fe826c51f95c9  govern/lib/common.sh
 bcad6265e5b1df9654443a382026e34d9332fe9972b9bc0a22246c52e1d03c71  govern/lib/common.sh
 bdefe8ab1859c0b9c2b2e34f5cf8b321f09461f8569fcd7db5cae07a6e0d3554  govern/lib/common.sh
 c4ed57bd0b4f594eafb65a10a47bc6efa8c2f2b564e7d7c6a947f1e4cb6777c8  govern/lib/common.sh
@@ -384,12 +387,14 @@ fc1b62d7f6ad48ed0b889fdec8fe06ef05af04d22995a8e16f8b974804505636  govern/lib/com
 041c4f83e20379855897aaf50b76a77a1dbfae7446b8c62c1595f5178fc00d61  govern/lib/plan.sh
 645cfdabeb935eb7318ad28e86bf7a363ea3202fb17d76b127d62cf1311f348a  govern/lib/plan.sh
 945aa9a8e74b5bde385491ef01d166270077fb4a94b85fad84ef5d0b767cda2c  govern/lib/plan.sh
+b07958156037679492b03abd9bd5dfef0207148dc2677847d383bc3092a0fdfe  govern/lib/plan.sh
 cb8ad3051835a44cc8321537f8b1a4be18664ad939dc2449863e1045aebc627b  govern/lib/plan.sh
 
 # -- govern/lib/pregate.sh --
 6d66143d01e7616e2b5e81e3d1c1650f86435c78fca8bd5c9e0ba63927443633  govern/lib/pregate.sh
 c5a162992f967b5bf0076d3b6cf50e423b061cfe06bc099eb5a9a18b41dae72b  govern/lib/pregate.sh
 d42147a472aa9c5ce7bf0531c3f638a6fe4e4288cbb5d9038940773f46075f43  govern/lib/pregate.sh
+e32e7cc01de84f6bc2a6e29afaa638a3006748b3c07e22c3b401ede2c39ca438  govern/lib/pregate.sh
 
 # -- govern/lint-tickets.sh --
 1a317c2e31492558f6a5b57a10cd2d78598e65ade3ffe60b2b721d63662e954d  govern/lint-tickets.sh
@@ -440,6 +445,7 @@ f28183edda940a1a8f962f9a6e130eb6086025e377a7da1c5bf847184ef172ba  govern/post-me
 5cfc6ead8ff1f0244bf5cd3248ce67432a93a08c3e7b7da5fd1fefef2602f69f  govern/pre-dispatch-check.sh
 69bf27ca588e62efebb78a57a93f0fc6b9ec4bafd9c293e743769249ba838b74  govern/pre-dispatch-check.sh
 708f6c2d09dfce93e749b4e35e96d0e93390b7e8968cfa9fc7fc71af2c25886f  govern/pre-dispatch-check.sh
+786ad921eb8fbc8fc03bafcd996d9a5f5adff757be8cff8cfbbb4292689802b3  govern/pre-dispatch-check.sh
 8747fd03c88cab9e873c7a0fcc8cc9fd4658117523682d7b43112d95431c71c3  govern/pre-dispatch-check.sh
 9e8122db14edf8de6cde46e34b432987398cd79ddeb6480ff68550cb16c078bc  govern/pre-dispatch-check.sh
 a81070cdccbceb3f43080737ea38496d1f61b10edff21eaa7c51552e1f9a98e5  govern/pre-dispatch-check.sh
@@ -564,6 +570,7 @@ dbbb57e0ec91e67131c6299543ccba460bcd7e83d0214fe8a58f2267ef925d53  govern/validat
 911e87ff4373ce825d1da28b1aa65db3f1528e27f1fab55b5407808ae77d7d0b  govern/verify-filter.sh
 
 # -- hooks/advisor-steer-guard.sh --
+28343c85f97604cfc721d82a3e51f1a5dcd652816b1bf57c8007cb8131c69405  hooks/advisor-steer-guard.sh
 3f5f59d2984cb121f52f59903c0a326707137f31d9cc4e8e43ffa7d4c752a076  hooks/advisor-steer-guard.sh
 ae09fff35dce1bae53fc0847b59ddc7e69ac80b94081ea5380aacc2943696624  hooks/advisor-steer-guard.sh
 af3c211456d4fe66829951c7f7de0c83cf11ab17866c566c83b21b50e781e786  hooks/advisor-steer-guard.sh
@@ -573,6 +580,7 @@ d0c89e69147b78a27d54313c5a0fd88ed1366b0dc4f1fd12fde54a11ac1d08f1  hooks/advisor-
 03f93a264702b63f5750cff46fe149644a92fafa9d7b025bd23b3bdd0d5061a6  hooks/agent-progress-guard.sh
 040d4c8d3b5b8de431b12cfe5601bb28c701db90a593044772e3b343d9b8dfed  hooks/agent-progress-guard.sh
 0c5aa1825890c7f930ed28e2ae4d8462ebcc39e1f0352ea19c58a213b50ffe33  hooks/agent-progress-guard.sh
+0c767b0b0500c68e21fbdab049090d66d44d51c184c0dfa280fdf41e654ecac7  hooks/agent-progress-guard.sh
 0e572300a85fad7abd61593ce2343cc24ec53c83be9395170c864212e14a58e4  hooks/agent-progress-guard.sh
 2a415a8a3f32ff4ffcbc89eaaea899b604a86c2a7895faaf7888059cc4781e09  hooks/agent-progress-guard.sh
 2c2e0a71af2c215f99535fa42a925119e17fc087589107e02504c0aa2359f68c  hooks/agent-progress-guard.sh
@@ -598,6 +606,7 @@ aac0bb77d33a0e2d172c9b21a923ff7f106299c90a95b54bf920074fde64abb6  hooks/check-ma
 e22e637a571435811ba21594a7fbeec5070e5523ace649d1716fbd0c88ffaa9e  hooks/check-main-on-main.sh
 
 # -- hooks/child-usage-line.sh --
+48b06192ee4bc50f93d17544609476f8460697c4db70f27226ca3f1a8be91832  hooks/child-usage-line.sh
 e95aa78c0e6aeec26b6fe621c77420c7350a2b1789d1118e26b52a3562cf03c2  hooks/child-usage-line.sh
 
 # -- hooks/learnings-digest.sh --
@@ -649,6 +658,7 @@ d31c5cb1fd2305be4471ec5291c0c80cb5c4478b2d39b28496721b9418aef934  hooks/router-p
 e52a6fffdbcedf93f360dfed8b3298d04713ef1ea3485cb51114441d523a9907  hooks/router-posture-guard.sh
 ea7a6d66eb7431f3cb69ff54c286620dee534a30122301ad4504ec39242ed957  hooks/router-posture-guard.sh
 ed1bfea89e5911e7ac70b2fb0d39333f1229ca0524a767d636964832e1088090  hooks/router-posture-guard.sh
+f53df13e7ceea63e9ee834c1255eac18d532d978ea5177d7d56bd1800e56e358  hooks/router-posture-guard.sh
 
 # -- hooks/router-posture-reminder.sh --
 0577d2b46c02a1a21158c3cbe741bc0c80694445a6697dbfca432038d117337b  hooks/router-posture-reminder.sh
@@ -662,6 +672,7 @@ ed1bfea89e5911e7ac70b2fb0d39333f1229ca0524a767d636964832e1088090  hooks/router-p
 5fecd180b7c6400adb7454c495eaf96331ea951e80ae4369d19843b1fa9803b6  hooks/router-posture-reminder.sh
 6e1f5150780228cd5a708f5effca0b11f2523c5121b627c55a00c833bf193bee  hooks/router-posture-reminder.sh
 716bbdf346d9f0e4174b281465db4b7f5173767bf4ec250ff7d187c156786845  hooks/router-posture-reminder.sh
+73208a26050314c0004f25469b7b3981027b9edeb5358e4ef1bb57c081279757  hooks/router-posture-reminder.sh
 73b30f68a15450a8ad151b317b6419087dce026e1140a96625d445312120aa94  hooks/router-posture-reminder.sh
 9504f15c04f9c6401f7cc7582dc36776547948fa051ceb6e3961c6e7ee7205ca  hooks/router-posture-reminder.sh
 9db8e4b5381e0d0efbe1309577905e18b88399201bdd9beecfd36769e26e2ee6  hooks/router-posture-reminder.sh
@@ -677,6 +688,7 @@ f6dcd99017140455c6dbd769993bed95a880e8bca773f48e1a98b0dbc0d9aea0  hooks/router-p
 18ddb58f7f999390d170f97af8e52ff9dff3d3a677fbf09a6452b1b4e795c158  hooks/rules-on-touch.sh
 2051fa84a4695052b7d6428a146149ba0c25fd8bb64ad55969d0e98df7908860  hooks/rules-on-touch.sh
 6a21115ed4ee0fa3817e128be1d9b2421840c5ad945bf9ca31d92636ea9ef591  hooks/rules-on-touch.sh
+89bd1cb01959824257da5d3babf1042197b9e389e10ff5a188dda51e683b293b  hooks/rules-on-touch.sh
 b3c8bd8c9adcb1df65d464bfd797bcb6b4c58e14f252e7f326b7d09127492fad  hooks/rules-on-touch.sh
 
 # -- hooks/session-reconcile.sh --
@@ -686,12 +698,6 @@ b3c8bd8c9adcb1df65d464bfd797bcb6b4c58e14f252e7f326b7d09127492fad  hooks/rules-on
 7a34cb54c87040b2bfbf82d0a94be68522f4ebe9f189e46f1600146dc2223de2  hooks/session-reconcile.sh
 7f0b1a2cd1d522e7400bf288a6513b8f583781f360c77e63ee6def9f4e361b3f  hooks/session-reconcile.sh
 88c9bac02fb5ffb1599d5c7536c53b992ac2672d1d7ad12574f78bee40a72cea  hooks/session-reconcile.sh
-
-# -- hooks/session-snapshot.sh --
-0036689dcef572fce89fba93e77067c1ece821678a895af1e8a6bea0c92286bd  hooks/session-snapshot.sh
-a3f9e457ea59afb85fd273c9544b9278d99bcfe155b5dccc5065e043b1862674  hooks/session-snapshot.sh
-d1606478b0886a32b3ab4b8c8f3bc4a698e14d7c0f13ba49cebf0f7153e1d684  hooks/session-snapshot.sh
-fa9843c46192a29b903371060e0a3c747be18363cef534a97ab504e654fde068  hooks/session-snapshot.sh
 
 # -- hooks/ticket-sweep-reminder.sh --
 26d5c775d0742eef4c2596da94562b11845555d308af2bb8aa851edcbcced003  hooks/ticket-sweep-reminder.sh
@@ -712,6 +718,7 @@ fa9843c46192a29b903371060e0a3c747be18363cef534a97ab504e654fde068  hooks/session-
 7e7d144ed973615db82f0c32789ceb8bec09f741e87580a654faaa5b14aa6602  hooks/ticket-sweep-reminder.sh
 805f0b6df33c241a0290f87944ea2a1dafaf6cf3c393d9290183b619c10d14dd  hooks/ticket-sweep-reminder.sh
 8095cae04018b2ce549ed400d6c59d3dc418c643ae17e8c89a2a3ef955a1f1f9  hooks/ticket-sweep-reminder.sh
+8ca8215248dea194ae491bb03caf26502f76379de426c0ee62fad836f5ac1288  hooks/ticket-sweep-reminder.sh
 99f9ec98ed25cf541ea7e7def76b270f758a45f7fffdf6930254c69640a224b5  hooks/ticket-sweep-reminder.sh
 a4a43cdc056b39c23ec2722ef6b18089b3dce2f5ad42672844808d2ce8601c3e  hooks/ticket-sweep-reminder.sh
 a558d260110b2f302b6e2a59d650999e3bbc691248bbd976ab174f47fed378e9  hooks/ticket-sweep-reminder.sh
@@ -762,6 +769,7 @@ f86b53cc034e61075f3dcef538235adfb2894773b11fad6e3119bfb2b9f5af65  lib/run-probe.
 603785f1d9839eed1a4759fa9ba655ae174731bee1a8e1ac943ee05f296dec55  lib/session-state.sh
 826ff225d6417865eb6983f596e0517be70f3b5ef336da5e6496666878d88e1c  lib/session-state.sh
 a4455e4ec00e66bed24dc01e0f926918aa58de185e23ec1f573cbc6aa1b28bcd  lib/session-state.sh
+aff8cb8c5da8e361e767462fc0c2e515a57fc68e3f5a90d0630199f067d60075  lib/session-state.sh
 
 # -- sync.sh --
 1eadf785675afc560fd3de2dda7a610076595d08d37c6b5c14c7166b88515676  sync.sh
@@ -2501,6 +2509,16 @@ ff1a5c00ff42429e5686adadfb1bfed01fe4f68dac812395fd179a90c559b517  governor/worke
 1e015b0f7b98df267b46a8216bfd1e50e292fcbdbc4cc40f4cf9e0b523f706e0  scripts/govern/advisor-consult.sh
 7e5355f0a1355e6fe93c77b0b5205902a72b7f13571e8de0c050a27c85b15357  scripts/govern/advisor-consult.sh
 af5a49c7897a710b7e9eb120eace52355d1f3b988672d308a18eabc5c2793eb4  scripts/govern/advisor-consult.sh
+
+# -- scripts/session-snapshot.sh --
+0036689dcef572fce89fba93e77067c1ece821678a895af1e8a6bea0c92286bd  scripts/session-snapshot.sh
+a3f9e457ea59afb85fd273c9544b9278d99bcfe155b5dccc5065e043b1862674  scripts/session-snapshot.sh
+d1606478b0886a32b3ab4b8c8f3bc4a698e14d7c0f13ba49cebf0f7153e1d684  scripts/session-snapshot.sh
+fa9843c46192a29b903371060e0a3c747be18363cef534a97ab504e654fde068  scripts/session-snapshot.sh
+
+# -- scripts/test-proposal-gate-dispatch.sh --
+e160e088ad0d33a63d2862886191337c32b6b61cc543f8315b2fd1fc6e4778d4  scripts/test-proposal-gate-dispatch.sh
+e7cac25864d16e6ddef1a88979e18680ce632582e00d160eac481eb9e3f6cd41  scripts/test-proposal-gate-dispatch.sh
 
 374825e49a88c912fc364bed5fe1cade09810420edc89c1be605e3f0d2aec89d  governor/.sync-port-fail-counts
 3838f599af8e9554d8861d6548b8b018363109e9997fe22ba7c58c4ad4f3949b  logs/govern/lever-events.jsonl

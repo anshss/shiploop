@@ -69,7 +69,7 @@ scaf agents; assert_eq "$?" "0" "3. --component agents exits 0"
 scaf settings; assert_eq "$?" "0" "3. --component settings exits 0"
 assert_contains "$(jq -r '[.hooks.SessionStart[].hooks[].command] | join("\n")' "$S/.claude/settings.json")" "bash $S/scripts/model-family-line.sh 2>/dev/null || true" "3. the hook is wired at SessionStart"
 W2="$ROOT/ws2"; mkdir -p "$W2/.claude"
-printf '{ "hooks": { "SessionStart": [ { "matcher": "*", "hooks": [ { "type": "command", "command": "bash %s/scripts/session-snapshot.sh 2>/dev/null || true", "timeout": 15 } ] } ] } }\n' "$W2" > "$W2/.claude/settings.json"
+printf '{ "hooks": { "SessionStart": [ { "matcher": "*", "hooks": [ { "type": "command", "command": "bash %s/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 } ] } ] } }\n' "$W2" > "$W2/.claude/settings.json"
 bash "$HUB/scaffold.sh" --workspace-dir "$W2" --templates "$HUB/templates" --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" --worktree-base "$W2.wt" --component settings-merge >"$ROOT/scaf2.log" 2>&1
 assert_eq "$?" "0" "3. settings-merge exits 0"
 assert_contains "$(jq -r '[.hooks.SessionStart[].hooks[].command] | join("\n")' "$W2/.claude/settings.json")" "model-family-line.sh" "3. settings-merge wires the hook into an existing file"

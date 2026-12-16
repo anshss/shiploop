@@ -38,9 +38,25 @@ common="$SELF_ROOT/scripts/govern/lib/common.sh"
 event="$(printf '%s' "$payload" | jq -r '.hook_event_name // ""' 2>/dev/null || true)"
 transcript_path="$(printf '%s' "$payload" | jq -r '.transcript_path // ""' 2>/dev/null || true)"
 
+# <agent-type> <model> -> a short note when the active model profile's role model for that type
+# ranks above the model the child ran on: the router caps a role at the session's own model, and
+# the note says so. Empty with no profile, a retry type, a non-role type or a matching model.
+lowered_note() {
+  local atype="$1" model="$2" prof conf want
+  prof="${SHIPLOOP_MODEL_PROFILE:-}"
+  [ -n "$prof" ] && [ -n "$model" ] || return 0
+  case "$atype" in ''|*[!A-Za-z0-9_-]*|*-retry) return 0 ;; esac
+  conf="$SELF_ROOT/scripts/lib/model-profiles/$prof.conf"
+  [ -f "$conf" ] || return 0
+  want="$(sed -n -E "s/^[[:space:]]*ROLE_${atype//-/_}[[:space:]]*=[[:space:]]*\"?([^\"]*)\"?[[:space:]]*$/\1/p" "$conf" | sed -n '1p')"
+  want="${want%%\[*}"; model="${model%%\[*}"
+  [ -n "$want" ] && [ "$want" != "$model" ] || return 0
+  printf ' The profile gives %s %s; it ran on %s, the session model, which caps a role.' "$atype" "$want" "$model"
+}
+
 # <agent-id> <agent-type> <model> -> one line, or nothing when the child's transcript is unreadable.
 usage_line() {
-  local id="$1" atype="$2" model="$3" f meta usage turns
+  local id="$1" atype="$2" model="$3" f meta usage turns note
   case "$id" in ''|*[!A-Za-z0-9_-]*) return 0 ;; esac
   [ -n "$transcript_path" ] || return 0
   f="${transcript_path%.jsonl}/subagents/agent-$id.jsonl"
@@ -60,11 +76,13 @@ usage_line() {
   turns="$(LC_ALL=C tr -d '\000' < "$f" 2>/dev/null | LC_ALL=C grep -a . \
     | jq -Rs '[ split("\n")[] | fromjson? | select(.type == "assistant") | select(.message.usage != null)
                 | (.message.id // "") ] | map(select(. != "")) | unique | length' 2>/dev/null || true)"
-  printf '%s' "$usage" | jq -r --arg t "${atype:-agent}" --arg m "$model" --arg turns "${turns:-0}" '
+  [ -n "$model" ] || model="$(printf '%s' "$usage" | jq -r '.model // ""' 2>/dev/null || true)"
+  note="$(lowered_note "${atype:-agent}" "$model")"
+  printf '%s' "$usage" | jq -r --arg note "$note" --arg t "${atype:-agent}" --arg m "$model" --arg turns "${turns:-0}" '
     select(.tokens != null)
     | def n: tostring | [scan("\\d")] | reverse | [ range(0; length; 3) as $i | (.[$i:$i+3] | reverse | join("")) ]
         | reverse | join(",");
-      "Child usage: \($t) on \(if $m != "" then $m else (.model // "unknown") end), \($turns) turns, whole run tokens: input \(.tokens.input | n), cache read \(.tokens.cacheRead | n), cache write \(.tokens.cacheCreation | n), output \(.tokens.output | n)."' 2>/dev/null || true
+      "Child usage: \($t) on \(if $m != "" then $m else (.model // "unknown") end), \($turns) turns, whole run tokens: input \(.tokens.input | n), cache read \(.tokens.cacheRead | n), cache write \(.tokens.cacheCreation | n), output \(.tokens.output | n).\($note)"' 2>/dev/null || true
 }
 
 lines=""
@@ -79,7 +97,7 @@ case "$event" in
     case "$status" in
       completed) lines="$(usage_line "$agent_id" "$atype" "$model")" ;;
       async_launched)
-        [ -n "$model" ] && lines="Child usage: ${atype:-agent} launched in the background on $model." ;;
+        [ -n "$model" ] && lines="Child usage: ${atype:-agent} launched in the background on $model.$(lowered_note "${atype:-agent}" "$model")" ;;
     esac
     ;;
   UserPromptSubmit)

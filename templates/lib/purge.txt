@@ -178,3 +178,8 @@ logs/govern/.batch-current
 # the worker-to-advisor channel is a plain SendMessage: the claim/record consult ledger is gone.
 governor/worker-prompt.md
 scripts/govern/advisor-consult.sh
+
+# The ticket-sweep Stop hook reads its own session's transcript, so the SessionStart snapshot of the
+# shared workspace state it compared against has no reader. scaffold.sh also strips its settings.json entry.
+scripts/session-snapshot.sh
+scripts/test-proposal-gate-dispatch.sh

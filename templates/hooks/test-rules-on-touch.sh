@@ -129,6 +129,14 @@ expect_tag    "a real npm version still fires"  "[RULES/release]" so9 Bash "" "n
 # resurrect an action pack off the sweep's PATTERN.
 expect_silent "grep -r whose pattern is 'gh pr' does not fire the pr pack" so10 Bash "" "grep -r 'gh pr' ."
 
+echo "search-only is decided per command segment"
+expect_silent "cd then a grep for a release word"  sg1 Bash "" 'cd X && grep -n "prod:ship" notes.md'
+expect_silent "a for loop whose body only greps"   sg2 Bash "" 'for p in a b; do command grep -l "git push" "$p"; done'
+expect_silent "cd then cat piped to wc"            sg3 Bash "" 'cd sub && cat CLAUDE.md | wc -l'
+expect_tag "cd sub && git push still fires git"    "[RULES/git]" sg4 Bash "" 'cd sub && git push'
+expect_tag "gh pr create still fires pr"           "[RULES/pr]"  sg5 Bash "" 'gh pr create --title x'
+expect_tag "a read followed by a git action fires git" "[RULES/git]" sg6 Bash "" 'cat x && git commit -m y'
+
 echo "heredoc bodies are data, not command text (regression: the live misfire)"
 expect_silent "heredoc mentioning git push"  hd1 Bash "" "python3 - <<PY  s.replace('git push')  PY"
 expect_silent "heredoc mentioning gh pr"     hd2 Bash "" "cat > x <<EOF  gh pr edit --base main  EOF"
