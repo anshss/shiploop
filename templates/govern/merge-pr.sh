@@ -135,8 +135,14 @@ fi
 # regardless of what the worker put in its commit subject. Best-effort: a lookup failure degrades
 # to the pre-fix default (GitHub's own subject choice) rather than blocking the merge, since this
 # is a hygiene improvement, never a correctness gate on the merge itself.
+#
+# --body "" for the same reason: with no body given, GitHub writes every branch commit message into
+# the squash commit's body, so a work-in-progress subject naming a local ticket lands in the public
+# history even when the subject is clean. An explicit empty body keeps every branch commit message
+# out of the merge commit; the PR itself keeps the description. gh sends a body it was handed even
+# when that body is empty (its --body flag counts as set once given).
 _subject="$(gh pr view "$PR" --repo "$(govern::repo_slug "$REPO")" --json title -q '.title' 2>/dev/null || true)"
-cmd=(gh pr merge "$PR" --repo "$(govern::repo_slug "$REPO")" --squash --delete-branch)
+cmd=(gh pr merge "$PR" --repo "$(govern::repo_slug "$REPO")" --squash --delete-branch --body "")
 if [[ -n "$_subject" ]]; then
   cmd+=(--subject "$_subject")
 else
