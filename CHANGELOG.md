@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.20.50 - 2026-12-16
+
+### Changed
+
+**One owner per PR, CI and worktree fact, one lock, and a ticket-worktree-PR record written at dispatch.**
+
+- `templates/govern/lib/facts.sh` owns every fact the harness reads about a PR, its CI, a worktree or a ticket: `pr_state` (squash-aware, so a squash-merged PR reads merged everywhere), `pr_head_is`, `pr_base_is`, `branch_prs`, `ci_state`, `worktree_busy`, `ticket_resolved` and the record readers. merge-pr, ship, status, escalations, landing, reap and `worktree:rm` read through it; no `gh pr view --json state` call remains outside it, and `find_pr` is gone.
+- CI: a pending check whose check run already carries a conclusion counts as finished with that conclusion, and a failed job that ran zero steps and left no log reads `refused` (an account-side refusal such as billing). Resolve parks on a refusal instead of treating it as red CI.
+- Dispatch records: `dispatch-packet.sh` writes one record per ticket (worktree, branch, base, PRs) into `.worktrees/registry.json`, and resolve, merge-pr, rm, reap and status read it. `governor/dispatch-worktrees/` is no longer written; existing stamp files are converted into records on first use, so worktrees in flight keep their link.
+- merge-pr refuses a PR whose base is not the expected branch (exit 8) or whose head is not the worker's branch head (exit 7), and squash-merges with an explicit empty body, so no branch commit message reaches the public merge commit. Resolve keeps a worktree that still has a process running in it and names the process; `worktree:rm --sweep` removes it once idle.
+- One lock primitive in `templates/govern/lib/lock.sh`, sourced by common.sh and the worktree registry. No caller proceeds unlocked: a lock still held after 60s makes the caller refuse and name the holder, and a landing push that fails every retry exits non-zero.
+
 ## 1.20.49 - 2026-12-16
 
 ### Changed
