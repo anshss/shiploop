@@ -22,7 +22,7 @@ fi
 ASSERT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Governor prompt dir: templates/governor (template) | <root>/governor (workspace).
 for _cand in "$ASSERT_DIR/../../governor" "$ASSERT_DIR/../../../governor"; do
-  if [[ -f "$_cand/worker-prompt.md" ]]; then GOVERN_PROMPTS_DIR="$(cd "$_cand" && pwd)"; break; fi
+  if [[ -f "$_cand/sync-porter-prompt.md" ]]; then GOVERN_PROMPTS_DIR="$(cd "$_cand" && pwd)"; break; fi
 done
 # Hooks dir (session-snapshot.sh + ticket-sweep-reminder.sh): templates/hooks (template) |
 # <root>/scripts (workspace, where the hooks install beside govern/).
@@ -76,10 +76,6 @@ export GOVERN_GOTCHA_INJECT=0        # CLAUDE.md/learnings.md **Paths:** gotcha 
                                       # the stub root for unrelated reasons; a coincidental `### `+`**Paths:**`
                                       # match there must never leak into an unrelated test's assembled prompt.
                                       # Its own test (test-gotchas-for-paths.sh) opts back in.
-export GOVERN_ADVISOR=0              # the advisor consult kill switch. Already the
-                                      # script's own default, restated here
-                                      # (a live governor session's exported env must never leak into a suite
-                                      # run). Its own test (test-advisor-consult.sh) opts back in explicitly.
 export GOVERN_PROPOSAL_GATE=0        # unlike the knobs
                                       # above, this gate's SHIPPED default is ON (an
                                       # inert-by-default gate is the defect this design is written
@@ -452,7 +448,7 @@ assert_done() {
 
 # Sweep ambient GOVERN_* knobs this file does not pin: the pins above are the
 # suite defaults, and a live governor session's exported knobs (GOVERN_ALLOW_CONCURRENT,
-# GOVERN_WORKER_TIMEOUT, GOVERN_ADVISOR_BUDGET, ...) must not perturb a run from
+# GOVERN_WORKER_TIMEOUT, ...) must not perturb a run from
 # inside one. The sandbox control knob is excluded so a caller may still pass
 # GOVERN_SANDBOX=0 through the environment. Runs once per process, first source only.
 if [[ -z "${GOVERN_SANDBOX_SWEPT:-}" ]]; then

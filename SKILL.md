@@ -55,8 +55,7 @@ Examples use `npm run` (default `ROOT_PM`); substitute `pnpm <script>` / `yarn <
 | `npm run worktree:new -- <slug>` | Allocate a slot; create isolated worktrees on branch `<slug>` |
 | `npm run worktree:rm -- <slug>` | Clean up + remove a worktree, free its slot |
 | `npm run worktree:status` | Slot table (`-- --gc` prunes orphans) |
-| `npm run govern:pre-dispatch -- <N>` | Every pre-spawn gate for ticket N, one verdict line: `proceed` / `skip: <reason>` / `refuse: <reason>` |
-| `npm run govern:dispatch -- <N>[,<N>...] [--model <model> \| --role <worker\|worker-retry>]` | Runs the gates, records what the worker runs on in the dispatch packet (the role under a model profile, plus the model when `--model` names one), prints the verdict, the ticket and the exact `Agent` call |
+| `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` | The front door: runs the gates (`govern:pre-dispatch`, one verdict line `proceed` / `skip: <reason>` / `refuse: <reason>`), cuts the packet (`govern:dispatch-packet`), prints the verdict, the ticket and the exact `Agent` call; `--role <worker\|worker-retry>` under a model profile |
 | `npm run govern:status` | What is running now: active workers, their age and pending background tasks |
 | *(say "work on \<tickets\>")* | Dispatch a `worker` subagent for ticket N and pipe its JSON report onward (see Dispatch below) |
 | `npm run govern:resolve -- <N>` | Reads the worker's report from `governor/reports/<N>.json` (or JSON on stdin): awaits CI, merges, lands the resolution and deletes the queue block |
@@ -131,31 +130,32 @@ either way: would knowing this save a future session 5+ min?
 There is no `/govern` command, and there is no always-on loop behind it either. Dispatch runs
 inside YOUR session, one ticket at a time; the gates and the landing are scripts, and only the worker runs in a model session of its own:
 
-1. `npm run govern:dispatch -- <N>[,<N>...] [--model <model>]` runs every pre-spawn gate (the scripts
-   own the list), prints the verdict (`proceed` / `skip: <reason>` / `refuse: <reason>`) and, on
-   `proceed`, the exact `Agent` call. The type is the role: the call carries no `model`, the
-   session's family decides it (the plugin's model-router mod, see CONFIGURATION.md), a retry is
-   `subagent_type: "worker-retry"` (`--role`), and `--model` names a different model of the family
-   for that one dispatch. Nothing escalates the model automatically.
-2. On `proceed`, dispatch `Agent(subagent_type: "worker")` for that ticket. A worker spawn with no fresh
-   packet gets one cut automatically by the hook (the same path as `govern:dispatch`), and the advisor
-   receives the ticket's proposed solution and done-when as context at spawn time. The only refusal is
-   a pre-dispatch gate verdict (dependency unmerged, failure streak, drift), shown verbatim; the model
-   is never refused, whatever model the advisor names is recorded in the packet. The worker runs the
-   doctrine in `governor/worker-prompt.md`, self-services its own worktree, implements the ticket's
-   proposed solution, and returns a JSON report: it never merges and never touches
-   `queue/tickets.md`.
-3. `npm run govern:resolve -- <N>` reads the worker's report (`governor/reports/<N>.json`), awaits CI,
-   merges, and lands the resolution, deleting the ticket's queue block as it does.
+1. `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` is the front door; `govern:pre-dispatch` and
+   `govern:dispatch-packet` are its internal steps; the spawn hook cuts a packet as the fallback when
+   a worker is spawned directly. It runs every pre-spawn gate (the scripts own the list), prints the
+   verdict (`proceed` / `skip: <reason>` / `refuse: <reason>`) and, on `proceed`, the exact `Agent`
+   call. The type is the role: the session's family decides the model (the plugin's model-router mod,
+   see CONFIGURATION.md), a retry is `subagent_type: "worker-retry"` (`--role`), and `--model` names a
+   different model for that one dispatch. Nothing escalates the model automatically.
+2. On `proceed`, dispatch `Agent(subagent_type: "worker")` with the printed call. A worker spawned
+   directly with no fresh packet gets one cut by the hook, and the advisor receives the ticket's
+   proposed solution and done-when as context at spawn time. The only refusal is a pre-dispatch gate
+   verdict (dependency unmerged, failure streak, drift), shown verbatim. The worker's whole doctrine is
+   `.claude/agents/worker.md`; the packet adds the ticket data and the operator's standing rules. It
+   implements the ticket's proposed solution and returns a JSON report: it never merges and never
+   touches `queue/tickets.md`. A question only the advisor can answer goes to it as a `SendMessage`.
+3. `npm run govern:resolve -- <N>`, run in the background (it waits on CI; the session is notified when
+   it finishes), reads the worker's report (`governor/reports/<N>.json`), awaits CI, merges, lands the
+   resolution and deletes the ticket's queue block, printing the worker's `doneWhen` verdicts beside
+   the ticket's Done-when clauses first.
 
 Named dispatch is the only front door: you name the ticket, the pipeline works exactly that one, with
 every gate on. There is no backlog sweep and no grind-until-empty loop.
 
 | You say | Run |
 |---|---|
-| "work on 414" | `pre-dispatch-check.sh 414` → dispatch a `worker` subagent → pipe its report into `resolve-ticket.sh 414` |
+| "work on 414" | `govern:dispatch 414` → dispatch a `worker` subagent → `govern:resolve 414` |
 | "work on 414 156 234 235" | the same three steps, once per ticket, in severity order, sequential, there is no fan-out |
-| "dry-run 414" | (retired: the dry-run command is gone; say "work on 414" instead) |
 
 These differ **only in selection and count**, there is no concurrency knob left to reach for.
 **Do not re-implement the pipeline in-context**, driving a worker by hand instead of through the
@@ -163,8 +163,7 @@ gate/dispatch/land steps is the anti-pattern this design replaces; if `pre-dispa
 returns `skip`/`refuse`, or `resolve-ticket.sh` exits non-zero, report why, don't take over.
 
 Dispatch requires a live session: a worker is a subagent, not a separate process, so there is no
-headless or unattended path any more. `claude -p "ping" --strict-mcp-config` should
-print text, not a 401 (`claude login` once if it 401s), if you need to sanity-check the CLI itself.
+headless or unattended path.
 
 **Autonomy is a ladder — observe → pr-only → auto**, set by `GOVERN_AUTONOMY` in
 `scripts/lib/workspace.sh`. A new workspace starts on **pr-only**: workers open normal PRs but
@@ -188,17 +187,17 @@ auto-merge on green CI. Graduate one repo at a time. (Absent/empty `GOVERN_AUTON
   session starts, so `pre-dispatch-check.sh` never has to. Run it by hand with
   `npm run govern:escalations-apply` / `npm run govern:escalations-emit` if you don't want to wait
   for the next session.
-- **Worker autonomy:** `--permission-mode bypassPermissions` scoped to throwaway worktrees, with
-  `--setting-sources user` (drops the project's own hooks). `governor/preferences.md` defines the
-  **hard-stops** (destructive git; prod data / destructive schema / secrets) that make a worker
-  **park + escalate** instead of acting.
+- **Worker autonomy:** `bypassPermissions` scoped to throwaway worktrees; a worker inherits the
+  project's hooks. The doctrine in `worker.md` defines the **hard-stops** (destructive git; prod data /
+  destructive schema / secrets) that make a worker **park + escalate** instead of acting, and
+  `governor/preferences.md` carries the operator's standing rules into every packet once an answered
+  escalation has added one.
 - **Always ends:** a worker is bounded by its agent definition's `maxTurns` (a stop that keeps its context, resumed only by the advisor's decision), and the fleet monitor tells the advisor about a silent or repeatedly failing subagent of any type (`GOVERN_WORKER_ALERTS`). Across attempts,
   `GOVERN_MAX_TICKET_FAILS` (default 2 consecutive failed/timed-out/budget-exceeded dispatches) makes
   `pre-dispatch-check.sh` file an escalation and skip re-spawning instead of retrying forever.
 - **Progress-preserving:** only a cleanly-landed worktree is torn down (by `resolve-ticket.sh`);
-  failed/parked/timed-out worktrees are kept and an existing `ticket-<N>` PR is reused on re-run.
-  `governor/improvements.md` is operator-maintained notes on harness friction; nothing proposes or
-  applies a fix to it automatically.
+  failed/parked worktrees are kept, and a re-dispatch adopts one with `worktree:new -- <name> --adopt`.
+  A re-run of `govern:ship` reuses the ticket's open PR; nothing skips a worker because a PR exists.
 
 **Escalations, surface and answer them whenever `pending-escalations.json` is non-empty.**
 1. Read `governor/pending-escalations.json` (kept current by `session-reconcile.sh` at every
@@ -240,7 +239,7 @@ Wired into `.claude/settings.json` by setup:
 - **External tools are CLIs, not MCP servers, wherever possible** — Claude shells out (`gh`, `git`,
   cloud CLIs, `scripts/*.sh`); those auth CLI-side once and never prompt mid-session. Reserve MCP
   (registered only in the root `.mcp.json`) for things with no good CLI, authed via env-var expansion
-  (`${TOKEN}`) so headless/governor runs inherit them.
+  (`${TOKEN}`).
 - **MCP servers always at the workspace root.** Never `claude mcp add` from a sub-repo.
 - Governor workers run as `bypassPermissions` subagents in throwaway worktrees: safety comes from
   doctrine hard-stops + the merge allowlist, not interactive prompts.

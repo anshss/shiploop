@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # govern::ticket_proposal / govern::ticket_precision (lib/common.sh) and their CLI wrapper.
-# NOTE: the CLI no longer prints **Precision:** (the field is retired); the precision FUNCTION
-# stays only until the advisor-consult budget consumer is removed (a later ticket).
+# NOTE: the CLI no longer prints **Precision:**; the precision FUNCTION stays for the batch plan
+# checks in pre-dispatch-check.sh.
 # ticket-proposal.sh.
 #
 # Cases:

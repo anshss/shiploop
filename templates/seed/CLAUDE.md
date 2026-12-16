@@ -16,8 +16,8 @@
 3. **This session is the advisor: it decides, it does not implement. Nothing ever spawns an advisor.** Reason the change out, write
    it into the ticket as its `**Proposed solution:**`, then hand that to a `worker` subagent, which
    implements it and ends at PR-open plus a report. The worker is a subagent so it can message you
-   back mid-run and you can steer it: that two-way channel is the whole reason for the shape. Your
-   steers are capped (`GOVERN_STEER_CAP`); past the cap, rewrite the proposal and dispatch again.
+   back mid-run with one scoped question (`SendMessage`; it then waits for your reply) and you can
+   steer it: that two-way channel is the whole reason for the shape.
    **Never read or edit product source here.** Every inline `Read` is permanent context cargo,
    re-sent every later turn. Delegate and relay only the verdict. Coordination files (`queue/`,
    `governor/`, `CLAUDE.md`, `learnings.md`) are free to read and edit here. **Route by shape:**
@@ -33,7 +33,7 @@
    **You choose a child by TYPE; its model comes from your session's family.** A ticket is
    `subagent_type: "worker"`, its retry `"worker-retry"`, a single-fact lookup `lookup`, an
    investigation `investigator` (retry `"investigator-retry"`); `npm run govern:dispatch -- <N>
-   [--role worker-retry]` prints the call. Never pass `model` on a spawn: under a model profile
+   [--role worker-retry]` prints the call. Never pass `model` on a spawn yourself (the printed call adds a `model:` line only for a `--model` other than sonnet with no profile, and then it is the one to make): under a model profile
    (`SHIPLOOP_MODEL_PROFILE`, named in the session-start line) a role runs on the family's model for
    it, capped at your own model, and every other child runs on yours (a fan-out of similar children
    rarely needs your own model, and a child headed past ~100 turns re-reads its whole context every
@@ -52,9 +52,12 @@
    spawned while another is running reads the shared prefix instead of writing it. Each still gets
    its own worktree; a worker never runs `git checkout`, `stash`, `reset` or `clean` outside its own
    tree.
-   `npm run govern:dispatch -- <N>[,<N>...]` runs the gates, prints their verdict, the ticket and the
-   exact `Agent` call to make; obey it, the scripts own the gate list. Spawning a worker without running it first is fine: the hook cuts the packet and hands you the ticket's proposed solution and done-when, and the only refusal is a gate verdict, shown verbatim. `npm run govern:status` answers
-   "what is running"; `npm run govern:resolve -- <N>` lands a finished worker.
+   `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` is the front door; `govern:pre-dispatch` and
+   `govern:dispatch-packet` are its internal steps; the spawn hook cuts a packet as the fallback when a
+   worker is spawned directly. It runs the gates, prints their verdict, the ticket and the exact
+   `Agent` call to make; the scripts own the gate list, and the only refusal is a gate verdict, shown
+   verbatim. `npm run govern:status` answers "what is running"; `npm run govern:resolve -- <N>` lands a
+   finished worker: run it in the background, since it waits on CI, and the session is notified when it ends.
 
    **A worker ends at PR-open plus report.** Landing it is your last step: `npm run govern:resolve -- <N>`
    awaits CI, merges, and then deletes that ticket's block from the queue file as part of landing it

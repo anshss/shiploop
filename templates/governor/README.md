@@ -10,20 +10,20 @@ worker's own reasoning runs in an isolated subagent context that never touches t
 ## Run it
 There is no slash command. From your session, just say what you want worked: the session maps
 plain language straight onto the pipeline. Named dispatch is the only front door: you name the
-ticket(s), `pre-dispatch-check.sh` gates each one, `dispatch-packet.sh` creates the worktree and
-writes everything the worker needs to start into it, then a worker reads that packet and
-`resolve-ticket.sh` lands the result, with every gate on. There is no backlog
-sweep and no grind-until-empty loop.
+ticket(s), and `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` is the front door; `govern:pre-dispatch`
+and `govern:dispatch-packet` are its internal steps; the spawn hook cuts a packet as the fallback
+when a worker is spawned directly. The steps: `pre-dispatch-check.sh` gates each ticket,
+`dispatch-packet.sh` creates the worktree and writes everything the worker needs to start into it,
+a worker reads that packet and `resolve-ticket.sh` lands the result, with every gate on. There is
+no sweep and no run-until-empty loop.
 ```
-"work on 42"                             → pre-dispatch-check.sh 42 → dispatch-packet.sh 42 → dispatch a worker subagent → resolve-ticket.sh 42
+"work on 42"                             → govern:dispatch 42 → a worker subagent → govern:resolve 42
 "work on 42 51 63"                       → the same steps per ticket, workers dispatched adjacently
-"work on 42,44 and 51 in parallel"       → pre-dispatch-check.sh 42,44 51 (a PLAN: comma = one worker, space = parallel)
+"work on 42,44 and 51 in parallel"       → govern:dispatch 42,44 51 (a PLAN: comma = one worker, space = parallel)
 ```
-Or directly: `scripts/govern/pre-dispatch-check.sh <N>[,<N>...] [<N>[,<N>...] ...]`, then
-`scripts/govern/dispatch-packet.sh <N>[,<N>...]` per batch that proceeded (it prints the packet
-path and the one-line dispatch prompt), then `Agent(subagent_type: "worker")` with that prompt, then
-pipe its JSON report into `scripts/govern/resolve-ticket.sh <N>`. A dispatch with no packet (a manual
-dispatch): the worker self-serves per `worker-prompt.md`'s no-packet fallback.
+The worker's final JSON report is piped into `resolve-ticket.sh <N>` (or read from
+`governor/reports/<N>.json`, where the SubagentStop hook writes it). Resolve waits on CI inline, so
+the advisor runs `govern:resolve` in the background and the session is notified when it finishes.
 Naming several tickets dispatches their workers adjacently by default: the next worker starts while
 the previous one is still running instead of waiting on its PR and resolution, since a worker
 spawned while another is running reads the shared prefix instead of writing it. Each still gets its
@@ -48,13 +48,14 @@ A worker authenticates as your own session: there is no separate credential to p
 is not a detached process making its own connection.
 
 ## Pieces
-- `preferences.md` — doctrine injected into every worker (input; the operator customizes it).
+- `preferences.md`: the operator's standing policy. Once an answered escalation has appended a rule
+  line to it, `dispatch-packet.sh` copies the whole file into every later packet under "## Operator
+  rules"; a file holding only the seed text adds nothing to the packet.
 - `escalations.md` — parked decisions awaiting you (output). Answer inline (or via the relay, below);
   mark "make this a rule" to grow the doctrine.
 - `pending-escalations.json` — machine-readable driver→relay hand-off of the unanswered `## Open`
   entries (regenerated at SessionStart by `templates/hooks/session-reconcile.sh`; gitignored runtime
   state).
-- `worker-prompt.md`: the template workers run.
 - `improvements.md` and `decisions-log.md` are no longer seeded on a fresh scaffold (#301: nothing
   in the hub reads or writes either). A copy an existing workspace holds is workspace-owned and
   stays: operator-maintained notes, no automated pipeline writes to them.
@@ -68,8 +69,7 @@ is not a detached process making its own connection.
   tracked, see "CLAUDE.md trimming" below).
 
 ## Escalation lifecycle (answers feed back automatically)
-Parked decisions used to be **write-only**: a worker appended a `## Open` entry and nothing ever
-asked the operator, so they sat unanswered indefinitely. Now it closes itself, at SessionStart:
+A parked worker's escalation becomes an `## Open` entry, and the loop closes itself at SessionStart:
 - **Every SessionStart (`session-reconcile.sh`):** applies any answered escalations
   (`escalations-apply-answers.sh`) and regenerates `pending-escalations.json` from the current
   unanswered `## Open` entries (`escalations-emit-pending.sh`), both runnable by hand too.
@@ -82,7 +82,7 @@ asked the operator, so they sat unanswered indefinitely. Now it closes itself, a
   auto-migrates the ticket to `queue/tickets-parked.md` (renumbered, still TODO) and resolves the
   escalation, `mitigated` removes the ticket from `queue/tickets.md` and closes it as
   accepted-current-state (harm already zero, NOT parked as still-todo), and a rule sentence is
-  appended to `preferences.md`. Idempotent and committed the same way `land-resolution.sh` commits.
+  appended to `preferences.md`, which every later packet carries to the worker. Idempotent and committed the same way `land-resolution.sh` commits.
 
 
 
@@ -115,9 +115,9 @@ Backward compat: a workspace.sh predating this knob has no `GOVERN_AUTONOMY` lin
 - With no model profile the worker subagent runs `sonnet` by default (`model:` in
   `.claude/agents/worker.md`). The advisor raises it for one dispatch with
   `npm run govern:dispatch -- <N>[,<N>...] --model <haiku|sonnet|opus>` when the work needs it, and
-  the choice is recorded in the dispatch packet as a `Model:` line. Under a profile
-  (`SHIPLOOP_MODEL_PROFILE`) the worker runs on the profile's model for its role, `--model` takes a
-  family model instead of an alias, and the packet records a `Role:` line.
+  the choice rides on the printed spawn prompt (its first line, `Model: <id>`, when one is named).
+  Under a profile (`SHIPLOOP_MODEL_PROFILE`) the worker runs on the profile's model for its role and
+  `--model` takes a family model instead of an alias.
 - **Nothing escalates automatically.** No failure class buys a bigger model. A worker that cannot
   finish reports an honest `status` plus `escalation`; the advisor reads it and decides whether to
   re-dispatch with a corrected proposal (and a different `--model` if the work calls for one), split
@@ -129,7 +129,7 @@ Backward compat: a workspace.sh predating this knob has no `GOVERN_AUTONOMY` lin
   first attempt, `worker-retry` for the retry, `lookup`, `investigator`) and the plugin's
   model-router mod hands each spawn the model the family's profile assigns to that role
   (`scripts/lib/model-profiles/<family>.conf`). `govern:dispatch` takes `--role <worker|worker-retry>`
-  instead of `--model`, the packet records a `Role:` line, and the ceiling reads the profile's
+  instead of `--model`, and the ceiling reads the profile's
   `TIER_ORDER` instead of the Claude ladder. With the variable unset none of this is read.
 
 ## Usage is recorded per ticket
@@ -235,9 +235,10 @@ advisor's, trusted. The final `plan:` line names exactly what survived, per batc
 
 `dispatch-packet.sh <N>[,<N>...]` then creates the worktree (same code path as `worktree:new`) and
 writes `<worktree>/.dispatch-packet.md`: every named ticket's block verbatim, recorded gotchas for
-every path they name, each member's advisor-consult budget, the worktree path, and (2+ members)
-`GOVERN_BATCH_MEMBER_TURNS`. It prints the packet path and the one-line dispatch prompt; the worker
-reads the packet and follows it instead of re-deriving what the advisor already knows. Its report
+every path they name, the worktree path, each touched sub-repo's `CLAUDE.md` path, the operator
+rules when there are any, and (2+ members) `GOVERN_BATCH_MEMBER_TURNS`. The packet carries data
+only; the doctrine is `.claude/agents/worker.md`. It prints the packet path and the one-line
+dispatch prompt; the worker reads the packet instead of re-deriving what the advisor already knows. Its report
 carries a `tickets` array, one `{ticket,status,note}` entry per group member; `resolve-ticket.sh`
 merges the PR once and lands each `resolved` entry on its own; a `parked`/`failed` entry, or a
 ticket the array never names, stays in the queue. **Stop valve:** a batched worker stops starting new
@@ -249,22 +250,14 @@ open ticket shares a measured file (or, weaker, a directory) with the one you na
 (`GOVERN_OVERLAP_NUDGE`, on by default): it points at naming that ticket into the plan instead of
 dispatching it separately.
 
-## Progress preservation (acts like a human reopening sessions)
-- Only a cleanly **resolved** ticket's worktree is torn down. **Failed / parked / timed-out worktrees
-  are kept** on disk (uncommitted work survives) + their path is logged. A timeout is a *pause*, not
-  lost work — the PR (if opened) is safe on GitHub and the ticket stays in `queue/tickets.md`.
-- **Auto-resuming a preserved worktree on retry is retired with the headless launcher.** It used to
-  re-enter a ticket's PRESERVED worktree/branch from a prior attempt instead of recreating one; a
-  worker dispatched today runs `npm run worktree:new -- t<N>`, which errors on a path that already
-  exists; `--adopt` hands back that existing path instead, uncommitted edits and any
-  `.governor-notes.md` included, which is how a finisher resumes a preserved tree. There is no more shortcut that detects an already-open PR and skips
-  straight to CI→merge without running a worker at all either, that adoption was loop-only machinery
-  and is retired.
-- A clean interrupt (Ctrl-C / SIGTERM / sleep) leaves the in-flight ticket + worktree; re-running
-  continues (resolved → gone from `queue/tickets.md`; parked → skipped via `escalations.md`).
-- There is no more run-end summary file, that was written by the retired run-level driver. A
-  worker's own outcome is the JSON report it returns, and `governor/ticket-history.jsonl`
-  (the cross-run outcome log every resolve appends) holds the durable record.
+## Progress preservation
+- Only a cleanly **resolved** ticket's worktree is torn down. **Failed and parked worktrees are
+  kept** on disk (uncommitted work survives), and the ticket stays in `queue/tickets.md`.
+- A re-dispatched worker starts in a fresh worktree: `npm run worktree:new -- t<N>` errors on a path
+  that already exists. `--adopt` hands back that existing path instead, uncommitted edits and any
+  `.governor-notes.md` included, which is how a finisher resumes a preserved tree.
+- A worker's own outcome is the JSON report it returns, and `governor/ticket-history.jsonl` (the
+  cross-run outcome log every resolve appends) holds the durable record.
 
 ## Self-ROI telemetry
 `governor/ticket-history.jsonl` (the cross-run outcome log every resolve appends) carries the
@@ -279,22 +272,6 @@ class of ticket actually succeed at sonnet?" has no answer, so any scope→tier 
 forever. So each history row also carries the **decision**: `model`, `effort`, `attempt` (1-based),
 and `usageSource`. `resolve-ticket.sh` writes `model` from the worker's subagent transcript; `effort`
 and `attempt` stay null on every new row. Mechanics:
-
-- **A killed attempt records its usage too, when a stream exists.** The stream path below applies
-  only to a worker that has a `worker.jsonl`; an in-session worker has none, and its usage comes from
-  its subagent transcript instead. A worker hard-killed before its verdict (wall-clock
-  timeout, token budget, a stop signal) never emits the final `result` event that carries usage, so
-  those rows used to be null — biased in the worst possible direction, since a failed attempt is
-  exactly what proves a tier was too cheap. Tokens are now recovered from the per-turn
-  `.message.usage` events (`usageSource:"assistant-partial"`); `costUsd` stays null, because the
-  stream carries no per-turn price and a fabricated one would be worse than a gap.
-- **Every read of a `worker.jsonl` goes through `govern::stream_grep`, never bare `grep`.** A stream
-  can carry a NUL-byte hole (a re-dispatch truncating the file while the prior attempt's fd is still
-  open at a high offset), and plain `grep` then classifies it as *binary* and prints **nothing** —
-  silently reporting "no usage" for an intact `result` event, and equally silencing the token-budget
-  kill switch, the infra/interrupted classifiers, and the report-from-stream fallback. `stream_grep`
-  forces text semantics; the headless launcher also rotated a prior attempt's stream to
-  `worker.attempt<K>.jsonl` so a fresh inode made the corruption unreachable in the first place.
 
 - **Land-time safety, not dispatch-time locking.** There is no per-ticket claim lock, sibling-driver
   exclude list, or `--orchestrated` coordination. Two concurrent worker dispatches on the SAME
@@ -355,33 +332,21 @@ is the content hash, a verdict dies exactly when the text it covered changes: ed
 is proposed again. A missing or corrupt verdicts file simply reads as unstamped. No tool
 bookkeeping is ever written into CLAUDE.md itself.
 
-## Worker hook isolation
-
-The headless launcher ran children with **`--setting-sources user`**, dropping this repo's PROJECT
-`.claude/settings.json` hooks entirely, a mechanism retired along with it, since a subagent has no
-per-run CLI flag to attach that to. A worker subagent DOES inherit the project's `.claude/settings.json`
-hooks now, so each one that would misfire inside a worker session self-exempts individually instead
-(e.g. `ticket-sweep-reminder.sh` checks `GOVERN_RUN`); this is not audited hook-by-hook here.
-
-## Self-improvement (retired, now operator-maintained notes)
-The automated observe → propose → triage → guarded-auto-apply pipeline (`govern-improve.sh` /
-`govern-improve-triage.sh` / `govern-self-apply.sh`) was retired along with the run-level driver that
-fired it once per run. `governor/improvements.md` is now plain operator-maintained notes on harness
-friction: nothing reads a parked/failed ticket and proposes a fix to it
-automatically, and nothing applies one either. Write to it by hand when you notice friction worth
-fixing, and safety rails (hard-stops, per-worker bounds, permission gate, merge allowlist) stay
-exactly as change-controlled as everything else in this repo.
+## Worker hooks
+A worker subagent inherits the project's `.claude/settings.json` hooks, so each hook that would
+misfire inside a worker session self-exempts individually (e.g. `ticket-sweep-reminder.sh` checks
+`GOVERN_RUN`); this is not audited hook-by-hook here.
 
 ## Shipped agents (`.claude/agents/`)
-The scaffold installs three agent definitions so the driver's delegation posture (router-posture
+The scaffold installs the agent definitions so the driver's delegation posture (router-posture
 hooks + CLAUDE.md) has a pre-sized destination instead of "spawn something generic". The model named
 beside each type is what its definition carries with no model profile; under `SHIPLOOP_MODEL_PROFILE`
 the type runs on the profile's model for its role, capped at the session's own model:
 - **`worker`** (sonnet): one `## #N` ticket end to end, in its own workspace worktree, stopping at
-  PR-open plus the structured JSON report. It carries no doctrine of its own: it reads
-  `governor/worker-prompt.md` by reference rather than restating it (the ticket arrives in the task
-  prompt, the worktree is self-service, merge and bookkeeping stay with govern).
-  `test-worker-agent-doctrine.sh` fails if a copy of the doctrine is ever hand-forked into it.
+  PR-open plus the structured JSON report. `worker.md` is the whole worker doctrine, and the dispatch
+  packet adds only the per-ticket data. `worker-retry` (the retry on the family's top model) is
+  generated from it by `tools/gen-retry-agents.sh` in the hub, so the two never drift. A worker asks
+  the advisor a question with a plain `SendMessage` and stops until the reply arrives.
 - **`lookup`** (haiku): a single-fact question, where something is defined, what a value is, which
   file imports what. Contract: answer only the question asked, max 15 lines, cite `file:line`, never
   paste a whole file.
@@ -394,4 +359,3 @@ All three are copy-only templates (`templates/.claude/agents/*.md`), installed b
 
 ## Constraints to respect
 - Workers never write `queue/tickets.md` — `land-resolution.sh` does, in the main checkout.
-- Going live from a dry-run is just running without `--dry-run`; no code change.

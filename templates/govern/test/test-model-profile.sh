@@ -178,21 +178,16 @@ setup_case
 out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam bash "$DP" 7)"; rc=$?
 packet="$(printf '%s\n' "$out" | sed -n '1p')"
 assert_eq "$rc" "0" "3. under a profile the packet is cut"
-assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$packet")" "Role=worker" "3. under a profile the packet carries Role: worker and no Model: line"
-assert_not_contains "$(cat "$packet")" "Model: " "3. ...no Model: line anywhere in it"
+assert_not_contains "$(cat "$packet")" "Role:" "3. the packet carries no Role: or Model: header, the printed prompt carries the model"
 out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam bash "$DP" 7 --role worker-retry)"
-assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$(printf '%s\n' "$out" | sed -n '1p')")" "Role=worker-retry" "3. --role worker-retry is recorded"
 out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam GOVERN_WORKER_ROLE=worker-retry bash "$DP" 7)"
-assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$(printf '%s\n' "$out" | sed -n '1p')")" "Role=worker-retry" "3. GOVERN_WORKER_ROLE=worker-retry is recorded"
 out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam GOVERN_WORKER_ROLE=worker-retry bash "$DP" 7 --role worker)"
-assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$(printf '%s\n' "$out" | sed -n '1p')")" "Role=worker" "3. --role wins over GOVERN_WORKER_ROLE"
 err="$(run_err SHIPLOOP_MODEL_PROFILE=testfam bash "$DP" 7 --model opus 2>&1)"; rc=$?
 assert_eq "$rc" "1" "3. under a profile --model <alias> is refused"
 assert_contains "$err" "SHIPLOOP_MODEL_PROFILE=testfam" "3. the refusal names the active profile"
 assert_contains "$err" "tf-top[1m] tf-mid tf-spare tf-floor[1m]" "3. the refusal lists the family's models"
 out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam bash "$DP" 7 --model tf-mid)"; rc=$?
 assert_eq "$rc" "0" "3. under a profile --model <family model> is accepted"
-assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$(printf '%s\n' "$out" | sed -n '1p')" | tr '\n' ' ')" "Role=worker Model=tf-mid " "3. the packet carries Role: and the chosen Model: id"
 assert_eq "$(printf '%s\n' "$out" | sed -n '2p')" "Model: tf-mid" "3. the printed prompt starts with the Model: line"
 assert_contains "$(printf '%s\n' "$out" | sed -n '3p')" "Resolve #7. Read your packet at" "3. ...and the Resolve line follows it"
 out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam bash "$DP" 7 --model tf-top)"
@@ -202,9 +197,7 @@ assert_eq "$rc" "1" "3. a role that is not worker or worker-retry is refused"
 err="$(cd "$CASE_T" && env -u SHIPLOOP_MODEL_PROFILE bash "$DP" 7 --role worker 2>&1)"; rc=$?
 assert_eq "$rc" "1" "3. with no profile --role is refused"
 out="$(cd "$CASE_T" && env -u SHIPLOOP_MODEL_PROFILE bash "$DP" 7 2>/dev/null)"
-assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$(printf '%s\n' "$out" | sed -n '1p')")" "Model=sonnet" "3. with no profile the packet carries Model: sonnet, as before"
 out="$(cd "$CASE_T" && env -u SHIPLOOP_MODEL_PROFILE bash "$DP" 7 --model opus 2>/dev/null)"
-assert_eq "$(sed -n -E 's/^(Role|Model): (.*)$/\1=\2/p' "$(printf '%s\n' "$out" | sed -n '1p')")" "Model=opus" "3. with no profile --model opus is recorded, as before"
 rm -rf "$CASE_T"
 
 # ── 4. dispatch.sh ────────────────────────────────────────────────────────────────────────────
@@ -213,11 +206,9 @@ out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam bash "$DS" 7)"; rc=$?
 assert_eq "$rc" "0" "4. under a profile dispatch runs"
 assert_contains "$out" 'subagent_type: "worker",' "4. the printed call names the worker type"
 assert_not_contains "$out" 'model: "' "4. the printed call carries no model"
-assert_contains "$(cat "$CASE_T/wt/t7/.dispatch-packet.md")" "Role: worker" "4. the packet carries Role: worker"
 out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam bash "$DS" 7 --role worker-retry)"
 assert_contains "$out" 'subagent_type: "worker-retry",' "4. --role worker-retry prints a worker-retry call"
 assert_not_contains "$out" 'model: "' "4. ...still with no model"
-assert_contains "$(cat "$CASE_T/wt/t7/.dispatch-packet.md")" "Role: worker-retry" "4. ...and its packet says so"
 err="$(run_err SHIPLOOP_MODEL_PROFILE=testfam bash "$DS" 7 --model opus 2>&1)"; rc=$?
 assert_eq "$rc" "1" "4. under a profile dispatch.sh refuses --model <alias>"
 assert_contains "$err" "tf-top[1m] tf-mid tf-spare tf-floor[1m]" "4. ...and lists the family's models"
@@ -227,13 +218,11 @@ assert_contains "$out" 'subagent_type: "worker",' "4. ...the call still names th
 assert_not_contains "$out" '  model: "' "4. ...and carries no model param"
 assert_contains "$out" 'prompt: "Model: tf-mid
 Resolve #7. Read your packet at' "4. ...and the printed prompt starts with the Model: line"
-assert_contains "$(cat "$CASE_T/wt/t7/.dispatch-packet.md")" "Model: tf-mid" "4. ...and the packet records it"
 rm -rf "$CASE_T"
 setup_case
 out="$(cd "$CASE_T" && env -u SHIPLOOP_MODEL_PROFILE bash "$DS" 7 2>/dev/null)"
 assert_contains "$out" 'subagent_type: "worker",' "4. with no profile the call names the worker type, as before"
 assert_not_contains "$out" 'model: "' "4. ...with no model for the default, as before"
-assert_contains "$(cat "$CASE_T/wt/t7/.dispatch-packet.md")" "Model: sonnet" "4. ...and a Model: sonnet packet, as before"
 out="$(cd "$CASE_T" && env -u SHIPLOOP_MODEL_PROFILE bash "$DS" 7 --model opus 2>/dev/null)"
 assert_contains "$out" 'model: "opus",' "4. with no profile --model opus still prints model: opus, as before"
 rm -rf "$CASE_T"

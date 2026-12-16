@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Locks govern::is_validation_ticket to the FOUR tells worker-prompt.md gives the worker
+# Locks govern::is_validation_ticket to the FOUR tells worker.md gives the worker
 # ("Validation / test / 'does X actually work' tickets"). The recognizer and the prompt had
 # drifted: the gate's inline grep matched tells 1-2 and only the "live-verif" half of tell 3, so
 # an informally-worded validation ticket was validation-required BY THE WORKER but invisible to

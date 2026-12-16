@@ -176,7 +176,7 @@ insert_text="$text"   # what actually gets inserted into $target — overridden 
 
 # ── Placement gate ─────────────────────────────────────────
 # A worker CLAIMS this lesson belongs at root (lessonPatch, not an in-PR sub-repo edit), but
-# worker-prompt.md's instruction to route sub-repo-scoped facts into the PR instead is text a
+# worker.md's instruction to route sub-repo-scoped facts into the PR instead is text a
 # worker can get wrong — and it did, in measured practice (root CLAUDE.md growing monotonically
 # across fleets). Re-derive placement from the TEXT ITSELF via govern::lesson_placement (lib/
 # common.sh); redirect the insertion target to that sub-repo's own CLAUDE.md when the evidence

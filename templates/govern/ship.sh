@@ -185,7 +185,6 @@ fi
 
 # ── PASS 2: stage + commit + (sub-repo only) push + PR ────────────────────────────────────────────
 PRS_JSON="[]"
-PR_PRIMARY_JSON="null"
 ROOT_COMMITS_JSON="[]"
 ROOT_WORKTREE_NAME="$(basename "$WORKTREE_PATH")"
 
@@ -289,9 +288,6 @@ Ticket(s): $_refs."
 
   PRS_JSON="$(jq -c --arg repo "$_pr_repo" --argjson num "$_pr_num" --arg url "$_pr_url" \
     '. + [{repo:$repo, number:$num, url:$url}]' <<<"$PRS_JSON")"
-  if [[ "$PR_PRIMARY_JSON" == "null" ]]; then
-    PR_PRIMARY_JSON="$(jq -c --arg repo "$_pr_repo" --argjson num "$_pr_num" --arg url "$_pr_url" -n '{repo:$repo, number:$num, url:$url}')"
-  fi
 done
 
 # ── report skeleton ────────────────────────────────────────────────────────────────────────────
@@ -304,6 +300,6 @@ if [[ "$(jq 'length' <<<"$ROOT_COMMITS_JSON" 2>/dev/null || echo 0)" -gt 0 ]]; t
   ROOT_SCOPE_JSON="$(jq -c --arg wt "$ROOT_WORKTREE_NAME" --argjson commits "$ROOT_COMMITS_JSON" -n '{worktree:$wt, commits:$commits}')"
 fi
 
-jq -c --argjson pr "$PR_PRIMARY_JSON" --argjson prs "$PRS_JSON" --argjson rootScope "$ROOT_SCOPE_JSON" --argjson tickets "$TICKETS_JSON" -n \
-  '{status:"resolved", pr:$pr, prs:$prs, rootScope:$rootScope, tickets:$tickets,
-    lessonPatch:null, newTickets:[], crossRefs:{overlaps:[],dependsOn:[]}, migration:null, validation:null, escalation:null}'
+jq -c --argjson prs "$PRS_JSON" --argjson rootScope "$ROOT_SCOPE_JSON" --argjson tickets "$TICKETS_JSON" -n \
+  '{status:"resolved", prs:$prs, rootScope:$rootScope, tickets:$tickets,
+    lessonPatch:null, newTickets:[], migration:null, validation:null, doneWhen:[], mainCheckout:[], escalation:null}'

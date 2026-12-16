@@ -1,11 +1,9 @@
-#!/usr/bin/env bash
-# Drift guard for the interactive worker (`.claude/agents/worker.md`).
+# Drift guard for the worker (`.claude/agents/worker.md`).
 #
-# The worker doctrine lives in ONE canonical file, governor/worker-prompt.md, and
-# `.claude/agents/worker.md` INCLUDES IT BY REFERENCE, telling the spawned worker to read
-# that file first, rather than carrying a second copy. A hand-forked copy would silently
-# re-create the drift this design exists to kill, so the assertions below fail on any sign
-# of one.
+# worker.md IS the worker doctrine: one file, no companion prompt to read, no second copy to drift
+# (worker-retry.md is generated from it, see test-retry-agents-generated.sh). Cases below pin what a
+# worker must be told, and fail on the claims that stopped being true: a consult budget that always
+# denied, a prompt file nothing fills in, a packet that no longer carries doctrine.
 #
 # Also pins permissionMode to the same default every other headless `claude` dispatch in govern
 # uses (templates/govern/sync-port.sh), so bumping one without the other is red.
@@ -25,9 +23,7 @@ done
 [ -n "$AGENTS_DIR" ] || { echo "SKIP: no .claude/agents/worker.md in either layout" >&2; exit 77; }
 
 WORKER_MD="$AGENTS_DIR/worker.md"
-PROMPT_MD="$GOVERN_PROMPTS_DIR/worker-prompt.md"
 SYNC_PORT="$(cd "$DIR/.." && pwd)/sync-port.sh"
-[ -f "$PROMPT_MD" ] || { echo "SKIP: canonical worker-prompt.md not found" >&2; exit 77; }
 [ -f "$SYNC_PORT" ] || { echo "SKIP: sync-port.sh not found at $SYNC_PORT" >&2; exit 77; }
 
 body="$(cat "$WORKER_MD")"
@@ -40,47 +36,26 @@ assert_eq "$(sed -n 's/^name: *//p' <<<"$fm")" "worker" \
 assert_eq "$([ -n "$(sed -n 's/^description: *//p' <<<"$fm")" ] && echo yes || echo no)" "yes" \
   "1b. description present"
 
-# ── 4. Single-source: the doctrine is INCLUDED, never copied ───────────────
-assert_contains "$body" "governor/worker-prompt.md" \
-  "4. worker.md points at the canonical doctrine by path"
-assert_contains "$body" "Read" \
-  "4b. worker.md instructs an actual read of it"
-
-# A hand-fork announces itself: these are worker-prompt.md's own structural landmarks and
-# output-contract keys. None of them may appear in the agent definition.
-for marker in \
-  "## 1. Scope and flow" \
-  "## 2. Context economy" \
-  "## 3. Scratchpad" \
-  "## 4. Capability posture" \
-  "## 5. Output contract" \
-  '"lessonPatch"' \
-  '"crossRefs"' \
-  '"newTickets"' \
-  "GOVERN:HANDOFF"
-do
+# ── 4. Single-source: worker.md carries the doctrine, and no file it points at ──────────────────
+assert_not_contains "$body" "worker-prompt" \
+  "4. worker.md points at no companion prompt file"
+assert_not_contains "$body" "{{" \
+  "4b. no unfilled {{...}} placeholder"
+for marker in "GOVERN:SECTION" "GOVERN:HANDOFF" "GOVERN:END" "crossRefs" "advisor-consult" "GOVERN_ADVISOR"; do
   assert_not_contains "$body" "$marker" \
-    "4c. no forked doctrine in worker.md: [$marker] lives only in worker-prompt.md"
+    "4c. worker.md carries no stale [$marker]"
 done
-
-# Every landmark above must actually still be IN the canonical file, or the check above is
-# vacuously green after a rename.
-canon="$(cat "$PROMPT_MD")"
-for marker in "## 1. Scope and flow" "## 5. Output contract" '"lessonPatch"' "GOVERN:HANDOFF"; do
-  assert_contains "$canon" "$marker" \
-    "4d. landmark [$marker] still present in worker-prompt.md (drift check is not vacuous)"
+for marker in "## 2. Scope and flow" "## 6. Output contract" '"lessonPatch"' '"doneWhen"' '"mainCheckout"' '"prs"'; do
+  assert_contains "$body" "$marker" \
+    "4d. worker.md states [$marker]"
 done
-
-# Size bound: a reference plus lane deltas, not a doctrine. If worker.md ever grows past a
-# third of the canonical prompt, someone is re-stating doctrine in it.
 w_bytes="$(wc -c < "$WORKER_MD" | tr -d ' ')"
-p_bytes="$(wc -c < "$PROMPT_MD" | tr -d ' ')"
-assert_eq "$([ "$w_bytes" -lt "$((p_bytes / 3))" ] && echo under || echo over)" "under" \
-  "4e. worker.md ($w_bytes B) stays under a third of worker-prompt.md ($p_bytes B)"
+assert_eq "$([ "$w_bytes" -lt 14000 ] && echo under || echo over)" "under" \
+  "4e. worker.md ($w_bytes B) stays small enough that doctrine plus packet is read in under 15k chars"
 
-# ── 5. Interactive-lane deltas are stated ──────────────────────────────────
+# ── 5. Lane rules are stated ───────────────────────────────────────────────
 assert_contains "$body" "npm run worktree:new" \
-  "5. self-service worktree instruction present"
+  "5. the no-packet worktree instruction is present"
 assert_contains "$body" 'isolation: "worktree"' \
   "5b. the Agent tool's worktree isolation is called out"
 assert_contains "$body" "NEVER" \
@@ -89,6 +64,22 @@ assert_contains "$body" "npm run govern:resolve --" \
   "5d. the lane bridge names govern's resolve path"
 assert_contains "$body" "queue/tickets.md" \
   "5e. the queue-bookkeeping boundary is stated"
+assert_contains "$body" "Implement the ticket's" \
+  "5f. the implement-the-proposal doctrine is stated"
+assert_contains "$body" "worktree:new -- <name> --adopt" \
+  "5g. the --adopt flag is documented"
+assert_contains "$body" "not verified fact" \
+  "5h. a prior attempt's notes are labelled unverified"
+assert_contains "$body" "command grep -r" \
+  "5i. workspace-root tree searches use command grep -r"
+assert_contains "$body" ".governor-notes.md" \
+  "5j. the scratchpad is named"
+assert_contains "$body" "one worker at a time may drive a shared browser profile" \
+  "5k. the shared browser profile rule is stated"
+assert_contains "$body" "mainCheckout" \
+  "5l. the gitignored-main-checkout exception is stated"
+assert_contains "$body" "overrides the workspace rule" \
+  "5m. that exception says it overrides the main-checkout rule"
 
 # ── 6. Capability posture matches govern's other headless dispatches ───────
 # permissionMode: worker.md declares the same default govern's other headless `claude`
@@ -127,38 +118,27 @@ assert_not_contains "$fm" "isolation:" \
 assert_not_contains "$fm" "hooks:" \
   "6i. worker.md does not declare hooks -- SubagentStop supervision is owned once, at settings.json"
 
-# ── 7. Hazard handoff reaches the worker ────────────────
-# Nothing injects a "Recorded gotchas" section into a worker's prompt for it, so worker.md must
-# tell it to run the lookup itself, on the paths it is about to touch, as an explicit step -- not
-# leave it as a passive "go read the file" pointer.
+# ── 7. Hazard lookup ────────────────
+# The packet injects gotchas only for the paths the ticket names, so worker.md must tell the worker to run
+# the lookup itself for any other path it touches.
 assert_contains "$body" "gotchas-for-paths.sh" \
   "7. worker.md instructs running the shared hazard-lookup script itself"
 GOTCHA_SCRIPT="$(cd "$DIR/.." && pwd)/gotchas-for-paths.sh"
 assert_eq "$([ -f "$GOTCHA_SCRIPT" ] && echo yes || echo no)" "yes" \
   "7b. the script worker.md points at actually exists in templates/govern"
 
-# ── 8. the consult goes UP to the advisor, and nothing ever spawns one ────
-# Nothing ever spawns an advisor: the worker asks the session that wrote its proposal. Cases 8e-8g
-# are REGRESSION tests on the ABSENCE of the old spawn-a-fresh-child instruction: re-introducing it
-# in either doctrine file turns this red.
-assert_contains "$body" "advisor-consult.sh claim" \
-  "8b. worker.md uses the same script-owned budget/ledger"
+# ── 8. the question goes UP to the advisor, with no claim step ────────────────────────────────
+assert_not_contains "$body" "claim <N>" \
+  "8a. worker.md has no consult-claim step (the channel is not budget-gated)"
 assert_contains "$body" "SendMessage" \
-  "8c. worker.md instructs messaging the advisor that dispatched it"
-assert_contains "$body" "STOP and wait" \
-  "8d. the consult BLOCKS -- explicit instruction to stop rather than proceed on a guess"
+  "8b. worker.md instructs messaging the advisor that dispatched it"
+assert_contains "$body" "STOP and" \
+  "8c. the question BLOCKS: explicit instruction to stop rather than proceed on a guess"
 assert_not_contains "$body" "spawn exactly ONE" \
-  "8e. worker.md carries no spawn-a-fresh-child instruction"
-PROMPT_BODY="$(cat "$PROMPT_MD")"
-assert_not_contains "$PROMPT_BODY" "spawn exactly ONE" \
-  "8f. worker-prompt.md carries no spawn-a-fresh-child instruction either"
-assert_not_contains "$PROMPT_BODY" "advisorModel" \
-  "8g. and names no model for one to be spawned at"
-assert_contains "$PROMPT_BODY" "escalation" \
-  "8h. worker-prompt.md's answer to an unresolvable fork is an honest escalation"
-
-# ── 9. the ticket's proposal is implemented, in worker-prompt.md ───────────
-assert_contains "$PROMPT_BODY" "Implement the ticket's" \
-  "9. worker-prompt.md states the implement-the-proposal doctrine (worker.md includes this file by reference)"
+  "8d. worker.md carries no spawn-a-fresh-child instruction"
+assert_contains "$body" "escalation" \
+  "8e. the answer to an unresolvable fork is an honest escalation"
+assert_not_contains "$body" 'subagent_type: "worker"' \
+  "8f. worker.md does not name itself as a subagent_type (worker-retry is a copy of this body)"
 
 assert_done

@@ -44,3 +44,4 @@ test-child-usage-line
 test-launcher-setup
 test-scaffold-retired-hooks
 test-fleet-monitor-stuck
+test-retry-agents-generated

@@ -110,7 +110,7 @@ for wt in "$WORKTREE_BASE"/*/; do
   # origin/main gains, even though its CONTENT landed byte-for-byte. Without this, a
   # resolved-and-deleted ticket's worktree keeps showing "unmerged" against every sub-repo
   # it touched, for as long as the worktree exists. Extract the ticket number the
-  # worker-prompt.md `t<N>`/`t<N>-<slug>` naming convention encodes, once per worktree; the
+  # worker.md `t<N>`/`t<N>-<slug>` naming convention encodes, once per worktree; the
   # per-repo loop below only downgrades an "unmerged" blocker when BOTH signals agree; the
   # ticket is gone from tickets.md (deleted = merged, per the workspace's own ticket
   # lifecycle) AND this repo's committed tree is identical to origin/main (proves the ahead

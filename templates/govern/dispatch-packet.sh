@@ -8,9 +8,10 @@
 # then writes <worktree>/.dispatch-packet.md: every named ticket's block verbatim (Proposed solution
 # and Precision included -- it IS the ticket, read straight out of queue/tickets.md, so an
 # investigator's findings folded into the proposal ride along automatically), the recorded-gotchas
-# block for every path the tickets name, each member's advisor-consult budget, the worktree path,
-# every touched sub-repo's own CLAUDE.md path, and each member's test command when its proposal
-# names one (a **Test:** field). More than one member also gets the GOVERN_BATCH_MEMBER_TURNS value.
+# block for every path the tickets name, the worktree path, every touched sub-repo's own CLAUDE.md
+# path, and governor/preferences.md in full (an "## Operator rules" section) once an answered
+# escalation has added a rule line to it. More than one member also gets the GOVERN_BATCH_MEMBER_TURNS value. The packet carries
+# per-ticket data and operator rules only; the doctrine lives in .claude/agents/worker.md.
 #
 # Prints two lines on stdout (three when a family model was named, see below): the packet path, then
 # the one-line dispatch prompt in the contract form router-posture-guard.sh also parses:
@@ -19,20 +20,17 @@
 # The `#N` stays in the prompt because the PROPOSAL GATE reads the ticket number out of it
 # (resolve_tnum) -- that gate is unchanged by this script.
 #
-# The packet records what the worker is dispatched on, so the choice is made once, here, and
-# router-posture-guard.sh holds the spawn to it. Which line that is depends on the model profile:
+# The model is chosen once, here, and carried by the printed prompt, not by the packet. Which
+# prompt line that is depends on the model profile:
 #
-#   no profile (SHIPLOOP_MODEL_PROFILE unset)  `Model: <alias>` (default sonnet; --model
-#                                              haiku|sonnet|opus), the Claude slot the Agent call
-#                                              carries. Unchanged from before profiles existed.
-#   a profile active                            `Role: <role>` (default worker, or GOVERN_WORKER_ROLE,
-#                                              or --role worker|worker-retry). The type is the
-#                                              role and the model-router mod picks the family's
-#                                              model for it at spawn. --model takes one of the
-#                                              family's PICKER models, never an alias, and adds a
-#                                              `Model: <id>` line beside Role; the printed prompt
-#                                              then starts with that same line, which is how the
-#                                              router learns the advisor's choice.
+#   no profile (SHIPLOOP_MODEL_PROFILE unset)  --model haiku|sonnet|opus (default sonnet), the
+#                                              Claude slot the Agent call carries.
+#   a profile active                            the agent type is the role (worker, or --role
+#                                              worker-retry) and the model-router mod picks the
+#                                              family's model for it at spawn. --model takes one of
+#                                              the family's PICKER models, never an alias; the
+#                                              printed prompt then starts with `Model: <id>`, which
+#                                              is how the router learns the advisor's choice.
 #
 # With a profile and --model the prompt takes a third output line: the packet path, then
 # `Model: <id>`, then the `Resolve ...` line, so the prompt is the last two lines.
@@ -109,14 +107,7 @@ WORKTREE_PATH="$WORKTREE_BASE/$NAME"
 mkdir -p "$GOVERNOR_DIR/dispatch-worktrees" 2>/dev/null || true
 printf '%s\n' "$NAME" > "$GOVERNOR_DIR/dispatch-worktrees/$PRIMARY" 2>/dev/null || true
 
-# ── 2. gather every member's advisor budget, test command, and measured paths ────────────────────
-budget_for_grade() { # stated|scoped|open|"" -> advisor-consult budget for that grade
-  case "$1" in
-    open) printf '%s' "${GOVERN_ADVISOR_PER_WORKER_OPEN:-3}" ;;
-    stated) printf '%s' "${GOVERN_ADVISOR_PER_WORKER_STATED:-1}" ;;
-    *) printf '%s' "${GOVERN_ADVISOR_PER_WORKER:-2}" ;;
-  esac
-}
+# ── 2. gather every member's measured paths ─────────────────────────────────────────────────────
 # Backticked tokens in the ticket's own **Where:** paragraph -- the same "narrow, trust the
 # author's own backticks" rule govern::overlap_nudge applies to a NAMED ticket's own paths, so a
 # vague prose mention elsewhere in the ticket never drags an unrelated hazard lookup along.
@@ -161,14 +152,7 @@ PACKET="$WORKTREE_PATH/.dispatch-packet.md"
 {
   printf '<!-- GOVERN:PACKET-CREATED %s -->\n' "$(date -u +%s)"
   printf '# Dispatch packet for %s\n\n' "$(printf '#%s, ' "${TICKET_NUMS[@]}" | sed 's/, $//')"
-  printf 'Created: %s\n' "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
   printf 'Worktree: %s\n' "$WORKTREE_PATH"
-  if [[ -z "$MODEL_PROFILE" ]]; then
-    printf 'Model: %s\n' "$MODEL_ALIAS"
-  else
-    printf 'Role: %s\n' "$WORKER_ROLE"
-    [[ -z "$MODEL_ID" ]] || printf 'Model: %s\n' "$MODEL_ID"
-  fi
   if [[ -n "$TOUCHED_REPOS" ]]; then
     for _r in $TOUCHED_REPOS; do
       if [[ -f "$WORKTREE_PATH/$_r/CLAUDE.md" ]]; then
@@ -189,12 +173,17 @@ PACKET="$WORKTREE_PATH/.dispatch-packet.md"
     else
       printf '(ticket #%s not found in %s)\n\n' "$_n" "$TICKETS_FILE"
     fi
-    _prec="$(govern::ticket_precision "$_n" "$TICKETS_FILE" || true)" # rc 3 stale / rc 2 ambiguous degrade to the scoped default
-    printf 'Advisor-consult budget for #%s: %s (grade: %s)\n\n' "$_n" "$(budget_for_grade "$_prec")" "${_prec:-scoped (default)}"
   done
 
   if [[ -n "$GOTCHAS" ]]; then
-    printf '## Recorded gotchas\n\n%s\n' "$GOTCHAS"
+    printf '## Recorded gotchas\n\n%s\n\n' "$GOTCHAS"
+  fi
+
+  # The operator's standing rules: governor/preferences.md in full, but only once an answered
+  # escalation has appended a rule line (`- (#N, DATE) ...`, see escalations-apply-answers.sh). The
+  # seed text alone is the default policy a fresh workspace ships, and adds nothing.
+  if [[ -f "$PREFERENCES_FILE" ]] && grep -qE '^- \(#[0-9]+, ' "$PREFERENCES_FILE"; then
+    printf '## Operator rules\n\n%s\n' "$(cat "$PREFERENCES_FILE")"
   fi
 } > "$PACKET"
 

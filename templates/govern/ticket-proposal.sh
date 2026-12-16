@@ -4,9 +4,8 @@
 # neither yet (absent, or still the filing-time placeholder — filing is not specifying).
 #
 # A worker's entry point into govern::ticket_proposal / govern::ticket_precision (lib/common.sh),
-# the one shared implementation. Nothing assembles a dispatch prompt on a worker's behalf, so a
-# worker subagent (.claude/agents/worker.md) runs THIS as its own first
-# step, the same pattern gotchas-for-paths.sh already established for hazard handoff.
+# the one shared implementation. The dispatch packet already carries the whole ticket block, so a
+# worker (.claude/agents/worker.md) needs this only to re-read the proposal alone.
 #
 # Usage: scripts/govern/ticket-proposal.sh <N>[part-letter] [tickets-file]
 # Prints nothing (exit 0) when the ticket has no real proposal yet — the caller must treat that as
