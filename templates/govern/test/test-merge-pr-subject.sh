@@ -20,6 +20,7 @@ BIN="$(mktemp -d)"
 cat > "$BIN/gh" <<'EOF'
 #!/usr/bin/env bash
 if [[ "$*" == *"pr view"* && "$*" == *"--json title"* ]]; then printf 'feat: clean public title\n'; exit 0; fi
+if [[ "$*" == *"pr view"* && "$*" == *"baseRefName"* ]]; then printf '%s' '{"number":42,"state":"OPEN","baseRefName":"main"}'; exit 0; fi
 exit 0
 EOF
 chmod +x "$BIN/gh"
@@ -27,9 +28,11 @@ out="$(PATH="$BIN:$PATH" GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"
 assert_contains "$out" "subject feat: clean public title" "the squash subject is the PR title, not the branch commit"
 assert_contains "$out" "gh pr merge 42" "the merge command itself is unchanged"
 
-# 2. Unreadable title → WARN + no --subject (old behavior), still exit 0.
+# 2. Unreadable title → WARN + no --subject (old behavior), still exit 0. Only the title read fails:
+# the PR view the base check needs still answers.
 cat > "$BIN/gh" <<'EOF'
 #!/usr/bin/env bash
+if [[ "$*" == *"pr view"* && "$*" == *"baseRefName"* ]]; then printf '%s' '{"number":43,"state":"OPEN","baseRefName":"main"}'; exit 0; fi
 exit 1
 EOF
 chmod +x "$BIN/gh"

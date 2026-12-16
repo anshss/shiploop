@@ -83,8 +83,8 @@ fi
 # escalations-apply-answers.sh) before touching tickets.md / the review queue / the externalized
 # ledger. Without this, this lane could race one of those writers' read-modify-write of tickets.md,
 # a real corruption path, worse now that the model is many concurrent interactive sessions on one
-# workspace rather than one loop. mkdir-mutex; reclaim a crashed holder's lock after 5min. Non-fatal
-# if busy >60s: proceed degraded, same as every other caller.
+# workspace rather than one loop. mkdir-mutex; reclaim a crashed holder's lock after 5min. Busy >60s
+# refuses before any edit, same as every other caller.
 #
 # Reentrant like govern::next_ticket_number / govern::cas_edit: escalations-apply-answers.sh's
 # approve-all and move-back dispositions already call this script with GOVERN_BOOKKEEP_LOCK_HELD=1
@@ -92,7 +92,8 @@ fi
 # mkdir mutex) would self-deadlock that caller for the full 60s timeout on every disposition.
 BK_LOCK="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
 if [[ "${GOVERN_BOOKKEEP_LOCK_HELD:-0}" != "1" ]]; then
-  govern::lock_acquire "$BK_LOCK" 60 300 || govern::log "externalize-low-tickets: bookkeep lock busy >60s, proceeding (degraded)"
+  govern::lock_acquire "$BK_LOCK" 60 300 \
+    || govern::die "externalize-low-tickets: bookkeep lock $BK_LOCK busy >60s ($(govern::lock_holder_desc "$BK_LOCK")); refusing to edit the queue without it. Re-run once the holder finishes."
   trap 'govern::lock_release "$BK_LOCK"' EXIT
   # This lane edits the tickets file and then commits it, so a file that already carries uncommitted
   # changes is refused before any edit (exit 12). A dry run commits nothing, and a caller holding the

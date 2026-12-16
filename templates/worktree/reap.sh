@@ -31,9 +31,16 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/workspace.sh
 source "$ROOT/scripts/lib/workspace.sh"
-# The squash-merge downgrade lives in a shared helper (ship.sh's per-repo skip runs the same
-# tree compare). A workspace predating the module keeps the blocking behavior: without the
-# helper the downgrade never fires, which only ever KEEPS a worktree, never deletes one.
+# Liveness, the worktree's tickets and whether they resolved come from lib/facts.sh; the squash-merge
+# downgrade lives in landed.sh (ship.sh's per-repo skip runs the same tree compare). A workspace
+# without them keeps the blocking behavior: the downgrade never fires, which only ever KEEPS a
+# worktree, never deletes one. The facts root is pinned to this checkout so an inherited
+# GOVERN_WS_ROOT cannot redirect which queue the check reads.
+if [ -f "$ROOT/scripts/govern/lib/facts.sh" ]; then
+  # shellcheck source=../govern/lib/facts.sh
+  . "$ROOT/scripts/govern/lib/facts.sh"
+  GOVERN_FACTS_WS_ROOT="$ROOT"
+fi
 if [ -f "$ROOT/scripts/govern/lib/landed.sh" ]; then
   # shellcheck source=../govern/lib/landed.sh
   . "$ROOT/scripts/govern/lib/landed.sh"
@@ -58,10 +65,11 @@ usage: $ROOT_PM run worktree:reap [-- --yes] [--strip]
 A worktree is reapable only when ALL of:
   · no live process has its cwd inside it
   · no repo has uncommitted changes
-  · no repo has commits absent from origin/main; EXCEPT the squash-merge shape: the
-    ticket named by the worktree's t<N> slug is gone from tickets.md AND that repo's
-    committed tree is byte-identical to origin/main, which together prove a squash-merge
-    severed the ancestry link rather than leaving real unlanded work
+  · no repo has commits absent from origin/main; EXCEPT the squash-merge shape: every
+    ticket the worktree's dispatch record names is resolved on origin/main AND that repo's
+    committed tree is byte-identical to origin/main, or the record's PR for that repo merged
+    carrying exactly the repo's HEAD; either proves a squash-merge severed the ancestry link
+    rather than leaving real unlanded work
 Anything unanswerable (missing checkout, failed fetch) blocks the reap.
 USAGE
       exit 0 ;;
@@ -84,10 +92,26 @@ for r in "${REPOS[@]}"; do
     git -C "$ROOT/$r" fetch -q origin 2>/dev/null || FETCH_FAILED+=("$r")
   fi
 done
+# The meta checkout's origin/main is where a ticket's resolution is read. Best-effort: a stale ref
+# can only read a ticket as still open (keep), never resolve one it has not seen.
+git -C "$ROOT" fetch -q origin main 2>/dev/null || true
 [ "${#FETCH_FAILED[@]}" -gt 0 ] && echo "  WARNING: fetch failed for: ${FETCH_FAILED[*]} — worktrees using them will be KEPT, not judged on a stale ref"
 echo
 
 human() { du -sh "$1" 2>/dev/null | awk '{print $1}'; }
+
+# rc 0 when the commits <dir> holds beyond origin/main provably landed (see the loop below).
+wt_repo_landed() { # <dir> <repo> <tickets...as one string>
+  local d="$1" r="$2" t all=1
+  [ -n "$3" ] || return 1
+  for t in $3; do
+    if declare -F govern::record_pr_landed >/dev/null 2>&1 && govern::record_pr_landed "$d" "$r" "$t"; then
+      return 0
+    fi
+    declare -F govern::branch_is_landed >/dev/null 2>&1 && govern::branch_is_landed "$d" main "$t" || all=0
+  done
+  [ "$all" -eq 1 ]
+}
 
 reapable=(); kept=()
 
@@ -102,24 +126,22 @@ for wt in "$WORKTREE_BASE"/*/; do
   # 1. LIVE — any process whose cwd is inside. Checked FIRST and reported even in a dry
   #    run, because a busy worktree is the one case where a human would otherwise reach
   #    for --yes without looking.
-  livepids="$(lsof -a +D "$wt" -d cwd 2>/dev/null | tail -n +2 | awk '{print $2}' | sort -u | tr '\n' ' ')"
+  livepids=""
+  if declare -F govern::worktree_busy >/dev/null 2>&1; then
+    livepids="$(govern::worktree_busy "$wt" | awk '{print $1}' | tr '\n' ' ')"
+  fi
   [ -n "$livepids" ] && blockers="$blockers live-session(pids: ${livepids% })"
 
-  # tickets.md awareness: a squash-merge severs SHA ancestry forever; the commit
-  # `worktree:new` branched off is never an ancestor of the squashed merge commit
-  # origin/main gains, even though its CONTENT landed byte-for-byte. Without this, a
-  # resolved-and-deleted ticket's worktree keeps showing "unmerged" against every sub-repo
-  # it touched, for as long as the worktree exists. Extract the ticket number the
-  # worker.md `t<N>`/`t<N>-<slug>` naming convention encodes, once per worktree; the
-  # per-repo loop below only downgrades an "unmerged" blocker when BOTH signals agree; the
-  # ticket is gone from tickets.md (deleted = merged, per the workspace's own ticket
-  # lifecycle) AND this repo's committed tree is identical to origin/main (proves the ahead
-  # commit's content really did land, not just a slug that happens to start with t<N> for an
-  # unrelated reason, or a ticket resolved without this repo's half actually merging).
-  ticket_num=""
-  case "$slug" in
-    t[0-9]*) ticket_num="${slug#t}"; ticket_num="${ticket_num%%-*}" ;;
-  esac
+  # Squash awareness: a squash-merge severs SHA ancestry forever; the commit `worktree:new`
+  # branched off is never an ancestor of the squashed merge commit origin/main gains, even though
+  # its CONTENT landed byte-for-byte. Without this, a resolved ticket's worktree keeps showing
+  # "unmerged" against every sub-repo it touched, for as long as the worktree exists. The tickets
+  # come from the worktree's dispatch record (never from its name); the per-repo loop below only
+  # downgrades an "unmerged" blocker on a fact that proves the commits landed.
+  wt_tickets=""
+  if declare -F govern::worktree_tickets >/dev/null 2>&1; then
+    wt_tickets="$(govern::worktree_tickets "$slug" | tr '\n' ' ')"
+  fi
 
   # 2/3. Per repo: uncommitted work, and commits not on origin/main. The list is REPOS
   #      *plus the meta worktree root itself* — sizing this loop by the sub-repo name
@@ -149,13 +171,10 @@ for wt in "$WORKTREE_BASE"/*/; do
     if [ -z "$ahead" ]; then
       blockers="$blockers ancestry-unknown($label)"
     elif [ "$ahead" -gt 0 ]; then
-      # The downgrade runs only when BOTH signals agree (the shared landed.sh helper):
-      # the ticket named by the t<N> slug is gone from tickets.md AND this repo's
-      # committed tree is byte-identical to origin/main. The ticket file is passed
-      # explicitly so an inherited GOVERN_TICKETS_FILE cannot redirect the check.
-      if govern::branch_is_landed "$d" main "$ticket_num" "$ROOT/queue/tickets.md"; then
-        : # ticket resolved+deleted and this repo's tree matches origin/main exactly ;
-          # a squash-merge ancestry artifact, not real unlanded work
+      # Landed when every recorded ticket is resolved and this repo's tree matches origin/main
+      # (landed.sh), or when the record's PR for this repo merged carrying exactly this HEAD.
+      if wt_repo_landed "$d" "$r" "$wt_tickets"; then
+        : # a squash-merge ancestry artifact, not real unlanded work
       else
         blockers="$blockers unmerged($label:$ahead)"
       fi

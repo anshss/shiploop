@@ -47,13 +47,15 @@ start_named() { # <cwd> → sets LAST_PID (runs in the test's own shell so SPAWN
 # ══ (a) function level: the shipped kill_worktree_cwd_procs ═══════════════════════════
 RM="$DIR/../../worktree/rm.sh"
 FN="$(mktemp)"
-awk '/^procs_with_cwd_under\(\) \{/{f=1} f{print} f&&/^}$/{exit}' "$RM" > "$FN"
-awk '/^kill_worktree_cwd_procs\(\) \{/{f=1} f{print} f&&/^}$/{exit}' "$RM" >> "$FN"
+awk '/^kill_worktree_cwd_procs\(\) \{/{f=1} f{print} f&&/^}$/{exit}' "$RM" > "$FN"
 grep -q 'kill_worktree_cwd_procs' "$FN" || { printf 'FAIL - could not extract cwd-kill functions from %s\n' "$RM"; exit 1; }
 # The allowlist default lives OUTSIDE the two functions in rm.sh; under `set -u` an
 # unbound STACK_KILL_NAMES would abort this whole test silently, so set the same
 # default the script itself declares before sourcing the extracted functions.
 STACK_KILL_NAMES="${STACK_KILL_NAMES:-node tsx npm npx next go air esbuild vite}"
+# The process scan the kill pass reads is govern::worktree_busy (lib/facts.sh), the one liveness test.
+# shellcheck source=../lib/facts.sh
+source "$DIR/../lib/facts.sh"
 # shellcheck disable=SC1090
 source "$FN"
 
@@ -97,6 +99,7 @@ mkdir -p "$T/scripts/worktree/lib" "$T/scripts/lib" "$T/alpha"
 cp "$DIR/../../worktree/new.sh" "$T/scripts/worktree/new.sh"
 cp "$DIR/../../worktree/rm.sh" "$T/scripts/worktree/rm.sh"
 cp "$DIR/../../worktree/lib/registry.sh" "$T/scripts/worktree/lib/registry.sh"
+mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
 cp "$DIR/../../worktree/lib/base-ref.sh" "$T/scripts/worktree/lib/base-ref.sh"
 cat > "$T/scripts/lib/workspace.sh" <<EOF
 ROOT_PM=npm

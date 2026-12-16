@@ -42,12 +42,15 @@
 #      product-judgment call the worker must never make for itself.
 #   5. Await CI + merge EVERY PR the report names (.pr + .prs[]), via the EXISTING await-ci.sh /
 #      merge-pr.sh — never reimplemented here. merge-pr.sh's exit code is honoured exactly:
-#        0 merged · 2 human-merge/PR-only · 3 CI red/pending · 4 CI unverifiable ·
-#        5 external-PR-blocked · 6 left-open (GOVERN_AUTONOMY observe/pr-only)
+#        0 merged · 2 human-merge/PR-only · 3 CI red/pending · 4 CI or PR state unverifiable ·
+#        5 external-PR-blocked · 6 left-open (GOVERN_AUTONOMY observe/pr-only) ·
+#        7 stale-pr-head · 8 wrong-base · 9 ci-refused-account
 #      rc 2 and rc 6 are LEFT OPEN BY DESIGN, not refusals: the PR is deliberately not this
 #      harness's to merge, so the ticket still lands with the PR surfaced in the history note,
-#      and books it resolved. rc 3/4/5 (and anything unexpected) mean the PR is not
+#      and books it resolved. rc 3/4/5/7/8 (and anything unexpected) mean the PR is not
 #      known-good: do NOT land, print what happened and why, exit non-zero so the session can act.
+#      rc 9 (GitHub refused the CI jobs for an account reason before they ran) PARKS the ticket
+#      naming that refusal, exit 3: no code change fixes it, so it is never reported as red CI.
 #      On rc 3, also print ci-log.sh's bounded excerpt of the failing run on stderr, alongside the
 #      refusal, so the reader gets the actual failure instead of re-dispatching blind to find
 #      it. ci-log.sh is fail-open, so this never changes the refusal itself.
@@ -96,6 +99,8 @@
 #                 merge; this check is the defense-in-depth backstop at landing time.
 #        exit 15: booked nothing: no land-resolution call succeeded (every group member
 #                 parked/failed), so no "resolved" history row and no "landed" print.
+#        exit 16: the resolve commit is on local main but land-resolution.sh could not push it to
+#                 origin/main (its exit 10): origin still shows the ticket open until reconciled.
 #      After the landing succeeds (step 7), the report's ROOT-level lessonPatch is applied by the
 #      split-off lesson-route.sh, which commits the lesson as its own commit. A routing failure
 #      (e.g. an at-budget appendix refusal) is PRINTED to the caller — loud, at resolve's own
@@ -103,9 +108,10 @@
 #      landing already happened, so the ticket stays booked and the lesson is re-applied by hand
 #      or on a --no-merge re-run.
 #   8. Worker-boundary cleanup that belongs wherever a worker's resolution actually lands: tear down
-#      the ticket's worktree (the name
-#      dispatch-packet.sh stamped, then rootScope.worktree, then ticket-$N / t$N, then the merged
-#      PR's headRefName).
+#      the ticket's worktree (its dispatch record, else the report's rootScope.worktree). A worktree
+#      with a live process inside is KEPT and the process named; `worktree:rm --sweep` takes it
+#      once it is idle. The report's PRs are copied into the record first, so a kept worktree's
+#      record still says which PRs merged.
 #   9. Record the outcome into ticket-history.jsonl, in the
 #      {ticket,run,status,ts} shape every reader expects.
 #
@@ -371,7 +377,7 @@ elif [[ -n "$pr_lines" ]]; then
   while IFS=$'\t' read -r _mrepo _mnum _murl; do
     [[ -n "$_mrepo" && -n "$_mnum" ]] || continue
     set +e
-    "$DIR/merge-pr.sh" "$_mrepo" "$_mnum"
+    "$DIR/merge-pr.sh" "$_mrepo" "$_mnum" "$N"
     _mrc=$?
     set -e
     case "$_mrc" in
@@ -441,11 +447,20 @@ elif [[ -n "$pr_lines" ]]; then
         rt_print_ci_excerpt "$_mrepo" "$_mnum"
         ALL_MERGED=0
         ;;
-      4) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: CI state could not be verified (gh network/auth/rate-limit/5xx). Investigate, then re-run." >&2; ALL_MERGED=0 ;;
+      4) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: CI or PR state could not be verified (gh network/auth/rate-limit/5xx). Investigate, then re-run." >&2; ALL_MERGED=0 ;;
       5) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: external-PR safety guard blocked it (not this governor's own PR/branch). Merge it by hand via gh/web if trusted, then re-run with --no-merge." >&2; ALL_MERGED=0 ;;
+      7) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: stale-pr-head: the PR's head is not the head of the worker's branch in its worktree (commits made after the last push would not land). Re-ship from the worktree (govern:ship), then re-run." >&2; ALL_MERGED=0 ;;
+      8) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: wrong-base: the PR targets a branch other than the expected base (the dispatch record's, else the sub-repo's default). Retarget it (gh api -X PATCH repos/<owner>/<repo>/pulls/$_mnum -f base=<branch>), then re-run." >&2; ALL_MERGED=0 ;;
+      9) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: ci-refused-account: GitHub refused the CI jobs before they ran (zero steps, no log: billing or a spending limit on the account). Not a code failure: fix the account, re-run CI, then re-run resolve." >&2
+         CI_REFUSED="${CI_REFUSED:-}${CI_REFUSED:+, }$_mrepo#$_mnum"; ALL_MERGED=0 ;;
       *) echo "resolve-ticket #$N: $_mrepo#$_mnum — merge-pr.sh exited $_mrc (unexpected)." >&2; ALL_MERGED=0 ;;
     esac
   done <<< "$pr_lines"
+  if [[ -n "${CI_REFUSED:-}" ]]; then
+    echo "resolve-ticket #$N: PARKED: CI refused for an account reason on $CI_REFUSED (billing / spending limit). Nothing was merged or landed." >&2
+    rt_record_history parked "ci refused for an account reason (billing/spending limit) on $CI_REFUSED: not a code failure"
+    exit 3
+  fi
   if [[ "$ALL_MERGED" != "1" ]]; then
     echo "resolve-ticket #$N: a PR is not known-good, NOT landing the resolution. A refusal above is information, not a failure of this script: fix it (or merge by hand), then re-run." >&2
     exit 5
@@ -605,19 +620,21 @@ fi
 # The ticket's worktree still exists at landing time (step 6 tears it down), and cited evidence files
 # live in it untracked. Hand its path to land-resolution.sh so the validation record copies them into
 # the tracked sink first. No worktree found (already removed, a --no-merge re-run): nothing is passed.
+# rt_ticket_worktree: the ticket's worktree as "name<TAB>path": its dispatch record first, else the
+# report's own rootScope.worktree (the one name a root-scope-only worker states itself). Empty when
+# neither resolves to a registered directory.
+rt_ticket_worktree() {
+  local name path
+  if govern::ticket_worktree "$N" 2>/dev/null; then return 0; fi
+  name="$(jq -r '.rootScope.worktree // ""' <<<"$report" 2>/dev/null || true)"
+  [[ -n "$name" ]] || return 0
+  govern::_facts_registry 2>/dev/null || return 0
+  path="$(wt_registry_path_for "$name" 2>/dev/null || true)"
+  [[ -n "$path" && -d "$path" ]] && printf '%s\t%s\n' "$name" "$path"
+  return 0
+}
 if [[ -z "${GOVERN_EVIDENCE_ROOT:-}" ]]; then
-  _ev_lib="$WS_ROOT/scripts/worktree/lib/registry.sh"
-  [[ -f "$_ev_lib" ]] && source "$_ev_lib"
-  _ev_path=""
-  if declare -F wt_registry_path_for >/dev/null 2>&1; then
-    for _ev_name in "$(cat "$GOVERNOR_DIR/dispatch-worktrees/$N" 2>/dev/null || true)" \
-                    "$(jq -r '.rootScope.worktree // ""' <<<"$report" 2>/dev/null || true)" "ticket-$N" "t$N"; do
-      [[ -n "$_ev_name" ]] || continue
-      _ev_path="$(wt_registry_path_for "$_ev_name" 2>/dev/null || true)"
-      [[ -n "$_ev_path" && -d "$_ev_path" ]] && break
-      _ev_path=""
-    done
-  fi
+  _ev_path="$(rt_ticket_worktree | cut -f2)"
   [[ -z "$_ev_path" ]] || export GOVERN_EVIDENCE_ROOT="$_ev_path"
 fi
 _group_tickets_n="$(jq -r '(.tickets // []) | length' <<<"$report" 2>/dev/null || echo 0)"
@@ -654,7 +671,12 @@ if [[ "$_is_group" -eq 1 ]]; then
       resolved)
         _lreport="$_group_stripped_report"
         [[ "$_gt" == "$N" ]] && _lreport="$report"
-        if ! printf '%s' "$_lreport" | "$DIR/land-resolution.sh" "$_gt"; then
+        _gland_rc=0
+        printf '%s' "$_lreport" | "$DIR/land-resolution.sh" "$_gt" || _gland_rc=$?
+        if [[ "$_gland_rc" -eq 10 ]]; then
+          echo "resolve-ticket #$N: group member #$_gt's resolve commit is on local main but its push to origin/main failed. Reconcile ('git pull --rebase origin main && git push') before the next ticket." >&2
+          exit 16
+        elif [[ "$_gland_rc" -ne 0 ]]; then
           echo "resolve-ticket #$N: land-resolution.sh failed for group member #$_gt, ticket NOT bookkept. Check the error above and retry." >&2
           exit 8
         fi
@@ -675,6 +697,9 @@ else
   if [[ "$_land_rc" -eq 12 ]]; then
     echo "resolve-ticket #$N: PR merged; queue not booked: the tickets file gained uncommitted changes after the pre-flight. Clean it, then re-run resolve-ticket.sh $N --no-merge with the same report." >&2
     exit 12
+  elif [[ "$_land_rc" -eq 10 ]]; then
+    echo "resolve-ticket #$N: PR merged and the resolve commit is on local main, but its push to origin/main failed: origin still shows the ticket open. Reconcile ('git pull --rebase origin main && git push') before the next ticket." >&2
+    exit 16
   elif [[ "$_land_rc" -ne 0 ]]; then
     echo "resolve-ticket #$N: land-resolution.sh failed, ticket NOT bookkept. Check the error above and retry." >&2
     exit 8
@@ -695,45 +720,23 @@ fi
 
 # ── 6. Worker-boundary cleanup that belongs wherever a resolution lands: worktree teardown. ──
 if [[ -z "${GOVERN_WORKTREE_CMD:-}" ]]; then
-  # Resolve which worktree we're about to tear down via a NON-destructive registry lookup FIRST, so
-  # we can inspect it for unreported commits before rm.sh --force ever runs (the safety net below).
-  # Priority: the name dispatch-packet.sh stamped when it created the worktree (the deterministic
-  # answer for a packet-dispatched ticket, read back instead of guessed), then the report's own
-  # rootScope.worktree (the ONLY signal available when a root-scope-only ticket has no PR to derive
-  # a name from), then the two naming conventions (ticket-$N, packet t$N), then the merged
-  # PR's own headRefName. `wt_registry_path_for` fails closed (empty path) when the lookup helper
-  # isn't present or the name isn't registered, so a miss here is "not found", never a hard error.
-  _wt_registry_lib="$WS_ROOT/scripts/worktree/lib/registry.sh"
-  [[ -f "$_wt_registry_lib" ]] && source "$_wt_registry_lib"
-  _wt_stamp="$GOVERNOR_DIR/dispatch-worktrees/$N"
-  _wt_name="$(cat "$_wt_stamp" 2>/dev/null || true)"
-  _wt_path=""
-  [[ -n "$_wt_name" ]] && _wt_path="$(wt_registry_path_for "$_wt_name" 2>/dev/null || true)"
-  if [[ -z "$_wt_path" ]]; then
-    _wt_name="$(jq -r '.rootScope.worktree // ""' <<<"$report" 2>/dev/null || true)"
-    [[ -n "$_wt_name" ]] && _wt_path="$(wt_registry_path_for "$_wt_name" 2>/dev/null || true)"
-  fi
-  if [[ -z "$_wt_path" ]]; then
-    _wt_path="$(wt_registry_path_for "ticket-$N" 2>/dev/null || true)"
-    [[ -n "$_wt_path" ]] && _wt_name="ticket-$N"
-  fi
-  if [[ -z "$_wt_path" ]]; then
-    _wt_path="$(wt_registry_path_for "t$N" 2>/dev/null || true)"
-    [[ -n "$_wt_path" ]] && _wt_name="t$N"
-  fi
-  if [[ -z "$_wt_path" ]]; then
-    while IFS=$'\t' read -r _wrepo _wnum _wurl; do
-      [[ -n "$_wrepo" && -n "$_wnum" ]] || continue
-      _cand="$(gh pr view "$_wnum" --repo "$(govern::repo_slug "$_wrepo")" --json headRefName -q '.headRefName' 2>/dev/null || true)"
-      [[ -n "$_cand" ]] || continue
-      _cand_path="$(wt_registry_path_for "$_cand" 2>/dev/null || true)"
-      if [[ -n "$_cand_path" ]]; then _wt_name="$_cand"; _wt_path="$_cand_path"; break; fi
-    done <<< "$pr_lines"
-  fi
+  # Which worktree: the ticket's dispatch record, else the report's rootScope.worktree (the ONLY
+  # signal a root-scope-only ticket with no packet carries). A non-destructive lookup first, so the
+  # worktree can be inspected before rm.sh --force ever runs.
+  _wt_name=""; _wt_path=""
+  IFS=$'\t' read -r _wt_name _wt_path < <(rt_ticket_worktree) || true
 
   if [[ -z "$_wt_path" ]]; then
-    echo "resolve-ticket #$N: no registered worktree found (checked the dispatch stamp, rootScope.worktree, ticket-$N, t$N, and the PR's head branch); nothing to tear down here, clean up manually if one exists under another name." >&2
+    echo "resolve-ticket #$N: no worktree on record for #$N (no dispatch record, no rootScope.worktree); nothing to tear down here, clean up manually if one exists under another name." >&2
   else
+    # The PR link's one owner is the report; copy it into the record so a worktree kept below still
+    # tells worktree:rm --sweep which PRs merged (git ancestry cannot, after a squash).
+    _rep_prs="$(govern::report_prs_json - <<<"$report")"
+    if govern::ticket_record "$N" >/dev/null 2>&1 && [[ "$_rep_prs" != "[]" ]]; then
+      wt_registry_with_lock wt_registry_ticket_set_prs "$N" "$_rep_prs" >/dev/null 2>&1 \
+        || echo "resolve-ticket #$N: note: could not copy the report's PRs into the dispatch record" >&2
+    fi
+
     # Safety net: a worker that forgot to report root-scope commits must not lose them silently to
     # the teardown below. Compare the worktree's commits ahead of local main against what
     # rootScope.commits named; leave the worktree INTACT (never --force it) if anything is
@@ -754,16 +757,19 @@ if [[ -z "${GOVERN_WORKTREE_CMD:-}" ]]; then
       done < <(git -C "$_wt_path" rev-list main..HEAD 2>/dev/null || true)
     fi
     _wt_unreported="${_wt_unreported# }"
+    # A process running inside the worktree (a long job the worker started, a shell) loses its
+    # directory, and whatever it was doing, the moment rm.sh removes it. Keep the worktree instead and
+    # name the process; worktree:rm --sweep removes it once nothing runs there.
+    _wt_busy="$(govern::worktree_busy "$_wt_path" 2>/dev/null || true)"
     if [[ -n "$_wt_unreported" ]]; then
       echo "resolve-ticket #$N: worktree '$_wt_name' has commit(s) not reachable from local main and not named in rootScope.commits ($_wt_unreported) — refusing to tear it down. Recover them by hand from $_wt_path, then run 'npm run worktree:rm -- $_wt_name --force' yourself once they're safe." >&2
+    elif [[ -n "$_wt_busy" ]]; then
+      echo "resolve-ticket #$N: worktree '$_wt_name' kept: a process is running inside $_wt_path ($(printf '%s' "$_wt_busy" | awk '{printf "%spid %s (%s)", sep, $1, $2; sep=", "}')). The ticket is landed; 'npm run worktree:rm -- --sweep' removes the worktree once it is idle." >&2
     else
       ( cd "$WS_ROOT" && bash "$WS_ROOT/scripts/worktree/rm.sh" "$_wt_name" --force >/dev/null 2>&1 ) \
         || echo "resolve-ticket #$N: worktree:rm $_wt_name failed — clean up manually" >&2
     fi
   fi
-  # The stamp has served its purpose once this resolve decided a teardown: remove it so a stale
-  # entry can never steer a LATER resolve of the same number (a re-dispatch rewrites it anyway).
-  rm -f "$_wt_stamp" 2>/dev/null || true
 fi
 
 # ── 7. Record the outcome into the cross-run history ──────────────────────────────────────────

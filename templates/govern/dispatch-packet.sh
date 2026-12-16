@@ -101,11 +101,18 @@ govern::log "creating worktree '$NAME' (or adopting it if a prior dispatch alrea
 bash "$WT_NEW" "$NAME" --adopt 1>&2 || govern::die "worktree:new failed for '$NAME'"
 WORKTREE_PATH="$WORKTREE_BASE/$NAME"
 [[ -d "$WORKTREE_PATH" ]] || govern::die "expected worktree at $WORKTREE_PATH after worktree:new, found nothing"
-# Stamp the slug under the governor state so resolve-ticket.sh tears this worktree down by the name
-# dispatch actually used, instead of guessing among naming conventions when the report omits
-# rootScope.worktree. Best-effort: a failed write degrades resolve to its registry probes.
-mkdir -p "$GOVERNOR_DIR/dispatch-worktrees" 2>/dev/null || true
-printf '%s\n' "$NAME" > "$GOVERNOR_DIR/dispatch-worktrees/$PRIMARY" 2>/dev/null || true
+# One dispatch record per named ticket in the worktree registry: the worktree, the branch every
+# sub-repo checkout carries, and the base it was cut from (empty: each sub-repo's default branch).
+# resolve, merge-pr, worktree:rm, worktree:reap and status read the ticket's worktree from here, so
+# a record that cannot be written stops the dispatch instead of leaving a worktree nothing can find.
+# shellcheck source=../worktree/lib/registry.sh
+source "$WS_ROOT/scripts/worktree/lib/registry.sh" || govern::die "worktree registry library failed to load; no dispatch record written"
+_rec_now="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+for _t in "${TICKET_NUMS[@]}"; do
+  _rec="$(jq -cn --argjson t "$_t" --argjson p "$PRIMARY" --arg w "$NAME" --arg path "$WORKTREE_PATH" --arg now "$_rec_now" \
+    '{ticket: $t, primary: $p, worktree: $w, path: $path, branch: $w, base: "", prs: [], createdAt: $now}')"
+  wt_registry_with_lock wt_registry_ticket_put "$_rec" || govern::die "could not write the dispatch record for #$_t"
+done
 
 # ── 2. gather every member's measured paths ─────────────────────────────────────────────────────
 # Backticked tokens in the ticket's own **Where:** paragraph -- the same "narrow, trust the

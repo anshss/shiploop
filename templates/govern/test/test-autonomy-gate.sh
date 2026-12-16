@@ -19,22 +19,30 @@ mk_ws_stub "$T"
 mkdir -p "$T/queue" 2>/dev/null || true   # alpha auto-mergeable, web human-merge; sets NO GOVERN_AUTONOMY (the backward-compat case)
 
 # ── A. merge-pr.sh gate (unchanged) ─────────────────────────────────────────────────────────────
+# gh stub for the merges that get past the gate: the base check reads the PR view (open, base main).
+mkdir -p "$T/ghbin"
+cat > "$T/ghbin/gh" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$*" == *"pr view"* && "$*" == *"baseRefName"* ]]; then printf '%s' '{"number":42,"state":"OPEN","baseRefName":"main"}'; exit 0; fi
+exit 0
+EOF
+chmod +x "$T/ghbin/gh"
 # Backward compat: knob ABSENT → treated as auto → merges (echo mode prints the merge, exit 0).
 set +e
-out="$(GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; code=$?
+out="$(PATH="$T/ghbin:$PATH" GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; code=$?
 set -e
 assert_eq "$code" "0" "GOVERN_AUTONOMY absent → auto (backward compat): alpha merges (exit 0)"
 assert_contains "$out" "gh pr merge 42" "absent-knob echo mode still prints the merge command"
 
 # Explicit auto → same.
 set +e
-out_a="$(GOVERN_AUTONOMY=auto GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; code_a=$?
+out_a="$(PATH="$T/ghbin:$PATH" GOVERN_AUTONOMY=auto GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; code_a=$?
 set -e
 assert_eq "$code_a" "0" "GOVERN_AUTONOMY=auto: alpha merges (exit 0)"
 
 # pr-only → refused with exit 6 + a clear autonomy log line, NOT the merge command.
 set +e
-out_p="$(GOVERN_AUTONOMY=pr-only GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; code_p=$?
+out_p="$(PATH="$T/ghbin:$PATH" GOVERN_AUTONOMY=pr-only GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; code_p=$?
 set -e
 assert_eq "$code_p" "6" "GOVERN_AUTONOMY=pr-only: merge refused with distinct exit 6"
 assert_contains "$out_p" "GOVERN_AUTONOMY=pr-only" "pr-only refusal names the autonomy mode"
@@ -44,13 +52,13 @@ else printf 'ok   - %s\n' "pr-only does NOT run the merge command"; fi
 
 # observe → also refused with exit 6.
 set +e
-out_o="$(GOVERN_AUTONOMY=observe GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; code_o=$?
+out_o="$(PATH="$T/ghbin:$PATH" GOVERN_AUTONOMY=observe GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; code_o=$?
 set -e
 assert_eq "$code_o" "6" "GOVERN_AUTONOMY=observe: merge refused with distinct exit 6"
 
 # An unrecognized value fails SAFE to auto (never silently disables a configured install on a typo).
 set +e
-out_x="$(GOVERN_AUTONOMY=bogus GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; code_x=$?
+out_x="$(PATH="$T/ghbin:$PATH" GOVERN_AUTONOMY=bogus GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; code_x=$?
 set -e
 assert_eq "$code_x" "0" "unrecognized GOVERN_AUTONOMY degrades to auto (fail-safe): merges"
 
@@ -62,6 +70,7 @@ mkdir -p "$T/bin/lib" "$T/queue"
 
 cp "$RT" "$T/bin/resolve-ticket.sh"
 cp "$DIR/../lib/common.sh" "$T/bin/lib/common.sh"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/bin/lib/"  # common.sh sources both
 [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$T/bin/lib/"
 
 LANDED="$T/landed.log"

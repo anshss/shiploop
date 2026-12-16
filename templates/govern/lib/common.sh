@@ -28,6 +28,16 @@ source "$WS_ROOT/scripts/lib/workspace.sh"
 # probes for the function before calling it, so absence degrades to today's always-spawn path.
 [[ -f "$GOVERN_LIB_DIR/pregate.sh" ]] && source "$GOVERN_LIB_DIR/pregate.sh"
 
+# The lock primitive (claim, stale reclaim, wait, release), shared with the worktree registry's
+# slot-allocation lock. A missing lock.sh leaves govern::lock_acquire undefined, and every caller
+# refuses to proceed when it cannot take its lock, so the absence fails loudly rather than unlocked.
+[[ -f "$GOVERN_LIB_DIR/lock.sh" ]] && source "$GOVERN_LIB_DIR/lock.sh"
+
+# Facts about PRs, CI, worktrees and tickets, each with one owner (pr_state, ci_state, pr_head_is,
+# pr_base_is, worktree_busy, ticket_worktree, ticket_resolved). The worktree scripts source the
+# same file directly.
+[[ -f "$GOVERN_LIB_DIR/facts.sh" ]] && source "$GOVERN_LIB_DIR/facts.sh"
+
 # Landed-branch check (squash-merge awareness), shared with the worktree reaper. Same
 # existence guard: a workspace scaffolded before this module shipped simply runs without it.
 [[ -f "$GOVERN_LIB_DIR/landed.sh" ]] && source "$GOVERN_LIB_DIR/landed.sh"
@@ -452,91 +462,6 @@ govern::norm_disposition() { # raw -> canonical|""
   esac
 }
 
-# ── concurrency primitives (safe parallel govern drivers on disjoint tickets) ──
-# mkdir is atomic on POSIX, so an empty dir is a portable mutex. The holder pid is recorded
-# INSIDE the lock dir so stale reclaim is PID-liveness-aware: a lock whose holder is still
-# alive is NEVER stolen, even if its mtime clock-ages past the stale window (a genuine ticket
-# can run > default stale window: worker + await-ci + CI-fix re-dispatch + conflict-resolve).
-# Only when the recorded holder pid is DEAD (crashed driver) or the pid file is missing do
-# we fall back to the mtime stale window as a backstop.
-# Portable mtime in epoch seconds. ONE hardened copy — the `stat -c %Y || stat -f %m` idiom was
-# open-coded in three places, one of which had neither guard below.
-#
-# GNU stat first (Linux, CI), then BSD stat (macOS). Order matters, and BOTH guards are
-# load-bearing: on GNU stat, `stat -f %m file` treats `-f` as --file-system and prints multi-line
-# "File: …" noise on STDOUT while exiting non-zero — so a BSD-first order would "succeed" with
-# garbage on Linux, and even in this order a partial stdout can leak through and be concatenated
-# with the fallback's numeric output, poisoning any arithmetic downstream. Hence: strip non-digits,
-# and default to 0 rather than returning empty (an empty value turns `$(( now - m ))` into a syntax
-# error under `set -e`, which aborts the caller with no message).
-govern::mtime() { # <path> -> epoch seconds, or 0 when unavailable
-  local m; m="$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0)"
-  m="${m//[!0-9]/}"; [[ -n "$m" ]] || m=0
-  printf '%s' "$m"
-}
-# An unavailable mtime (govern::mtime prints 0: the lock was released between the caller's failed
-# mkdir and this check, or is unreadable) must read as age 0. "now minus 0" is decades, which would
-# judge a vanished lock stale and let the caller rm -rf a path another actor has just re-created.
-govern::_lock_age() { # lockdir -> seconds since mtime (0 if absent)
-  local m; m="$(govern::mtime "$1")"
-  [[ "$m" -gt 0 ]] || { echo 0; return 0; }
-  echo $(( $(date +%s) - m ))
-}
-# Read the holder pid recorded inside a claim/bookkeep lock dir. Returns "" when absent
-# (a pre-#pid-liveness lock or a partial write from a killed acquire).
-govern::_lock_holder_read() { # lockdir -> pid|""
-  [[ -f "$1/holder" ]] || return 0
-  tr -dc '0-9' < "$1/holder" 2>/dev/null || true
-}
-# Claim a lock: create the dir, then create its `holder` file with noclobber, which the shell opens
-# O_EXCL. mkdir alone is not trusted as the exclusion point: a mkdir that is not itself exclusive
-# (observed with a Rust coreutils mkdir on a CI runner) can exit 0 for two racers on one path, and
-# both would then hold the lock. Exactly one racer can create the holder file, so exactly one wins; a
-# loser leaves the dir alone (the winner owns it) and reports the lock as held. Returns 0 claimed.
-# The holder file is stamped with the pid of the shell that is claiming, never `$$`: `$$` keeps
-# the top-level ancestor's pid even inside a subshell, so a claim taken by a subshell recorded its
-# still-living ancestor and govern::_lock_holder_dead saw the lock as alive for as long as the
-# ancestor ran. The noclobber-create subshell execs sh, so the recorded pid is that of the process
-# which launched it: the claiming shell's own pid, visible even inside a subshell where `$$`
-# cannot see it. `sh` is used rather than `$BASHPID` because bash 3.2, the system bash on macOS,
-# predates BASHPID and this must run on a stock machine. Consume only by redirection: a command
-# substitution would fork its own transient subshell and stamp that pid, which is dead before the
-# claim is ever checked.
-govern::_lock_stamp_holder() { # lockdir
-  ( set -C; exec sh -c 'echo "$PPID"' > "$1/holder" ) 2>/dev/null || return 1
-  return 0
-}
-govern::_lock_claim() { # lockdir
-  mkdir "$1" 2>/dev/null || return 1
-  govern::_lock_stamp_holder "$1" || return 1
-  return 0
-}
-# Is a lock reclaimable? Yes iff no holder pid is recorded (mtime fallback) OR the recorded
-# pid is dead. Callers gate an mtime-stale reclaim on this so a LIVE holder is never stolen.
-govern::_lock_holder_dead() { # lockdir -> 0 (dead / no holder), 1 (alive)
-  local hpid; hpid="$(govern::_lock_holder_read "$1")"
-  [[ -n "$hpid" ]] || return 0
-  kill -0 "$hpid" 2>/dev/null && return 1 || return 0
-}
-# Remove a stale lock. Two waiters that both judged one lock stale must not both remove it: the
-# second rm -rf would delete the fresh lock the first waiter's successor just claimed. So removal is
-# serialized behind a short-lived `<lock>.reclaim` claim (same exclusive primitive), and the
-# dead-holder and age checks are repeated INSIDE it, against whatever the lock is by then. A waiter
-# that cannot take the reclaim claim returns 1 and goes back to its normal retry. A `.reclaim` left
-# by a reclaimer that died is itself removed once its mtime is readable and older than 60s.
-# Returns 0 when this call removed the stale lock.
-govern::_lock_reclaim() { # lockdir stale_s
-  local lock="$1" stale="$2" rl="$1.reclaim" ret=1 m
-  m="$(govern::mtime "$rl")"
-  if [[ "$m" -gt 0 && $(( $(date +%s) - m )) -gt 60 ]]; then rm -rf "$rl" 2>/dev/null || true; fi
-  govern::_lock_claim "$rl" || return 1
-  if govern::_lock_holder_dead "$lock" && [[ "$(govern::_lock_age "$lock")" -gt "$stale" ]]; then
-    rm -rf "$lock" 2>/dev/null || true
-    ret=0
-  fi
-  rm -rf "$rl" 2>/dev/null || true
-  return "$ret"
-}
 # Parse a YYYY-MM-DD date into epoch seconds, portably across BSD (macOS) and GNU date.
 # Prints the epoch on success; returns 1 (prints nothing) on a malformed/empty date.
 govern::date_to_epoch() { # YYYY-MM-DD -> epoch
@@ -548,34 +473,6 @@ govern::date_to_epoch() { # YYYY-MM-DD -> epoch
   # caller's now-capture (slow under load). GNU date already parses to midnight.
   date -j -f "%Y-%m-%d %H:%M:%S" "$d 00:00:00" +%s 2>/dev/null || date -d "$d" +%s 2>/dev/null
 }
-# Blocking acquire: spin up to timeout_s. Returns 0 acquired, 1 timed out. Caller releases.
-# Reclaims a stale lock ONLY when the recorded holder pid is dead (or missing) AND mtime is
-# past the stale window — never steals from a still-alive holder.
-govern::lock_acquire() { # lockdir [timeout_s=60] [stale_s=300]
-  local lock="$1" timeout="${2:-60}" stale="${3:-300}" waited=0
-  mkdir -p "$(dirname "$lock")" 2>/dev/null || true
-  while ! govern::_lock_claim "$lock"; do
-    if govern::_lock_holder_dead "$lock" && [[ "$(govern::_lock_age "$lock")" -gt "$stale" ]]; then
-      govern::_lock_reclaim "$lock" "$stale" && continue
-    fi
-    sleep 1; waited=$((waited+1)); [[ "$waited" -ge "$timeout" ]] && return 1
-  done
-  return 0
-}
-# Non-blocking try: claim once. Returns 0 claimed, 1 held by a live other holder.
-# Default stale raised to worst-case ticket wall-clock so an unheartbeated long ticket doesn't
-# false-trip; the pid-liveness check above the mtime fallback is the LOAD-BEARING invariant here.
-govern::lock_try() { # lockdir [stale_s=18000]
-  local lock="$1" stale="${2:-18000}"
-  mkdir -p "$(dirname "$lock")" 2>/dev/null || true
-  if govern::_lock_claim "$lock"; then return 0; fi
-  if govern::_lock_holder_dead "$lock" && [[ "$(govern::_lock_age "$lock")" -gt "$stale" ]]; then
-    if govern::_lock_reclaim "$lock" "$stale" && govern::_lock_claim "$lock"; then return 0; fi
-  fi
-  return 1
-}
-# Release: rm -rf (not rmdir) because the lock now holds a `holder` file.
-govern::lock_release() { rm -rf "$1" 2>/dev/null || true; }
 
 # ── Process-tree teardown ─────────────────────────────────────
 # Killing a spawned process tree (Stop / SIGTERM) can leave a child process (and any grandchildren
@@ -675,8 +572,13 @@ govern::next_ticket_number() { # [tickets-file] [floor] [seq-file] -> N
   local lock="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
   local got_lock=0
   if [[ "${GOVERN_BOOKKEEP_LOCK_HELD:-0}" != "1" ]]; then
+    # Busy >60s prints no number and returns 1: a number allocated unlocked can collide with a
+    # concurrent writer's, so every caller (an assignment under set -e) stops there instead.
     if govern::lock_acquire "$lock" 60 300; then got_lock=1
-    else govern::log "next_ticket_number: bookkeep lock busy >60s — proceeding (degraded)"; fi
+    else
+      printf '[govern ERROR] next_ticket_number: bookkeep lock %s busy >60s (%s); refusing to allocate a number without it\n' "$lock" "$(govern::lock_holder_desc "$lock")" >&2
+      return 1
+    fi
   fi
   local hwm filemax logmax maxn
   hwm="$( [[ -f "$seq_file" ]] && tr -dc '0-9' < "$seq_file" 2>/dev/null || echo 0)"; hwm="${hwm:-0}"
@@ -1776,82 +1678,12 @@ govern::pr_automerge_allowed() { # <repo> <pr> -> [reason on stdout on block]; r
   return 0
 }
 
-# Find an already-open PR for ticket $1. The standard head is "ticket-<N>" (worktree:new), but a
-# worker may have named its branch e.g. "fix/ticket-<N>-..." — so we match an exact
-# "ticket-<N>" head FIRST, then fall back to ANY open-PR head CONTAINING "ticket-<N>" at a digit
-# boundary (so "ticket-12" never matches "ticket-120"). Prints "repo number url" if found — lets a
-# re-run resume instead of opening a duplicate PR, AND lets a same-run worker that opened a PR but
-# returned a bad report still be adopted as resolved instead of recorded "failed".
-govern::find_pr() {
-  local n="$1" repo j row nb
-  command -v gh >/dev/null 2>&1 || return 1
-  # A public repo's head is the neutral `sl-<hex>` (deterministic from N); recompute it once and match
-  # it alongside the classic `ticket-<N>` head so mixed-visibility workspaces resolve either scheme.
-  nb="$(govern::neutral_branch "$n" 2>/dev/null || true)"
-  # Search the whole merge UNIVERSE (GOVERN_MERGE_REPOS) plus the human-merge repos,
-  # NOT just $REPOS — so a PR on a cross-owner repo that is in the allowlist but not
-  # a sub-repo (e.g. the meta-repo itself / a skill-template repo) is still found.
-  # repo_slug resolves each name to its owner/repo (honoring cross-owner overrides).
-  for repo in $GOVERN_MERGE_REPOS $GOVERN_HUMAN_MERGE_REPOS; do
-    j="$(gh pr list --repo "$(govern::repo_slug "$repo")" --state open --json number,url,headRefName 2>/dev/null || echo '[]')"
-    row="$(jq -c --arg n "$n" --arg nb "$nb" '
-      ( [ .[] | select(.headRefName == ("ticket-" + $n)) ][0] )
-      // ( [ .[] | select($nb != "" and .headRefName == $nb) ][0] )
-      // ( [ .[] | select(.headRefName | test("(^|[^0-9])ticket-" + $n + "([^0-9]|$)")) ][0] )
-      // empty' <<<"$j" 2>/dev/null || true)"
-    if [[ -n "$row" ]]; then
-      printf '%s %s %s\n' "$repo" "$(jq -r '.number' <<<"$row")" "$(jq -r '.url // ""' <<<"$row")"
-      return 0
-    fi
-  done
-  # the sub-repo allowlist above never includes the meta-repo/harness remote itself, so a
-  # HARNESS-scope ticket's PR (pushed to the meta-repo's own origin, or to
-  # GOVERN_UPSTREAM_HARNESS_REPO) was invisible here — this feeds BOTH the pre-spawn resume check
-  # (the old loop's "found existing PR, resuming" check) and the same-dispatch adoption net, so a
-  # crashed-and-resumed (or malformed-report) harness worker got silently re-spawned or recorded
-  # failed despite a clean, already-open PR. Fall back to the harness slug(s) directly.
-  local slug
-  while IFS= read -r slug; do
-    [[ -n "$slug" ]] || continue
-    j="$(gh pr list --repo "$slug" --state open --json number,url,headRefName 2>/dev/null || echo '[]')"
-    row="$(jq -c --arg n "$n" --arg nb "$nb" '
-      ( [ .[] | select(.headRefName == ("ticket-" + $n)) ][0] )
-      // ( [ .[] | select($nb != "" and .headRefName == $nb) ][0] )
-      // ( [ .[] | select(.headRefName | test("(^|[^0-9])ticket-" + $n + "([^0-9]|$)")) ][0] )
-      // empty' <<<"$j" 2>/dev/null || true)"
-    if [[ -n "$row" ]]; then
-      printf '%s %s %s\n' "${slug##*/}" "$(jq -r '.number' <<<"$row")" "$(jq -r '.url // ""' <<<"$row")"
-      return 0
-    fi
-  done < <(govern::harness_repo_slugs 2>/dev/null)
-  return 1
-}
-
 # Merge-first repo order (auto-merge repos before human-merge), so a multi-repo ticket's live allowlisted repo
 # always merges before any human-merge sibling (anti-pattern #5-safe). Emits the full merge UNIVERSE
 # (GOVERN_MERGE_REPOS may include cross-owner repos outside $REPOS) then the derived human-merge repos.
 govern::_repos_merge_first() {
   local r
   for r in $GOVERN_MERGE_REPOS $GOVERN_HUMAN_MERGE_REPOS; do printf '%s\n' "$r"; done
-}
-
-# like find_pr, but enumerate EVERY open PR whose head matches ticket-<N> across ALL repos
-# (merge + human-merge), not just the first. A worker for a multi-repo ticket may open N PRs; find_pr
-# returned only the first repo's, so the siblings were orphaned unmerged. Prints one
-# "repo<TAB>number<TAB>url" line per matching open PR, in merge-then-human-merge order (allowlisted-first,
-# anti-pattern #5-safe). Empty if none.
-govern::find_all_prs() {
-  local n="$1" repo j rows nb
-  command -v gh >/dev/null 2>&1 || return 0
-  nb="$(govern::neutral_branch "$n" 2>/dev/null || true)"
-  while IFS= read -r repo; do
-    [[ -n "$repo" ]] || continue
-    j="$(gh pr list --repo "$(govern::repo_slug "$repo")" --state open --json number,url,headRefName 2>/dev/null || echo '[]')"
-    rows="$(jq -r --arg n "$n" --arg nb "$nb" --arg repo "$repo" '
-      [ .[] | select(.headRefName == ("ticket-" + $n) or ($nb != "" and .headRefName == $nb) or (.headRefName | test("(^|[^0-9])ticket-" + $n + "([^0-9]|$)"))) ]
-      | .[] | "\($repo)\t\(.number)\t\(.url // "")"' <<<"$j" 2>/dev/null || true)"
-    [[ -n "$rows" ]] && printf '%s\n' "$rows"
-  done < <(govern::_repos_merge_first)
 }
 
 # the PR list of a worker report, read in ONE place: `.pr` (the first PR) followed by `.prs[]`,
@@ -1871,19 +1703,23 @@ govern::report_prs() {
   return 0
 }
 
-# the FULL, deduped, allowlisted-first PR set for ticket $1: the worker-reported PR(s) in the
-# report JSON $2 (read through govern::report_prs) UNION every open ticket-<N>
-# head discovered across all repos. Deduped by repo#number (first occurrence wins, preserving its
-# url) and emitted in merge-then-human-merge order so an allowlisted repo always merges before any
-# human-merge sibling (anti-pattern #5). Prints "repo<TAB>number<TAB>url" lines; empty if the ticket
-# has no PR at all.
+# The same list as one JSON array, for a caller that stores it (resolve copies it into the record).
+govern::report_prs_json() { # [report-file | -] -> JSON array
+  govern::report_prs "${1:--}" | jq -sc '.' 2>/dev/null || printf '[]'
+  return 0
+}
+
+# the deduped, allowlisted-first PR set for ticket $1: the worker-reported PR(s) in the report JSON
+# $2 (govern::report_prs), or, when the report names none, the open PRs on the ticket's own head
+# branch (govern::record_open_prs). Emitted in merge-then-human-merge order so an allowlisted repo
+# always merges before any human-merge sibling (anti-pattern #5). Prints "repo<TAB>number<TAB>url"
+# lines; empty if the ticket has no PR at all.
 govern::collect_ticket_prs() {
-  local n="$1" report="$2" reported discovered all repo
-  reported="$(govern::report_prs - <<<"$report" | jq -r '
+  local n="$1" report="$2" all repo
+  all="$(govern::report_prs - <<<"$report" | jq -r '
     select((.repo // "") != "" and ((.number // "") | tostring | length > 0))
     | "\(.repo)\t\(.number)\t\(.url // "")"' 2>/dev/null || true)"
-  discovered="$(govern::find_all_prs "$n" 2>/dev/null || true)"
-  all="$(printf '%s\n%s\n' "$reported" "$discovered" | awk -F'\t' 'NF>=2 && !seen[$1"#"$2]++')"
+  [[ -n "$all" ]] || all="$(govern::record_open_prs "$n")"
   [[ -n "$all" ]] || return 0
   while IFS= read -r repo; do
     [[ -n "$repo" ]] || continue
@@ -1895,8 +1731,7 @@ govern::collect_ticket_prs() {
   # "FULL" set this function promises, even though it was sitting right there in `all`. That silent
   # drop is what let a clean worker resolve (status:"resolved", a real open harness PR) fall through
   # with no PR recognized downstream. Re-scan `all` for any row matching a known harness slug and
-  # emit it too, re-verified still-open via `gh pr view` (harness rows skip the normal
-  # find_all_prs/gh-list re-confirmation `discovered` gets, so verify them here instead of trusting
+  # emit it too, re-verified still-open via govern::pr_state (verify them here instead of trusting
   # the worker's JSON blind).
   local known_repos
   known_repos="$(govern::_repos_merge_first)"
@@ -1939,9 +1774,9 @@ govern::resolve_pr_repo() { # <pr-number> -> "repo url"
     [[ -n "$repo" ]] || continue
     slug="$(govern::repo_slug "$repo" 2>/dev/null || true)"
     [[ -n "$slug" ]] || continue
-    j="$(gh pr view "$num" --repo "$slug" --json state,url 2>/dev/null || true)"
+    j="$(govern::pr_view "$slug" "$num" 2>/dev/null || true)"
     [[ -n "$j" ]] || continue
-    state="$(jq -r '.state // ""' <<<"$j" 2>/dev/null || true)"
+    state="$(jq -r "$GOVERN_PR_STATE_JQ" <<<"$j" 2>/dev/null || true)"
     if [[ "$state" == "OPEN" ]]; then
       url="$(jq -r '.url // ""' <<<"$j" 2>/dev/null || true)"
       printf '%s %s\n' "$repo" "$url"
@@ -1950,9 +1785,9 @@ govern::resolve_pr_repo() { # <pr-number> -> "repo url"
   done <<< "$candidates"
   while IFS= read -r slug; do
     [[ -n "$slug" ]] || continue
-    j="$(gh pr view "$num" --repo "$slug" --json state,url 2>/dev/null || true)"
+    j="$(govern::pr_view "$slug" "$num" 2>/dev/null || true)"
     [[ -n "$j" ]] || continue
-    state="$(jq -r '.state // ""' <<<"$j" 2>/dev/null || true)"
+    state="$(jq -r "$GOVERN_PR_STATE_JQ" <<<"$j" 2>/dev/null || true)"
     if [[ "$state" == "OPEN" ]]; then
       url="$(jq -r '.url // ""' <<<"$j" 2>/dev/null || true)"
       printf '%s %s\n' "${slug##*/}" "$url"
@@ -2088,12 +1923,12 @@ govern::is_harness_repo() { # repo -> 0/1
   return 1
 }
 
-# Verify a reported PR against a harness/meta-repo slug DIRECTLY via `gh pr view` — bypassing the
+# Verify a reported PR against a harness/meta-repo slug DIRECTLY via govern::pr_view, bypassing the
 # sub-repo-name allowlist scan entirely (that scan is what drops it). Prints
 # "repo<TAB>number<TAB>url" and returns 0 only if $1 matches a known harness slug AND gh confirms the
 # PR is still OPEN there; returns 1 (prints nothing) otherwise.
 govern::harness_pr_verify() { # repo number -> "repo\tnumber\turl"
-  local repo="$1" num="$2" slug matched="" state url
+  local repo="$1" num="$2" slug matched="" state url v
   command -v gh >/dev/null 2>&1 || return 1
   [[ -n "$repo" && -n "$num" ]] || return 1
   while IFS= read -r slug; do
@@ -2101,9 +1936,10 @@ govern::harness_pr_verify() { # repo number -> "repo\tnumber\turl"
     case "$slug" in "$repo"|*"/$repo") matched="$slug"; break ;; esac
   done < <(govern::harness_repo_slugs)
   [[ -n "$matched" ]] || return 1
-  state="$(gh pr view "$num" --repo "$matched" --json state -q '.state' 2>/dev/null || true)"
+  v="$(govern::pr_view "$matched" "$num" 2>/dev/null)" || return 1
+  state="$(jq -r "$GOVERN_PR_STATE_JQ" <<<"$v" 2>/dev/null || true)"
   [[ "$state" == "OPEN" ]] || return 1
-  url="$(gh pr view "$num" --repo "$matched" --json url -q '.url' 2>/dev/null || true)"
+  url="$(jq -r '.url // ""' <<<"$v" 2>/dev/null || true)"
   printf '%s\t%s\t%s\n' "$repo" "$num" "$url"
 }
 
@@ -2548,9 +2384,9 @@ govern::_block_names_pr() { # <block> <num>
 
 # govern::ticket_merged_pr — the mirror probe: a PR for ticket N already MERGED on origin while
 # its queue block is still open (the PR was merged from OUTSIDE govern:resolve, so no bookkeeping
-# ever deleted the block). Discovers PRs by head branch (`ticket-<N>`, plus the neutral `sl-<hex>`
-# scheme govern::ticket_branch computes for public repos), then confirms each discovered ref with
-# one `gh pr view --json state`. A discovered MERGED ref is trusted only past a generation guard:
+# ever deleted the block). Reads every PR on the ticket's head branches (`ticket-<N>`, plus the
+# neutral `sl-<hex>` scheme govern::ticket_branch computes for public repos) through
+# govern::branch_prs, whose state is squash-aware. A discovered MERGED ref is trusted only past a generation guard:
 # a branch name is reusable across a queue renumbering, so a ref whose merge PREDATES the block
 # heading's first commit in the queue file's history cannot be this ticket's work and is ignored,
 # unless the block itself names the ref explicitly (govern::_block_names_pr). A ref with no merge
@@ -2559,7 +2395,7 @@ govern::_block_names_pr() { # <block> <num>
 # probe is inconclusive (no gh, gh/network error): fail-open, so an environment that cannot
 # verify never blocks a dispatch.
 govern::ticket_merged_pr() { # <N> [tickets-file]
-  local n="$1" tf="${2:-$TICKETS_FILE}" repo slug nb seen="" seen_prs="" key num url mat state
+  local n="$1" tf="${2:-$TICKETS_FILE}" repo slug nb seen="" seen_prs="" key num url mat state _base
   local first_seen="" block="" grounded=0
   command -v gh >/dev/null 2>&1 || return 0
   nb="$(govern::neutral_branch "$n" 2>/dev/null || true)"
@@ -2571,12 +2407,11 @@ govern::ticket_merged_pr() { # <N> [tickets-file]
       [[ -n "$b" ]] || continue
       [[ "$b" == "$seen" ]] && continue
       seen="$b"
-      while IFS=$'\t' read -r num url mat; do
+      while IFS=$'\t' read -r num state url mat _base; do
         [[ -n "$num" ]] || continue
         key="$repo#$num"
         [[ "$seen_prs" == *"$key"* ]] && continue
         seen_prs+="$key "
-        state="$(gh pr view "$num" --repo "$slug" --json state --jq '.state' 2>/dev/null || true)"
         [[ "$state" == "MERGED" ]] || continue
         # Ground the generation guard lazily: the git-log walk and the block extract run once,
         # and only when a MERGED ref actually needs judging.
@@ -2593,8 +2428,7 @@ govern::ticket_merged_pr() { # <N> [tickets-file]
           [[ "$mat" < "$first_seen" ]] && continue
         fi
         printf '%s#%s %s\n' "$repo" "$num" "$url"
-      done < <(gh pr list --repo "$slug" --state merged --head "$b" --limit 3 --json number,url,mergedAt \
-               --jq '.[] | "\(.number)\t\(.url // "")\t\(.mergedAt // "")"' 2>/dev/null || true)
+      done < <(govern::branch_prs "$slug" "$b" 2>/dev/null || true)
     done
   done < <(govern::_repos_merge_first)
   return 0

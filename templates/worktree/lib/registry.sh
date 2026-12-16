@@ -15,7 +15,12 @@
 #   wt_registry_alloc_and_register NAME PATH   — atomic alloc + add (wrap in with_lock);
 #                                                self-heals a STALE entry (registered path gone)
 #                                                but refuses a LIVE name collision; prints slot
-#   wt_registry_remove NAME                    — drop slot entry by name, print its slot
+#   wt_registry_remove NAME                    ; drop slot entry by name (and any ticket record
+#                                                naming it), print its slot
+#   wt_registry_ticket_put JSON                ; store a ticket's dispatch record (wrap in with_lock)
+#   wt_registry_ticket_get N                   ; print ticket N's record, exit 1 if none
+#   wt_registry_ticket_set_prs N JSON          ; set the record's PR list (wrap in with_lock)
+#   wt_registry_tickets_for NAME               ; ticket numbers whose record names worktree NAME
 #   wt_registry_path_for NAME                  — print path of named slot, exit 1 if missing
 #   wt_registry_slot_for NAME                  — print slot number of named slot, exit 1 if missing
 #   wt_registry_find_orphans                  ; print slot/name/path of entries whose path is
@@ -25,10 +30,10 @@
 #                                                the allocator's inline reclaim both call it
 #                                                rather than reimplementing orphan detection.
 #
-# Locking: a claimed directory (mkdir, then an exclusive holder-file create; see wt_lock_claim).
-# Works on macOS + Linux with zero extra binaries (flock is Linux-only). Locks older than 30s whose
-# holder is gone are auto-broken, one reclaimer at a time, so a crashed script can't wedge slot
-# allocation forever.
+# Locking: govern/lib/lock.sh, the one lock primitive (a claimed directory: mkdir, then an
+# exclusive holder-file create). Works on macOS + Linux with zero extra binaries (flock is
+# Linux-only). Locks older than 30s whose holder is gone are auto-broken, one reclaimer at a time,
+# so a crashed script can't wedge slot allocation forever.
 set -uo pipefail
 
 # Derived UNCONDITIONALLY from this file's own location. An inherited WT_ROOT env var is
@@ -59,6 +64,16 @@ fi
 
 WT_REGISTRY="$WT_ROOT/.worktrees/registry.json"
 WT_LOCK="$WT_ROOT/.worktrees/slot-alloc.lock.d"
+
+# The lock primitive lives with the govern libs. A full install always carries it; without it every
+# registry write would run unlocked, so refuse the whole library instead.
+if [ -f "$WT_ROOT/scripts/govern/lib/lock.sh" ]; then
+  # shellcheck source=../../govern/lib/lock.sh
+  . "$WT_ROOT/scripts/govern/lib/lock.sh"
+else
+  echo "worktree registry: $WT_ROOT/scripts/govern/lib/lock.sh is missing; refusing to run the registry unlocked (re-run the shiploop update)." >&2
+  if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 1; else exit 1; fi
+fi
 
 # Highest allocatable slot. Each slot owns a SLOT_PORT_STEP-wide port band
 # (slot * step + base), so raising the ceiling only widens the port space; it does
@@ -99,78 +114,18 @@ wt_registry_write() {
   mv -f "$tmp" "$WT_REGISTRY"
 }
 
-# Exclusive claim of one lock dir: create the dir, then create its `holder` file with noclobber,
-# which bash opens O_EXCL. mkdir alone is not trusted: a mkdir that is not itself exclusive (a Rust
-# coreutils build was observed exiting 0 for two racers on one path) would let both racers hold the
-# lock. Exactly one racer can create the holder file; a loser leaves the dir alone (the winner owns
-# it) and reports not claimed. Same idiom as govern::_lock_claim, mirrored here because this file is
-# installed under scripts/worktree/lib and cannot assume scripts/govern/lib is sourceable.
-# Stamp the holder file with the pid of the shell that is claiming, never `$$`: `$$` keeps the
-# top-level ancestor's pid even inside a subshell, so a claim taken by a subshell recorded its
-# still-living ancestor and pid-liveness reclaim saw the lock as alive for as long as the ancestor
-# ran. The noclobber-create subshell execs sh, so the recorded pid is that of the process which
-# launched it: the claiming shell's own pid, visible even inside a subshell where `$$` cannot see
-# it. `sh` is used rather than `$BASHPID` because bash 3.2, the system bash on macOS, predates
-# BASHPID and this must run on a stock machine. Consume only by redirection: a command
-# substitution would fork its own transient subshell and stamp that pid, which is dead before the
-# claim is ever checked.
-_wt_lock_stamp_holder() { # claimdir
-  ( set -C; exec sh -c 'echo "$PPID"' > "$1/holder" ) 2>/dev/null || return 1
-  return 0
-}
-
-wt_lock_claim() { # dir
-  mkdir "$1" 2>/dev/null || return 1
-  _wt_lock_stamp_holder "$1" || return 1
-  return 0
-}
-
-# mtime age of a path in seconds; 0 when it is absent or unreadable, so a lock released mid-check
-# never reads as stale. GNU stat first (Linux), then BSD (macOS); see govern::_lock_age for the
-# trap this dodges.
-wt_lock_age() { # path
-  local m
-  m="$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0)"
-  m="${m//[!0-9]/}"; [ -n "$m" ] || m=0
-  if [ "$m" -gt 0 ]; then echo $(( $(date +%s) - m )); else echo 0; fi
-}
-
-# Remove a stale lock without letting two waiters both remove it: serialized behind a short-lived
-# exclusive `<lock>.reclaim` claim, with the holder-dead and age checks repeated inside it. A
-# waiter that cannot take the claim returns 1 and goes back to its normal retry. A `.reclaim` left
-# by a reclaimer that died is removed once it is older than 60s. Returns 0 when it removed the lock.
-wt_lock_reclaim() { # dir stale_s
-  local lock="$1" stale="$2" rl="$1.reclaim" ret=1 hpid=""
-  if [ "$(wt_lock_age "$rl")" -gt 60 ]; then rm -rf "$rl" 2>/dev/null || true; fi
-  wt_lock_claim "$rl" || return 1
-  if [ -f "$lock/holder" ]; then hpid="$(tr -dc '0-9' < "$lock/holder" 2>/dev/null || true)"; fi
-  if { [ -z "$hpid" ] || ! kill -0 "$hpid" 2>/dev/null; } && [ "$(wt_lock_age "$lock")" -gt "$stale" ]; then
-    rm -rf "$lock" 2>/dev/null || true
-    ret=0
-  fi
-  rm -rf "$rl" 2>/dev/null || true
-  return "$ret"
-}
-
+# The slot-alloc lock goes through the one lock primitive (govern/lib/lock.sh): claim, stale
+# reclaim behind a `.reclaim` claim, and a wall-clock wait. 10s of 100ms polls; a lock whose holder
+# is gone and that is >30s old gets reclaimed so a crashed caller doesn't permanently block slot
+# allocation.
 wt_registry_with_lock() {
-  mkdir -p "$(dirname "$WT_LOCK")"
-  local tries=0
-  # 100 x 100ms = 10s. A lock whose holder is gone and that is >30s old gets reaped so a crashed
-  # caller doesn't permanently block slot allocation.
-  while ! wt_lock_claim "$WT_LOCK"; do
-    if [ -d "$WT_LOCK" ] && [ "$(wt_lock_age "$WT_LOCK")" -gt 30 ]; then
-      wt_lock_reclaim "$WT_LOCK" 30 && continue
-    fi
-    tries=$((tries + 1))
-    if [ "$tries" -ge 100 ]; then
-      echo "slot-alloc lock timeout after 10s" >&2
-      return 1
-    fi
-    sleep 0.1
-  done
+  if ! govern::lock_acquire "$WT_LOCK" 10 30 0.1; then
+    echo "slot-alloc lock timeout after 10s ($(govern::lock_holder_desc "$WT_LOCK"))" >&2
+    return 1
+  fi
   local ret=0
   "$@" || ret=$?
-  rm -rf "$WT_LOCK" 2>/dev/null || true
+  govern::lock_release "$WT_LOCK"
   return $ret
 }
 
@@ -281,10 +236,81 @@ wt_registry_remove() {
   if [ -z "$slot" ] || [ "$slot" = "null" ]; then
     return 1
   fi
-  reg=$(printf '%s' "$reg" | jq --arg slot "$slot" \
-    'del(.slots[$slot]) | .nextSlot = (([.slots | keys[] | tonumber] | max) + 1)')
+  # A ticket record pointing at the removed worktree goes with it: nothing it links to exists any more.
+  reg=$(printf '%s' "$reg" | jq --arg slot "$slot" --arg n "$name" \
+    'del(.slots[$slot]) | .nextSlot = (([.slots | keys[] | tonumber] | max) + 1)
+     | if (.tickets // null) != null then .tickets |= with_entries(select(.value.worktree != $n)) else . end')
   wt_registry_write "$reg"
   echo "$slot"
+}
+
+# ── ticket records ──────────────────────────────────────────────────────────────────────────────
+# One record per dispatched ticket under the registry's top-level `tickets` map, keyed by the ticket
+# number: {ticket, primary, worktree, path, branch, base, prs, createdAt}. dispatch-packet.sh writes
+# it when it creates the worktree; worktree is the registry slot name and path its directory, branch
+# the local branch each sub-repo checkout carries, base the branch the worktree was cut from (empty:
+# each sub-repo's default branch), primary the ticket whose number names a group's worktree and
+# branches. prs is filled by govern:resolve from the worker's report, the one owner of the PR link.
+# Every reader goes through these helpers; the record is removed with its worktree.
+
+wt_registry_ticket_put() { # <record-json>; wrap in wt_registry_with_lock
+  local rec="$1" reg n
+  n=$(printf '%s' "$rec" | jq -r '.ticket // empty | tostring' 2>/dev/null)
+  case "$n" in ''|*[!0-9]*) echo "wt_registry_ticket_put: record has no numeric .ticket" >&2; return 1 ;; esac
+  reg=$(wt_registry_read)
+  reg=$(printf '%s' "$reg" | jq --arg n "$n" --argjson rec "$rec" '.tickets = ((.tickets // {}) + {($n): $rec})') || return 1
+  wt_registry_write "$reg"
+}
+
+wt_registry_ticket_set_prs() { # <N> <prs-json-array>; wrap in wt_registry_with_lock
+  local n="$1" prs="$2" reg
+  reg=$(wt_registry_read)
+  printf '%s' "$reg" | jq -e --arg n "$n" '(.tickets // {})[$n] != null' >/dev/null 2>&1 || return 1
+  reg=$(printf '%s' "$reg" | jq --arg n "$n" --argjson prs "$prs" '.tickets[$n].prs = $prs') || return 1
+  wt_registry_write "$reg"
+}
+
+# Print ticket N's record as compact JSON; rc 1 when there is none. A workspace dispatched before
+# records existed holds the same link as a stamp file per ticket under governor/dispatch-worktrees/;
+# the first lookup that misses converts every stamp into a record and removes the directory, so a
+# worktree in flight keeps its link and nothing reads the stamps again.
+wt_registry_ticket_get() { # <N>
+  local n="$1" rec
+  rec=$(wt_registry_read | jq -c --arg n "$n" '(.tickets // {})[$n] // empty' 2>/dev/null)
+  if [ -z "$rec" ] && [ -d "$WT_ROOT/governor/dispatch-worktrees" ]; then
+    wt_registry_with_lock _wt_registry_convert_stamps >/dev/null 2>&1 || true
+    rec=$(wt_registry_read | jq -c --arg n "$n" '(.tickets // {})[$n] // empty' 2>/dev/null)
+  fi
+  [ -n "$rec" ] || return 1
+  printf '%s\n' "$rec"
+}
+
+_wt_registry_convert_stamps() { # inside wt_registry_with_lock
+  local dir="$WT_ROOT/governor/dispatch-worktrees" f n name path now reg
+  [ -d "$dir" ] || return 0
+  now=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+  reg=$(wt_registry_read)
+  for f in "$dir"/*; do
+    [ -f "$f" ] || continue
+    n=$(basename "$f")
+    case "$n" in ''|*[!0-9]*) continue ;; esac
+    name=$(tr -d '[:space:]' < "$f" 2>/dev/null)
+    [ -n "$name" ] || continue
+    path=$(printf '%s' "$reg" | jq -r --arg w "$name" '.slots[] | select(.name == $w) | .path' | sed -n '1p')
+    [ -n "$path" ] && [ "$path" != "null" ] || continue
+    reg=$(printf '%s' "$reg" | jq --arg n "$n" --arg w "$name" --arg p "$path" --arg now "$now" '
+      if ((.tickets // {})[$n] // null) != null then .
+      else .tickets = ((.tickets // {}) + {($n): {ticket: ($n | tonumber), primary: ($n | tonumber),
+        worktree: $w, path: $p, branch: $w, base: "", prs: [], createdAt: $now}}) end')
+  done
+  wt_registry_write "$reg" || return 1
+  rm -rf "$dir"
+  return 0
+}
+
+wt_registry_tickets_for() { # <worktree-name> -> ticket numbers, one per line
+  wt_registry_read | jq -r --arg w "$1" '(.tickets // {}) | to_entries[] | select(.value.worktree == $w) | .key' 2>/dev/null
+  return 0
 }
 
 wt_registry_path_for() {

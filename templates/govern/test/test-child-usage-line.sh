@@ -25,6 +25,7 @@ W="$ROOT/fake"; mkdir -p "$W/scripts/govern/lib"
 mk_ws_stub "$W"
 cp "$HOOK" "$W/scripts/child-usage-line.sh"
 cp "$HUB/templates/govern/lib/common.sh" "$W/scripts/govern/lib/common.sh"
+cp "$HUB/templates/govern/lib/lock.sh" "$HUB/templates/govern/lib/facts.sh" "$W/scripts/govern/lib/"  # common.sh sources both
 for lib in flows pregate landed valjob valpending plan; do [ -f "$HUB/templates/govern/lib/$lib.sh" ] && cp "$HUB/templates/govern/lib/$lib.sh" "$W/scripts/govern/lib/"; done
 
 # A parent transcript path with a child transcript beside it. Two responses (ids m1, m2); m1 is

@@ -51,6 +51,7 @@ case "\$*" in
     # If any test-cell forgets to block a bad PR, the merge would succeed silently. Instead RECORD
     # the merge attempt so the assertions can catch a guard bypass.
     echo "$*" >> "$T/merge-invocations.log"; echo 'merged'; exit 0;;
+  *"pr view"*"baseRefName"*) printf '%s' '{"number":42,"state":"OPEN","baseRefName":"main","headRefOid":"abc"}'; exit 0;;
   *"pr view"*"headRefName"*)
     # branch-cleanup backstop lookup — return whatever ref the PR json advertises so cleanup is quiet.
     jq -r '.head.ref // ""' "$T/gh-pr.json" 2>/dev/null; exit 0;;

@@ -36,14 +36,12 @@ if [[ "$n_entries" -le 0 ]]; then
   echo "no open escalations — nothing to apply"; exit 0
 fi
 
-# If the workspace ships the bookkeep mutex (concurrent-driver builds), serialize the
-# tickets.md / escalations.md read-modify-write against a concurrent driver's land-resolution.sh run,
-# reusing the same lock. The base scaffold is single-driver and has no such helper — skip then.
-if declare -F govern::lock_acquire >/dev/null 2>&1; then
-  BK_LOCK="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
-  govern::lock_acquire "$BK_LOCK" 60 300 || govern::log "apply-answers: bookkeep lock busy >60s — proceeding (degraded)"
-  trap 'govern::lock_release "$BK_LOCK"' EXIT
-fi
+# Serialize the tickets.md / escalations.md read-modify-write against a concurrent driver's
+# land-resolution.sh run, reusing the same lock. Busy >60s refuses before any edit.
+BK_LOCK="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
+govern::lock_acquire "$BK_LOCK" 60 300 \
+  || govern::die "apply-answers: bookkeep lock $BK_LOCK busy >60s ($(govern::lock_holder_desc "$BK_LOCK")); refusing to edit the queue without it. Nothing was changed: re-run once the holder finishes."
+trap 'govern::lock_release "$BK_LOCK"' EXIT
 
 # The step-6 commit stages the whole tickets file, and the dispositions below edit it first, so a
 # file that already carries uncommitted changes must be refused BEFORE any of them runs. Exit 12;
@@ -144,7 +142,7 @@ if command -v gh >/dev/null 2>&1; then
     rrepo="${rref%%#*}"; rnum="${rref##*#}"
     rslug="$(govern::repo_slug "$rrepo" 2>/dev/null || true)"
     [[ -n "$rslug" ]] || continue
-    rstate="$(govern::run_bounded 10 gh pr view "$rnum" --repo "$rslug" --json state -q .state 2>/dev/null || true)"
+    rstate="$(govern::pr_state "$rslug" "$rnum" 2>/dev/null || true)"
     case "$rstate" in
       MERGED|CLOSED)
         resolved_csv+="$rtk,"

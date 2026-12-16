@@ -110,10 +110,12 @@ cat > "$T/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "gh called: $*" >> "$GH_CALLS_LOG"
 case "$*" in
-  *"pr view 159"*) [[ "${GH_UNAVAILABLE:-0}" == "1" ]] && exit 1; echo MERGED ;;
-  *"pr view 160"*) echo CLOSED ;;
-  *"pr view 161"*) echo OPEN ;;
-  *"pr view 162"*) echo MERGED ;;
+  # govern::pr_state's one view shape. 159 is a squash merge GitHub reports CLOSED with a merge time:
+  # it must read merged like 162.
+  *"pr view 159"*) [[ "${GH_UNAVAILABLE:-0}" == "1" ]] && exit 1; echo '{"number":159,"state":"CLOSED","mergedAt":"2026-12-01T00:00:00Z"}' ;;
+  *"pr view 160"*) echo '{"number":160,"state":"CLOSED","mergedAt":null}' ;;
+  *"pr view 161"*) echo '{"number":161,"state":"OPEN"}' ;;
+  *"pr view 162"*) echo '{"number":162,"state":"MERGED","mergedAt":"2026-12-01T00:00:00Z"}' ;;
   *) exit 1 ;;
 esac
 STUB

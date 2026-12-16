@@ -188,9 +188,10 @@ fi
 
 # Hold the bookkeep lock across the ENTIRE allocate→append→commit→push so a concurrent
 # land-resolution.sh run can't read tickets.md on a stale base and clobber our append.
-# mkdir-mutex; reclaim a crashed holder's lock after 5min. Non-fatal if busy >60s — proceed degraded,
-# same as land-resolution.sh.
-govern::lock_acquire "$BK_LOCK" 60 300 || govern::log "file-ticket: bookkeep lock busy >60s — proceeding (degraded)"
+# mkdir-mutex; reclaim a crashed holder's lock after 5min. Busy >60s refuses the filing (nothing
+# appended), same as land-resolution.sh.
+govern::lock_acquire "$BK_LOCK" 60 300 \
+  || govern::die "file-ticket: bookkeep lock $BK_LOCK busy >60s ($(govern::lock_holder_desc "$BK_LOCK")); refusing to file without it. Nothing was appended: re-run once the holder finishes."
 ft_lock="$BK_LOCK"   # released by govern::_ft_exit (the single EXIT trap installed at the top)
 
 # Refuse to commit a tickets file that already carries uncommitted changes: the pathspec commit below

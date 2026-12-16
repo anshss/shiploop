@@ -245,10 +245,12 @@ for _repo in "${REPOS[@]}"; do
   fi
   govern::require gh
   _slug="$(govern::repo_slug "$_repo")"
-  _merged="$(gh pr list --repo "$_slug" --head "$_branch" --state merged --json number,url 2>/dev/null \
-    | jq -c '.[0] // empty' 2>/dev/null || true)"
+  # Every PR on this repo's head branch, read once (govern::branch_prs, squash-aware state): a
+  # merged one means the content landed, an open one is reused below.
+  _branch_prs="$(govern::branch_prs "$_repo" "$_branch" 2>/dev/null || true)"
+  _merged="$(awk -F'\t' '$2 == "MERGED" { print $1; exit }' <<<"$_branch_prs")"
   if [[ -n "$_merged" ]]; then
-    govern::log "$_repo: a merged PR (#$(jq -r '.number' <<<"$_merged")) already carries $_branch; skipping push and PR"
+    govern::log "$_repo: a merged PR (#$_merged) already carries $_branch; skipping push and PR"
     continue
   fi
   _push_out="$(git -C "$_dir" push -u origin "HEAD:$_branch" 2>&1)" || govern::die "$_repo: git push failed: $(printf '%s' "$_push_out" | tail -3 | tr '\n' ' ')"
@@ -266,13 +268,17 @@ Ticket(s): $_refs."
   fi
 
   # Looked up per repo on this repo's own head branch, so a group spanning two sub-repos never
-  # reports one repo's PR for the other.
-  _found="$(gh pr list --repo "$_slug" --head "$_branch" --state open --json number,url,headRefName 2>/dev/null \
-    | jq -c --arg b "$_branch" '[.[] | select(.headRefName == $b)][0] // empty' 2>/dev/null || true)"
+  # reports one repo's PR for the other. Read before the push, which only moves the head of a PR
+  # that already exists. A reused PR keeps whatever base it was opened on; merge-pr.sh refuses one
+  # whose base is not the expected branch.
+  _found="$(awk -F'\t' '$2 == "OPEN" { print; exit }' <<<"$_branch_prs")"
   if [[ -n "$_found" ]]; then
     _pr_repo="$_repo"
-    _pr_num="$(jq -r '.number' <<<"$_found")"
-    _pr_url="$(jq -r '.url // ""' <<<"$_found")"
+    _pr_num="$(cut -f1 <<<"$_found")"
+    _pr_url="$(cut -f3 <<<"$_found")"
+    _found_base="$(cut -f5 <<<"$_found")"
+    [[ -z "$_found_base" || "$_found_base" == "$_base" ]] \
+      || govern::log "WARN $_repo: the open PR #$_pr_num targets '$_found_base', not '$_base'; merge-pr.sh will refuse it until it is retargeted"
     govern::log "$_repo: reusing already-open PR $_pr_repo#$_pr_num"
   else
     _draft_flag=()

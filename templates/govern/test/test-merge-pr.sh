@@ -15,9 +15,17 @@ set -e
 assert_eq "$code" "2" "web (human-merge) merge refused with exit 2"
 assert_contains "$out" "PR-only" "refusal explains human-merge repos are PR-only"
 
-# Allowlisted repo in echo mode → prints the gh merge command, does not run it, exit 0.
+# Allowlisted repo in echo mode → prints the gh merge command, does not run it, exit 0. The gh stub
+# answers the PR view (open, base main) the base check reads; nothing else is needed.
+OKGH="$(mktemp -d)"
+cat > "$OKGH/gh" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$*" == *"pr view"* ]]; then printf '%s' '{"number":42,"state":"OPEN","baseRefName":"main","headRefOid":"abc"}'; exit 0; fi
+exit 0
+EOF
+chmod +x "$OKGH/gh"
 set +e
-out2="$(GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; code2=$?
+out2="$(PATH="$OKGH:$PATH" GOVERN_ECHO=1 GOVERN_SKIP_CI=1 "$MERGE" alpha 42 2>&1)"; code2=$?
 set -e
 assert_eq "$code2" "0" "alpha merge in echo mode exits 0"
 assert_contains "$out2" "gh pr merge 42" "echo mode prints the merge command"
@@ -52,7 +60,7 @@ assert_eq "$code4" "3" "red CI merge refused with exit 3"
 # The stub answers the state probe before anything else can run, so no CI/await-ci path is reached.
 cat > "$TMP/gh" <<'EOF'
 #!/usr/bin/env bash
-if [[ "$*" == *"--json state"* ]]; then printf 'MERGED'; exit 0; fi
+if [[ "$*" == *"pr view"* ]]; then printf '%s' '{"number":45,"state":"MERGED","mergedAt":"2026-12-01T00:00:00Z","baseRefName":"main"}'; exit 0; fi
 exit 0
 EOF
 chmod +x "$TMP/gh"
@@ -63,8 +71,9 @@ assert_eq "$code5" "0" "already-MERGED PR treated as success (exit 0)"
 assert_contains "$out5" "already merged" "the already-merged outcome is logged, not silent"
 assert_not_contains "$out5" "gh pr merge" "no merge command runs against a merged PR"
 
-# A state probe that FAILS (gh down) degrades to "not known merged": the fail-closed gates below
-# still own the decision — here GOVERN_SKIP_CI=1 + echo mode reaches the guard/merge print.
+# A state probe that FAILS (gh down) degrades to "not known merged", never a faked already-merged
+# success: the fail-closed gates below still own the decision, and with gh down the base check
+# cannot read the PR either, so it refuses as unverifiable (exit 4) instead of merging blind.
 cat > "$TMP/gh" <<'EOF'
 #!/usr/bin/env bash
 exit 1
@@ -73,8 +82,22 @@ chmod +x "$TMP/gh"
 set +e
 out6="$(PATH="$TMP:$PATH" GOVERN_SKIP_CI=1 GOVERN_ECHO=1 "$MERGE" alpha 46 2>&1)"; code6=$?
 set -e
-assert_eq "$code6" "0" "a failed state probe does not fake an already-merged success"
-assert_contains "$out6" "gh pr merge" "probe failure falls through to the normal merge path"
-rm -rf "$TMP"
+assert_not_contains "$out6" "already merged" "a failed state probe does not fake an already-merged success"
+assert_eq "$code6" "4" "with gh down the PR's base is unverifiable: refused with exit 4, never merged"
+assert_not_contains "$out6" "WOULD RUN" "nothing merges on an unverifiable PR"
+
+# A squash-merged PR GitHub reports as CLOSED with a merge time reads merged too.
+cat > "$TMP/gh" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$*" == *"pr view"* ]]; then printf '%s' '{"number":47,"state":"CLOSED","mergedAt":"2026-12-01T00:00:00Z","baseRefName":"main"}'; exit 0; fi
+exit 0
+EOF
+chmod +x "$TMP/gh"
+set +e
+out7="$(PATH="$TMP:$PATH" "$MERGE" alpha 47 2>&1)"; code7=$?
+set -e
+assert_eq "$code7" "0" "a PR carrying a merge time reads merged whatever its state field says"
+assert_contains "$out7" "already merged" "...and is booked as already merged"
+rm -rf "$TMP" "$OKGH"
 
 assert_done

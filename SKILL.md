@@ -297,9 +297,10 @@ open PR → green-or-none auto-merge → deterministic bookkeeping → escalatio
 
 - **Monotonic ticket numbering.** `land-resolution.sh` allocates new numbers above the persisted
   high-water mark in `governor/.ticket-seq`, so deleting the top ticket never recycles its number.
-- **Tolerant PR-head matching.** `govern::find_pr` matches an exact `ticket-N` (or neutral `sl-<hex>`)
-  head first, then any open-PR head containing `ticket-N` at a digit boundary, and adopts a PR a
-  worker opened but reported badly.
+- **One owner per fact.** `templates/govern/lib/facts.sh` answers every "is this PR merged", "is CI
+  green", "is this worktree in use" and "is this ticket resolved" question the scripts ask, and each
+  dispatched ticket's worktree, branch and base live in one record in `.worktrees/registry.json`.
+  A PR merges only when its base is the expected branch and its head is the worker's branch head.
 - **Tolerant worker-report extraction.** The last balanced `{...}` object carrying `status` is pulled
   out of arbitrary text.
 - **Main reconcile.** `preflight-main.sh` reconciles the root checkout onto `origin/main`; `npm run

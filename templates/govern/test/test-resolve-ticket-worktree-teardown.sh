@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
-# resolve-ticket.sh's worktree-teardown step must never ASSUME the worktree is named
-# `ticket-$N` (the interactive lane is self-service, worker.md's own convention is
-# `t<N>`, and a non-ticket session can name it anything). It resolves the name via a
-# NON-destructive registry lookup (the SHIPPED worktree/lib/registry.sh, no drifting copy) BEFORE
-# ever calling rm.sh, in priority order: `rootScope.worktree` (the report's own claim), then the
-# headless convention `ticket-$N`, then the merged PR's own headRefName — never a blind rm.sh
-# attempt whose failure is used as the "wrong name" signal.
+# resolve-ticket.sh's worktree-teardown step finds the ticket's worktree from its dispatch record
+# (.worktrees/registry.json, written by dispatch-packet.sh), else the report's own
+# rootScope.worktree, through the SHIPPED worktree/lib/registry.sh, and never by guessing a name
+# (`ticket-$N`, `t<N>`) or asking gh for a PR's head branch.
 #
-#   A. headless-style: worktree registered as ticket-$N            -> torn down directly,
-#      the PR-head-branch fallback (gh) is NEVER consulted.
-#   B. interactive-style: worktree registered as t<N> (not ticket-$N) -> the ticket-$N lookup
-#      is refused cleanly (rm.sh never even called for it), THEN the t$N packet-slug probe
-#      recovers t<N> and tears it down without ever consulting gh.
-#   C. neither name is registered (teardown genuinely can't find it) -> resolve-ticket still
-#      lands the ticket (teardown is best-effort, never a landing blocker) and says so on stderr,
-#      and rm.sh is never invoked at all.
+#   A. a record names the worktree (any name)          -> torn down, no gh head lookup
+#   B. no record, only guessable names registered       -> NOT torn down: nothing guesses
+#   C. no record, nothing registered                    -> lands anyway, says so, rm.sh never runs
+#   D. no record, the report names rootScope.worktree  -> torn down by that name
+#   E. a legacy stamp file is converted into a record once, used, and the stamp dir is gone
+#   F. a process running inside the worktree           -> kept, the process named, rm.sh never runs
+#   G. the report's PRs are copied into the record before the teardown decision
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -33,6 +29,7 @@ mkdir -p "$T/bin/lib" "$T/queue" "$T/governor" "$T/scripts/worktree/lib"
 
 cp "$RT" "$T/bin/resolve-ticket.sh"
 cp "$DIR/../lib/common.sh" "$T/bin/lib/common.sh"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/bin/lib/"  # common.sh sources both
 [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$T/bin/lib/"
 # resolve-ticket.sh invokes the post-merge gate ($DIR/post-merge-check.sh) after every successful
 # merge. Copy the REAL script into the sandbox: with GOVERN_POST_MERGE_CMD empty its gate is
@@ -40,6 +37,7 @@ cp "$DIR/../lib/common.sh" "$T/bin/lib/common.sh"
 # path still runs. The gate's refusal path is asserted in test-resolve-ticket.sh.
 if [[ -f "$DIR/../post-merge-check.sh" ]]; then cp "$DIR/../post-merge-check.sh" "$T/bin/"; fi
 cp "$REGISTRY_LIB" "$T/scripts/worktree/lib/registry.sh"   # the REAL lookup resolve-ticket.sh sources
+mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
 
 LANDED="$T/landed.log"
 cat > "$T/bin/land-resolution.sh" <<'STUB'
@@ -100,78 +98,78 @@ report='{"status":"resolved","pr":{"repo":"alpha","number":9,"url":"u"},"prs":[]
 run_rt() { # -> sets rc; combined stderr+stdout on stdout
   ( cd "$T" && printf '%s' "$report" | bash "$T/bin/resolve-ticket.sh" 41 2>&1 )
 }
-# Registered name -> path; anything else in the registry is deliberately absent (unregistered).
-seed_registry() { # <name>
-  mkdir -p "$T/.worktrees"
-  jq -n --arg root "$T" --arg n "$1" \
-    '{slots: {"0": {name: "__main__", path: $root}, "1": {name: $n, path: ($root + "/wt/" + $n)}}, nextSlot: 2}' \
+# Registered name -> path (the directory exists); anything else is deliberately unregistered.
+# seed_registry <name> [record-ticket]: with a ticket, also seed that ticket's dispatch record.
+seed_registry() {
+  mkdir -p "$T/.worktrees" "$T/wt/$1"
+  jq -n --arg root "$T" --arg n "$1" --arg t "${2:-}" \
+    '{slots: {"0": {name: "__main__", path: $root}, "1": {name: $n, path: ($root + "/wt/" + $n)}}, nextSlot: 2}
+     | if $t != "" then .tickets = {($t): {ticket: ($t | tonumber), primary: ($t | tonumber), worktree: $n,
+         path: ($root + "/wt/" + $n), branch: $n, base: "", prs: []}} else . end' \
     > "$T/.worktrees/registry.json"
 }
-
-# ── A. headless-style: ticket-41 IS the registered worktree name ───────────────────────────────
-: > "$LANDED"; : > "$T/rm-calls.log"; : > "$T/gh-calls.log"
-seed_registry "ticket-41"
+reset_logs() { : > "$LANDED"; : > "$T/rm-calls.log"; : > "$T/gh-calls.log"; rm -rf "$T/governor/dispatch-worktrees"; }
+landed_n() { tr -cd '\n' < "$LANDED" | wc -c | tr -d ' '; }
 export RM_CALLS_LOG="$T/rm-calls.log" GH_CALLS_LOG="$T/gh-calls.log"
-out="$(run_rt)"
-assert_eq "$(tr -cd '\n' < "$LANDED" | wc -c | tr -d ' ')" "1" "A: ticket still lands"
-assert_contains "$(cat "$T/rm-calls.log")" "removed ticket-41" "A: worktree ticket-41 was torn down directly"
-# The PR-hygiene backstop's OWN `gh pr list --json ...,headRefName` runs regardless (unrelated to
-# teardown), so this checks for teardown's specific `gh pr view <N> ... headRefName` call, not the
-# substring alone.
-assert_not_contains "$(cat "$T/gh-calls.log")" "gh called: pr view" "A: the PR-head-branch fallback is NEVER consulted when ticket-\$N matches"
 
-# ── B. interactive-style: t41 is registered, ticket-41 is NOT: recovered by the t$N probe ────────
-: > "$LANDED"; : > "$T/rm-calls.log"; : > "$T/gh-calls.log"
-seed_registry "t41"
-export STUB_HEAD_REF="t41"
+# ── A. the record names the worktree ─────────────────────────────────────────────────────────────
+reset_logs; seed_registry "batch-wt" 41
 out="$(run_rt)"
-assert_eq "$(tr -cd '\n' < "$LANDED" | wc -c | tr -d ' ')" "1" "B: ticket still lands"
-rmlog="$(cat "$T/rm-calls.log")"
-assert_not_contains "$rmlog" "ticket-41" "B: the unregistered ticket-41 name is filtered by the registry lookup, rm.sh is never called with it"
-assert_contains "$rmlog" "removed t41" "B: the t\$N packet-slug probe recovers the REAL worktree and it IS torn down"
-assert_not_contains "$(cat "$T/gh-calls.log")" "gh called: pr view" "B: the PR-head-branch fallback is no longer needed once t\$N matches"
+assert_eq "$(landed_n)" "1" "A: ticket lands"
+assert_contains "$(cat "$T/rm-calls.log")" "removed batch-wt" "A: the recorded worktree is torn down"
+assert_not_contains "$(cat "$T/gh-calls.log")" "headRefName" "A: no gh head-branch lookup is ever made"
 
-# ── C. neither ticket-41 nor the PR's headRefName is a registered worktree ──────────────────────
-: > "$LANDED"; : > "$T/rm-calls.log"; : > "$T/gh-calls.log"
-seed_registry "something-else"
-export STUB_HEAD_REF="also-unregistered"
+# ── B. no record: a worktree that merely LOOKS like the ticket's is never guessed at ─────────────
+reset_logs; seed_registry "t41"
 out="$(run_rt)"
-assert_eq "$(tr -cd '\n' < "$LANDED" | wc -c | tr -d ' ')" "1" "C: teardown failure never blocks landing the ticket"
+assert_eq "$(landed_n)" "1" "B: ticket lands"
+assert_eq "$([[ -s "$T/rm-calls.log" ]] && echo called || echo never)" "never" "B: a t<N>-named worktree with no record is not torn down"
+assert_contains "$out" "no worktree on record" "B: resolve says no worktree is on record"
+reset_logs; seed_registry "ticket-41"
+out="$(run_rt)"
+assert_eq "$([[ -s "$T/rm-calls.log" ]] && echo called || echo never)" "never" "B: a ticket-<N>-named worktree with no record is not torn down"
+
+# ── C. nothing at all ───────────────────────────────────────────────────────────────────────────
+reset_logs; seed_registry "something-else"
+out="$(run_rt)"
+assert_eq "$(landed_n)" "1" "C: teardown failure never blocks landing the ticket"
 assert_contains "$out" "clean up manually" "C: an unrecoverable teardown says so on stderr rather than going silent"
 assert_eq "$([[ -s "$T/rm-calls.log" ]] && echo present || echo absent)" "absent" "C: rm.sh is never invoked when no name resolves at all"
 
-# ── D. packet-dispatched: t<N> registered, nothing else: the t$N probe finds it WITHOUT gh ───────
-# dispatch-packet.sh creates the worktree as slug t<N>, so the t$N probe covers the packet-created
-# worktree even when the report omits rootScope.worktree.
-: > "$LANDED"; : > "$T/rm-calls.log"; : > "$T/gh-calls.log"
-seed_registry "t41"
-export STUB_HEAD_REF="unregistered-head"
+# ── D. the report's own rootScope.worktree ──────────────────────────────────────────────────────
+reset_logs; seed_registry "rs-wt"
+report_saved="$report"
+report='{"status":"resolved","pr":{"repo":"alpha","number":9,"url":"u"},"prs":[],"rootScope":{"worktree":"rs-wt","commits":[]}}'
 out="$(run_rt)"
-assert_eq "$(tr -cd '\n' < "$LANDED" | wc -c | tr -d ' ')" "1" "D: ticket still lands"
-assert_contains "$(cat "$T/rm-calls.log")" "removed t41" "D: the t\$N slug probe recovers the packet-created worktree and tears it down"
-assert_not_contains "$(cat "$T/gh-calls.log")" "gh called: pr view" "D: the PR-head-branch fallback is not needed when t\$N matches"
+report="$report_saved"
+assert_contains "$(cat "$T/rm-calls.log")" "removed rs-wt" "D: rootScope.worktree is torn down when no record exists"
 
-# ── E. the dispatch stamp wins: the name dispatch-packet.sh recorded is tried FIRST ──────────────
-# A non-conventional recorded name (not t<N>, not ticket-$N) still tears down deterministically,
-# and the stamp is consumed so it cannot steer a later resolve of the same number.
-: > "$LANDED"; : > "$T/rm-calls.log"; : > "$T/gh-calls.log"
-seed_registry "batch-wt"
+# ── E. a legacy stamp file becomes a record once ────────────────────────────────────────────────
+reset_logs; seed_registry "legacy-wt"
 mkdir -p "$T/governor/dispatch-worktrees"
-printf 'batch-wt\n' > "$T/governor/dispatch-worktrees/41"
-export STUB_HEAD_REF="unregistered-head"
+printf 'legacy-wt\n' > "$T/governor/dispatch-worktrees/41"
 out="$(run_rt)"
-assert_eq "$(tr -cd '\n' < "$LANDED" | wc -c | tr -d ' ')" "1" "E: ticket still lands"
-assert_contains "$(cat "$T/rm-calls.log")" "removed batch-wt" "E: the stamped name is used for the teardown"
-assert_not_contains "$(cat "$T/gh-calls.log")" "gh called: pr view" "E: no fallback probes needed when the stamp matches"
-assert_eq "$([[ -f "$T/governor/dispatch-worktrees/41" ]] && echo present || echo absent)" "absent" "E: the stamp is consumed after the teardown decision"
+assert_contains "$(cat "$T/rm-calls.log")" "removed legacy-wt" "E: the stamped worktree is found through its converted record"
+assert_eq "$([[ -e "$T/governor/dispatch-worktrees" ]] && echo present || echo absent)" "absent" "E: the stamp directory is gone after the one conversion"
+assert_eq "$(jq -r '.tickets["41"].worktree // ""' "$T/.worktrees/registry.json")" "legacy-wt" "E: the conversion wrote the ticket's record"
 
-# ── F. a STALE stamp (names an unregistered worktree) degrades to the probes, never a blind rm ───
-: > "$LANDED"; : > "$T/rm-calls.log"; : > "$T/gh-calls.log"
-seed_registry "ticket-41"
-mkdir -p "$T/governor/dispatch-worktrees"
-printf 'gone-wt\n' > "$T/governor/dispatch-worktrees/41"
-export STUB_HEAD_REF="unregistered-head"
-out="$(run_rt)"
-assert_contains "$(cat "$T/rm-calls.log")" "removed ticket-41" "F: an unregistered stamp falls through to the ticket-\$N probe"
+# ── F/G. a live process inside the worktree keeps it; the report's PRs reach the record ──────────
+if command -v lsof >/dev/null 2>&1; then
+  reset_logs; seed_registry "busy-wt" 41
+  ( cd "$T/wt/busy-wt" && exec sleep 60 ) & busy_pid=$!
+  bg_reap "$busy_pid"
+  sleep 0.3
+  out="$(run_rt)"
+  kill "$busy_pid" 2>/dev/null; wait "$busy_pid" 2>/dev/null
+  assert_eq "$(landed_n)" "1" "F: the ticket lands while its worktree is busy"
+  assert_eq "$([[ -s "$T/rm-calls.log" ]] && echo called || echo never)" "never" "F: a busy worktree is never removed"
+  assert_contains "$out" "worktree 'busy-wt' kept" "F: resolve says it kept the worktree"
+  assert_contains "$out" "pid $busy_pid (sleep)" "F: ...and names the process running inside it"
+  assert_contains "$out" "worktree:rm -- --sweep" "F: ...and names the sweep that removes it once idle"
+  assert_eq "$(jq -c '.tickets["41"].prs' "$T/.worktrees/registry.json")" '[{"repo":"alpha","number":9,"url":"u"}]' \
+    "G: the report's PRs are copied into the dispatch record"
+else
+  echo "ok   - F/G: SKIPPED (lsof unavailable; worktree_busy has nothing to read)"
+fi
 
 assert_done

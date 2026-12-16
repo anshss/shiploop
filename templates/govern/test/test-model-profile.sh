@@ -146,6 +146,7 @@ setup_case() { # sets CASE_T
   mkdir -p "$t/scripts/worktree/lib" "$t/scripts/lib" "$t/alpha" "$t/queue" "$t/governor"
   cp "$DIR/../../worktree/new.sh" "$t/scripts/worktree/new.sh"
   cp "$DIR/../../worktree/lib/registry.sh" "$t/scripts/worktree/lib/registry.sh"
+  mkdir -p "$t/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$t/scripts/govern/lib/"  # registry.sh sources lock.sh
   cp "$DIR/../../worktree/lib/base-ref.sh" "$t/scripts/worktree/lib/base-ref.sh"
   cat > "$t/scripts/lib/workspace.sh" <<EOF2
 ROOT_PM=npm
@@ -240,6 +241,7 @@ mkdir -p "$FAKE/scripts/govern/lib" "$FAKE/queue"
 cp "$GUARD" "$FAKE/scripts/router-posture-guard.sh"
 cp "$STEER" "$FAKE/scripts/advisor-steer-guard.sh"
 cp "$COMMON" "$FAKE/scripts/govern/lib/common.sh"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$FAKE/scripts/govern/lib/"  # common.sh sources both
 for lib in flows pregate landed valjob valpending plan; do [[ -f "$DIR/../lib/$lib.sh" ]] && cp "$DIR/../lib/$lib.sh" "$FAKE/scripts/govern/lib/"; done
 cp "$DS" "$FAKE/scripts/govern/dispatch.sh"
 cat > "$FAKE/queue/tickets.md" <<'TIX'

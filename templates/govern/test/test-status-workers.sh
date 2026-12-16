@@ -7,6 +7,8 @@
 #      (a stub proves the call), and falls back to govern::pending_bg_tasks when it does not.
 #   4. a gate log the transcript names shows its tail.
 #   5. GOVERN_STATUS_WORKERS=0 prints nothing; a transcript idle past GOVERN_WORKER_STALE_S is hidden.
+#   6. the PR line reads the worker's ticket through its dispatch record, and a squash-merged PR (GitHub
+#      reports it CLOSED with a merge time) reads MERGED; a ticket with no record prints no PR line.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -21,6 +23,7 @@ mk_ws_stub "$T"
 mkdir -p "$T/bin/lib" "$T/governor" "$T/sub"
 cp "$ST" "$T/bin/status.sh"
 cp "$DIR/../lib/common.sh" "$T/bin/lib/common.sh"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/bin/lib/"  # common.sh sources both
 [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$T/bin/lib/"
 # Variant with a stubbed per-agent lookup, and a variant with the per-agent lookup removed, so both
 # branches of the status call run whatever the real common.sh defines.
@@ -79,5 +82,25 @@ assert_contains "$out" "waiting on background task(s): stub-a31" "3. the per-age
 
 out="$(run_st "$T/fall" GOVERN_STATUS_WORKERS=0)"
 assert_not_contains "$out" "worker-31" "5. GOVERN_STATUS_WORKERS=0 prints no worker section"
+
+# 6. the PR line, through the record (worker-31's ticket 31 names alpha#310) and govern::pr_state.
+mkdir -p "$T/scripts/worktree/lib" "$T/scripts/govern/lib" "$T/.worktrees" "$T/wt/t31" "$T/ghbin"
+cp "$DIR/../../worktree/lib/registry.sh" "$T/scripts/worktree/lib/"
+cp "$DIR/../lib/lock.sh" "$T/scripts/govern/lib/"
+jq -n --arg root "$T" '{slots: {"0": {name: "__main__", path: $root}, "1": {name: "t31", path: ($root + "/wt/t31")}}, nextSlot: 2,
+  tickets: {"31": {ticket: 31, primary: 31, worktree: "t31", path: ($root + "/wt/t31"), branch: "t31", base: "",
+    prs: [{repo: "alpha", number: 310, url: "u"}]}}}' > "$T/.worktrees/registry.json"
+cat > "$T/ghbin/gh" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  *"pr view 310"*) printf '%s' '{"number":310,"state":"CLOSED","mergedAt":"2026-12-01T00:00:00Z"}' ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$T/ghbin/gh"
+out="$(run_st "$T/fall" GOVERN_STATUS_PR=1 PATH="$T/ghbin:$PATH")"
+assert_contains "$out" "PR: alpha#310 MERGED" "6. the worker's PR comes from its dispatch record and a squash merge reads MERGED"
+w32="$(printf '%s\n' "$out" | awk '/^  worker-/{f = ($1 == "worker-32")} f')"
+assert_not_contains "$w32" "PR:" "6. a ticket with no dispatch record prints no PR line"
 
 assert_done

@@ -24,7 +24,8 @@ SHIP="$DIR/../ship.sh"
 command -v git >/dev/null 2>&1 || { echo "SKIP: git unavailable"; exit 77; }
 command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq unavailable"; exit 77; }
 
-# ── a stateful `gh` stub: pr create/list/repo-view backed by one JSON log file ────────────────────
+# ── a stateful `gh` stub: pr create/list/repo-view backed by one JSON log file (states spelled the
+#    way gh's JSON spells them: OPEN, MERGED) ────────────────────────────────────────────────────
 mk_gh_stub() { # <bindir> <logfile>
   local bindir="$1" log="$2"
   mkdir -p "$bindir"
@@ -38,7 +39,7 @@ case "\$*" in
   *"repo view"*) echo private; exit 0 ;;
   *"pr list"*)
     if [[ "\$*" == *" --state merged "* ]]; then
-      jq '[.[] | select(.state == "merged")]' "\$LOG"
+      jq '[.[] | select(.state == "MERGED")]' "\$LOG"
     else
       cat "\$LOG"
     fi
@@ -57,7 +58,7 @@ case "\$*" in
     num=\$(( \$(jq 'length' "\$LOG") + 100 ))
     url="https://github.com/\$repo/pull/\$num"
     jq --arg t "\$title" --arg b "\$body" --arg h "\$head" --arg u "\$url" --argjson n "\$num" \\
-      '. + [{number:\$n, url:\$u, headRefName:\$h, title:\$t, body:\$b, state:"open"}]' "\$LOG" > "\$LOG.tmp" && mv "\$LOG.tmp" "\$LOG"
+      '. + [{number:\$n, url:\$u, headRefName:\$h, title:\$t, body:\$b, state:"OPEN"}]' "\$LOG" > "\$LOG.tmp" && mv "\$LOG.tmp" "\$LOG"
     echo "\$url"
     exit 0
     ;;
@@ -270,7 +271,7 @@ rm -rf "$CASE_T"
 # 7. squash-merge awareness: a landed branch pushes nothing and opens no PR on a re-run
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 mark_pr_merged() { # <number> -- flip one stub PR's state to merged
-  jq --argjson n "$1" 'map(if .number == $n then . + {state:"merged"} else . end)' "$CASE_LOG" \
+  jq --argjson n "$1" 'map(if .number == $n then . + {state:"MERGED", mergedAt:"2026-12-01T00:00:00Z"} else . end)' "$CASE_LOG" \
     > "$CASE_LOG.tmp" && mv "$CASE_LOG.tmp" "$CASE_LOG"
 }
 

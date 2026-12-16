@@ -30,6 +30,7 @@ mk_ws_stub "$FAKE"
 mkdir -p "$FAKE/scripts/govern/lib" "$FAKE/queue" "$T/wt"
 cp "$HOOK" "$FAKE/scripts/router-posture-guard.sh"
 cp "$DIR/../lib/common.sh" "$FAKE/scripts/govern/lib/common.sh"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$FAKE/scripts/govern/lib/"  # common.sh sources both
 [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$FAKE/scripts/govern/lib/"
 cp "$DIR/../dispatch.sh" "$FAKE/scripts/govern/dispatch.sh"
 cat > "$FAKE/queue/tickets.md" <<'TIX'

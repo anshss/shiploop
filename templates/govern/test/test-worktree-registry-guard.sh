@@ -50,6 +50,7 @@ cp "$DIR/../../worktree/status.sh" "$T/scripts/worktree/status.sh"
 cp "$DIR/../../worktree/rm.sh" "$T/scripts/worktree/rm.sh"
 cp "$DIR/../../doctor.sh" "$T/scripts/doctor.sh"
 cp "$DIR/../../worktree/lib/registry.sh" "$T/scripts/worktree/lib/registry.sh"
+mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
 cp "$DIR/../../worktree/lib/base-ref.sh" "$T/scripts/worktree/lib/base-ref.sh"
 cat > "$T/scripts/lib/workspace.sh" <<EOF
 ROOT_PM=npm
