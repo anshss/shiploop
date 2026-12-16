@@ -129,15 +129,11 @@ jobs:
         run: bash tools/check-version-consistency.sh
 
   check-manifests:
-    name: Manifest guards (purge-manifest-complete + seed-hashes-current)
+    name: Manifest guard (seed-hashes-current)
     runs-on: ubuntu-latest
     if: github.event_name != 'schedule'
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: fetch main (base for the templates/** deletion diff)
-        run: git fetch origin main 2>/dev/null || true
       - name: run tools/check-manifests.sh
         run: bash tools/check-manifests.sh
 
@@ -292,9 +288,7 @@ jobs:
           SHARD="${{ matrix.shard }}"
           SHARDS="${{ strategy.job-total }}"
           echo "shard $SHARD of $SHARDS"
-          mkdir -p "$WS/scripts/govern/test"
-          cp templates/govern/test/*.sh "$WS/scripts/govern/test/"
-          chmod +x "$WS"/scripts/govern/test/*.sh
+          bash tools/suite-workspace.sh "$WS"
           bash tools/run-suite.sh \
             --suite-dir "$WS/scripts/govern/test" \
             --shard "$SHARD/$SHARDS" \

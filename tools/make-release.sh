@@ -2,19 +2,16 @@
 # make-release.sh: the release ceremony as one verified step instead of six hand-run ones.
 #
 # Closing a release by hand is a six-to-ten-step sequence (fetch, bump VERSION and both
-# manifests, regenerate mechanism-hashes, write the CHANGELOG section, run the consistency
-# and parity --pre checks, commit, tag, push, cut the GitHub release with a body that must
-# equal the CHANGELOG section) and two of those steps are races against main's movement: a
-# manifest regen against a stale origin fails the pull-merge-ref check, and a hand-pasted
-# release body can omit lines the section carries and fail parity after the cut. Every one of
+# manifests, write the CHANGELOG section, run the consistency and parity --pre checks, commit,
+# tag, push, cut the GitHub release with a body that must equal the CHANGELOG section) and a
+# hand-pasted release body can omit lines the section carries and fail parity after the cut. Every one of
 # those errors is mechanical, so this script owns the whole sequence:
 #
 #   preconditions: clean tree, on main, fetched and exactly at origin/main, <version>
 #     strictly greater than VERSION, no v<version> tag or GitHub release already existing,
 #     and a CHANGELOG.md section for <version> already present (the author owns the prose;
 #     this script never writes it).
-#   mutations: bump VERSION and both manifest versions, regenerate
-#     templates/lib/mechanism-hashes.txt post-fetch.
+#   mutations: bump VERSION and both manifest versions.
 #   verification: check-version-consistency.sh and check-release-parity.sh --pre both pass
 #     BEFORE anything is committed; any refusal exits non-zero with nothing committed.
 #   landing: commit "release: <version>, <headline>", tag v<version>, push main and the tag
@@ -148,7 +145,6 @@ apply_mutations() {  # $1 = hub root to mutate in place
     jq --arg v "$VERSION_ARG" "${f#*:} = \$v" "$root/${f%%:*}" > "$root/${f%%:*}.tmp"
     mv "$root/${f%%:*}.tmp" "$root/${f%%:*}"
   done
-  bash "$root/tools/gen-mechanism-hashes.sh" "$root" > "$root/templates/lib/mechanism-hashes.txt"
 }
 
 run_verifications() {  # $1 = hub root to verify; non-zero aborts the caller before any landing
@@ -176,7 +172,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   apply_mutations "$dry_dir"
   run_verifications "$dry_dir"
   echo "dry-run - preconditions, mutations and verifications passed in a throwaway clone of HEAD"
-  echo "dry-run - the real run would: bump VERSION and both manifests, regenerate templates/lib/mechanism-hashes.txt, commit 'release: $VERSION_ARG, $HEADLINE', tag v$VERSION_ARG, push main and the tag, create GitHub release v$VERSION_ARG with the body extracted from CHANGELOG.md's section, then run parity --post with self-heal on a body mismatch"
+  echo "dry-run - the real run would: bump VERSION and both manifests, commit 'release: $VERSION_ARG, $HEADLINE', tag v$VERSION_ARG, push main and the tag, create GitHub release v$VERSION_ARG with the body extracted from CHANGELOG.md's section, then run parity --post with self-heal on a body mismatch"
   exit 0
 fi
 
@@ -188,7 +184,7 @@ fi
 apply_mutations "$ROOT"
 run_verifications "$ROOT"
 
-git add VERSION .claude-plugin/plugin.json .claude-plugin/marketplace.json templates/lib/mechanism-hashes.txt CHANGELOG.md
+git add VERSION .claude-plugin/plugin.json .claude-plugin/marketplace.json CHANGELOG.md
 git commit -m "release: $VERSION_ARG, $HEADLINE"
 git tag "v$VERSION_ARG"
 git push origin main "refs/tags/v$VERSION_ARG"

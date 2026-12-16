@@ -114,8 +114,8 @@ STUBBED_PATH="$STUB_BIN:$PATH"
 
 # ---------------------------------------------------------------------------
 # Fixture: origin is a local bare repo, work is a clone on main holding a mini hub tree
-# with the REAL tools copied in (make-release needs the two checkers, the hash generator
-# and scaffold.sh's mechanism map; nothing here reaches the network).
+# with the REAL tools copied in (make-release needs the two checkers; nothing here reaches
+# the network).
 # ---------------------------------------------------------------------------
 CHANGELOG_BODY=$(printf '# Changelog\n\n## 1.1.0 - 2026-11-25\n\n- the release ceremony is one verified step\n- body extraction reuses the checker trim rule  \n\n\n## 1.0.0 - 2026-11-01\n\n- initial\n')
 # Same CHANGELOG minus the 1.1.0 section, for the missing-section refusal.
@@ -127,16 +127,14 @@ CHANGELOG_MISPLACED=$(printf '# Changelog\n\n## 1.0.0 - 2026-11-01\n\n- initial\
 mk_fixture() {  # name changelog -> echoes the work clone path
   local name="$1" changelog="$2"
   local seed="$WORK/$name-seed" bare="$WORK/$name-origin.git" work="$WORK/$name"
-  mkdir -p "$seed/templates/lib" "$seed/tools/lib" "$seed/.claude-plugin"
+  mkdir -p "$seed/tools/lib" "$seed/.claude-plugin"
   printf '1.0.0' > "$seed/VERSION"
   printf '%s\n' "$changelog" > "$seed/CHANGELOG.md"
   printf '{"name": "fixture", "version": "1.0.0"}\n' > "$seed/.claude-plugin/plugin.json"
   printf '{"plugins": [{"name": "fixture", "version": "1.0.0"}]}\n' > "$seed/.claude-plugin/marketplace.json"
-  : > "$seed/templates/lib/purge.txt"
   cp "$TOOLS/make-release.sh" "$TOOLS/check-version-consistency.sh" \
-     "$TOOLS/check-release-parity.sh" "$TOOLS/gen-mechanism-hashes.sh" "$seed/tools/"
+     "$TOOLS/check-release-parity.sh" "$seed/tools/"
   cp "$TOOLS/lib/release-text.sh" "$seed/tools/lib/"
-  cp "$TOOLS/../scaffold.sh" "$seed/scaffold.sh"
   ( cd "$seed" \
       && git init -q -b main \
       && git config user.email t@t \
