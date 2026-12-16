@@ -95,8 +95,10 @@ govern::_lock_reclaim() { # lockdir stale_s
 # still-alive holder. A timeout is the caller's to surface: every caller refuses to go on without
 # the lock (govern::lock_holder_desc names the holder for that refusal), because proceeding
 # unlocked is exactly the race the lock exists to close.
+# Test seam: _GOVERN_LOCK_TIMEOUT overrides every caller's timeout, so a test can watch a caller
+# refuse on a held lock without waiting out the real 60s. Production code never sets it.
 govern::lock_acquire() { # lockdir [timeout_s=60] [stale_s=300] [poll_s=1]
-  local lock="$1" timeout="${2:-60}" stale="${3:-300}" poll="${4:-1}" start
+  local lock="$1" timeout="${_GOVERN_LOCK_TIMEOUT:-${2:-60}}" stale="${3:-300}" poll="${4:-1}" start
   start="$(date +%s)"
   mkdir -p "$(dirname "$lock")" 2>/dev/null || true
   while ! govern::_lock_claim "$lock"; do
