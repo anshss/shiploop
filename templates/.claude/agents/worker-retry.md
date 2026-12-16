@@ -4,6 +4,11 @@ description: Retry ONE ticket that a `worker` already attempted and that failed 
 model: opus
 tools: Bash, Read, Edit, Write, Glob, Grep, NotebookEdit, TodoWrite, Agent, Task, WebFetch, WebSearch, ToolSearch, Monitor, ScheduleWakeup, SendMessage, TaskCreate, TaskGet, TaskList, TaskOutput, TaskStop, TaskUpdate
 disallowedTools: mcp__*
+# permissionMode holds only for a workspace's own copy of this file (.claude/agents/worker.md, bare
+# name `worker`). Claude Code ignores it in a plugin agent (code.claude.com/docs/en/plugins/components,
+# "Frontmatter fields in plugin agents"), so shiploop:worker runs in the permission mode of the
+# session that dispatched it: run that session in bypassPermissions or auto for a worker that never
+# stops to ask.
 permissionMode: bypassPermissions
 maxTurns: 150
 experimental:

@@ -10,13 +10,13 @@
 #      `Role:` line under one);
 #   3. prints, per batch, the ticket's own `**Proposed solution:**` and `**Done when:**` blocks
 #      verbatim (the advisor re-reads what it is about to hand over), then ONE ready Agent call:
-#      subagent_type "worker", name worker-<first N>, `model` only when it is not sonnet (the
-#      Agent call's own model param wins over the worker frontmatter), and the packet's one-line
-#      prompt.
+#      subagent_type "shiploop:worker" (the plugin serves the worker agent), name worker-<first N>,
+#      `model` only when it is not sonnet (the Agent call's own model param wins over the worker
+#      frontmatter), and the packet's one-line prompt.
 #
 # Under an active model profile (SHIPLOOP_MODEL_PROFILE) the worker's model is the profile's model
 # for its role, chosen at spawn by the model-router mod: the packet gets a `Role:` line and the
-# printed call names the role's agent type (--role <worker|worker-retry>) and carries no `model`
+# printed call names the role's agent type (--role <worker|worker-retry>, as shiploop:<role>) and carries no `model`
 # param at all. --model takes one of the family's PICKER models, never an alias: the packet then
 # also records `Model: <id>` and the printed prompt starts with that line, which is how the router
 # learns the advisor's choice.
@@ -103,9 +103,11 @@ fi
 if [[ -z "$MODEL_PROFILE" && "${#ROLE_ARGS[@]}" -gt 0 ]]; then
   govern::die "--role names a role in a model profile, and no profile is active (SHIPLOOP_MODEL_PROFILE is unset): without one pass --model <haiku|sonnet|opus>"
 fi
-# The agent type the printed call names: the role under a profile, "worker" otherwise.
-SPAWN_TYPE="worker"
-if [[ -n "$MODEL_PROFILE" && "${#ROLE_ARGS[@]}" -eq 2 ]]; then SPAWN_TYPE="${ROLE_ARGS[1]}"; fi
+# The agent type the printed call names: the plugin-served agent for the role under a profile,
+# shiploop:worker otherwise. A plugin agent runs in the permission mode of the session that spawns
+# it (Claude Code ignores permissionMode in a plugin agent's frontmatter).
+SPAWN_TYPE="shiploop:worker"
+if [[ -n "$MODEL_PROFILE" && "${#ROLE_ARGS[@]}" -eq 2 ]]; then SPAWN_TYPE="shiploop:${ROLE_ARGS[1]#shiploop:}"; fi
 for _a in "${BATCH_ARGS[@]}"; do
   [[ "$_a" =~ ^[0-9]+(,[0-9]+)*$ ]] || govern::die "not a ticket number or comma group: '$_a'"
 done

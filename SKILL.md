@@ -136,9 +136,13 @@ inside YOUR session, one ticket at a time; the gates and the landing are scripts
    a worker is spawned directly. It runs every pre-spawn gate (the scripts own the list), prints the
    verdict (`proceed` / `skip: <reason>` / `refuse: <reason>`) and, on `proceed`, the exact `Agent`
    call. The type is the role: the session's family decides the model (the plugin's model-router mod,
-   see CONFIGURATION.md), a retry is `subagent_type: "worker-retry"` (`--role`), and `--model` names a
+   see CONFIGURATION.md), a retry is `subagent_type: "shiploop:worker-retry"` (`--role`), and `--model` names a
    different model for that one dispatch. Nothing escalates the model automatically.
-2. On `proceed`, dispatch `Agent(subagent_type: "worker")` with the printed call. A worker spawned
+2. On `proceed`, dispatch `Agent(subagent_type: "shiploop:worker")` with the printed call. The plugin
+   serves the worker, and Claude Code ignores `permissionMode` in a plugin agent
+   (code.claude.com/docs/en/plugins/components, "Frontmatter fields in plugin agents"), so a worker
+   runs in the permission mode of the session that dispatched it: run the advisor session in
+   bypassPermissions or auto, or every worker tool call stops to ask. A worker spawned
    directly with no fresh packet gets one cut by the hook, and the advisor receives the ticket's
    proposed solution and done-when as context at spawn time. The only refusal is a pre-dispatch gate
    verdict (dependency unmerged, failure streak, drift), shown verbatim. The worker's whole doctrine is
@@ -227,7 +231,8 @@ hook stays silent so nothing fires twice. The hooks:
   once per session).
 - **PreToolUse (Read|Bash|Agent):** `router-posture-guard.sh` (catch a router-posture violation in
   the moment; on `Agent` it DENIES a ticket-shaped call that is not
-  `subagent_type: "worker"`, kill switch `GOVERN_TICKET_ROUTE_GUARD=0`).
+  `subagent_type: "shiploop:worker"` (or a workspace's own bare `worker`), kill switch
+  `GOVERN_TICKET_ROUTE_GUARD=0`).
 - **PreToolUse (Write|Edit|Bash):** `rules-on-touch.sh` (deliver the rule pack for the surface being
   touched, so a rule that only matters while editing a shell script is not resident in `CLAUDE.md`
   for every session that never opens one; advisory only, at most 2 packs per call, kill switch

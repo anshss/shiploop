@@ -291,7 +291,7 @@ print(json.dumps({
   "hookSpecificOutput": {
     "hookEventName": "PreToolUse",
     "permissionDecision": "deny",
-    "permissionDecisionReason": "You are the worker: a worker never spawns another worker. Spawn a lookup or investigator for your own reconnaissance.",
+    "permissionDecisionReason": "You are the worker: a worker never spawns another worker. Spawn a shiploop:lookup or shiploop:investigator for your own reconnaissance.",
   }
 }))
 ' 2>/dev/null || true

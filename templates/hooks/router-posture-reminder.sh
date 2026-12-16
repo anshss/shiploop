@@ -165,7 +165,7 @@ if [ -n "${SHIPLOOP_MODEL_PROFILE:-}" ]; then
   fi
 fi
 
-banner_template='[ROUTER POSTURE] __TICKET_CLAUSE__ `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` is the front door; `govern:pre-dispatch` and `govern:dispatch-packet` are its internal steps; the spawn hook cuts a packet as the fallback when a worker is spawned directly. Heavy but not ticket-shaped (multi-file investigation, sweep, diagnosis, build/test) goes to a subagent: `lookup` (single-fact, __LOOKUP__) or `investigator` (multi-file diagnosis, __INVESTIGATOR__).__MODEL_CLAUSE__ Wrap test/build commands as `npm run vf -- <cmd>`.'
+banner_template='[ROUTER POSTURE] __TICKET_CLAUSE__ `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` is the front door; `govern:pre-dispatch` and `govern:dispatch-packet` are its internal steps; the spawn hook cuts a packet as the fallback when a worker is spawned directly. Heavy but not ticket-shaped (multi-file investigation, sweep, diagnosis, build/test) goes to a subagent: `shiploop:lookup` (single-fact, __LOOKUP__) or `shiploop:investigator` (multi-file diagnosis, __INVESTIGATOR__).__MODEL_CLAUSE__ Wrap test/build commands as `npm run vf -- <cmd>`.'
 
 # Plain parameter substitution, NOT eval/sed -- $ticket_clause's own backticks and
 # `$` stay literal text, never re-parsed as command/variable substitution.

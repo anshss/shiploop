@@ -205,24 +205,24 @@ rm -rf "$CASE_T"
 setup_case
 out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam bash "$DS" 7)"; rc=$?
 assert_eq "$rc" "0" "4. under a profile dispatch runs"
-assert_contains "$out" 'subagent_type: "worker",' "4. the printed call names the worker type"
+assert_contains "$out" 'subagent_type: "shiploop:worker",' "4. the printed call names the plugin-served worker type"
 assert_not_contains "$out" 'model: "' "4. the printed call carries no model"
 out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam bash "$DS" 7 --role worker-retry)"
-assert_contains "$out" 'subagent_type: "worker-retry",' "4. --role worker-retry prints a worker-retry call"
+assert_contains "$out" 'subagent_type: "shiploop:worker-retry",' "4. --role worker-retry prints a shiploop:worker-retry call"
 assert_not_contains "$out" 'model: "' "4. ...still with no model"
 err="$(run_err SHIPLOOP_MODEL_PROFILE=testfam bash "$DS" 7 --model opus 2>&1)"; rc=$?
 assert_eq "$rc" "1" "4. under a profile dispatch.sh refuses --model <alias>"
 assert_contains "$err" "tf-top[1m] tf-mid tf-spare tf-floor[1m]" "4. ...and lists the family's models"
 out="$(run_in SHIPLOOP_MODEL_PROFILE=testfam bash "$DS" 7 --model tf-mid)"; rc=$?
 assert_eq "$rc" "0" "4. under a profile dispatch.sh accepts --model <family model>"
-assert_contains "$out" 'subagent_type: "worker",' "4. ...the call still names the worker type"
+assert_contains "$out" 'subagent_type: "shiploop:worker",' "4. ...the call still names the worker type"
 assert_not_contains "$out" '  model: "' "4. ...and carries no model param"
 assert_contains "$out" 'prompt: "Model: tf-mid
 Resolve #7. Read your packet at' "4. ...and the printed prompt starts with the Model: line"
 rm -rf "$CASE_T"
 setup_case
 out="$(cd "$CASE_T" && env -u SHIPLOOP_MODEL_PROFILE bash "$DS" 7 2>/dev/null)"
-assert_contains "$out" 'subagent_type: "worker",' "4. with no profile the call names the worker type, as before"
+assert_contains "$out" 'subagent_type: "shiploop:worker",' "4. with no profile the call names the plugin-served worker type"
 assert_not_contains "$out" 'model: "' "4. ...with no model for the default, as before"
 out="$(cd "$CASE_T" && env -u SHIPLOOP_MODEL_PROFILE bash "$DS" 7 --model opus 2>/dev/null)"
 assert_contains "$out" 'model: "opus",' "4. with no profile --model opus still prints model: opus, as before"

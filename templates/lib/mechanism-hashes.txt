@@ -29,6 +29,7 @@ aaa1c22be46574b7d811602454f41fba8c8d494146dc2b6853c7ee8a479fc816  .claude/agents
 4ddf2205fbcf55fe2013654215b673df0f0e87512dee9636df2ed91599a9c073  .claude/agents/worker-retry.md
 6c32fc4c94f1ae647022d7c22d6f02f2775ec32bcbf0f8aa7403abf49247e266  .claude/agents/worker-retry.md
 8519bf381702c874792c4440864c91cdad358774dea16648ce16be0b1d8372bf  .claude/agents/worker-retry.md
+8d2fd2ec527a8138b9822b31538bb63e9edb3f9db2dd586a126b32b32c9a0c4c  .claude/agents/worker-retry.md
 
 # -- .claude/agents/worker.md --
 0053b475c69e403dd2b25a30bdaa5472db12e0c9c3deaeed8b358b7476bb7887  .claude/agents/worker.md
@@ -41,6 +42,7 @@ aaa1c22be46574b7d811602454f41fba8c8d494146dc2b6853c7ee8a479fc816  .claude/agents
 3d3dc8a56d882cee9f270442a80c87ad423fa5c1764e4fd00d9b1ea579107679  .claude/agents/worker.md
 417c882eddb10bccb608169c7c647883228649db115affc73b41512854123f9d  .claude/agents/worker.md
 41bd8613b3af8cd3d92394b9ffaf09cbe3ad27c8d67a554acc7f5ef2ef10226f  .claude/agents/worker.md
+486104c049807843f7228e8f304e6e72d475c152e3c42fbe322862c51baeeef7  .claude/agents/worker.md
 4f39ab80cfc211e6b2e5730d16c025feb1c812227c436d85eb3388ac40d5c960  .claude/agents/worker.md
 64c92767ef65242e8e9dd969f5cf457744df190af59e704669c0cc014ac431e6  .claude/agents/worker.md
 6831c4236f66037268719fe2c28b143439a9215b83a76b652387abdfe8742029  .claude/agents/worker.md
@@ -153,6 +155,7 @@ f89de5cb253c6da424ac7ab967efb2cb9775a33f0aba81705cfc32d44974a92b  govern/dispatc
 fa5af2147001f1c568fe30e6b74ce10a687b0fda2180aca9d507552e4fd5dee7  govern/dispatch-packet.sh
 
 # -- govern/dispatch.sh --
+049265927d5e587eed3263aa72cc167dc6c474d4dec25a0d7e31e1b2b1d19960  govern/dispatch.sh
 070758d9fdd70075605a8a292988ee83ed8f7c1d8f8d1628af86245ff73d80e3  govern/dispatch.sh
 0a3e92a462da093be437f6d2c81fd4a5a6b6c674565b6af0b2ac9d7f7dd2070e  govern/dispatch.sh
 27cee1721d70c90eea3ae2029022f0113f21377ec60a525e082a6b0608c09dbd  govern/dispatch.sh
@@ -686,7 +689,6 @@ a9ef1d05fc5d154b0b9d4fb5d955925bfaeafa4145164af022da8c331a55e868  hooks/model-fa
 22a07ed6c70cb922d337c9874927a6727f3412029ca1e3b7a2af7bd8621e45e6  hooks/router-posture-guard.sh
 24a0f4cd81604dc6c19c323bf172d26fa99234343f2a2ba7cf06acbd0f86d113  hooks/router-posture-guard.sh
 2895c8647ad77587105e9845e2d8361f21069194cacbf7bf804b6f803739b097  hooks/router-posture-guard.sh
-2d0937c3e5806631fb35a425d5c232f6ad349b21780f6cbd69d07301f6d4bc70  hooks/router-posture-guard.sh
 34c71e7fab62711881e7697792adaab9a6907b8c6f27793008b59fdded091b60  hooks/router-posture-guard.sh
 392e5b6ec720c5e0d577a91207b21498a330383c98b094f8e378d288980606e5  hooks/router-posture-guard.sh
 3ce298376c99002bed3277cd90f36a30fcf1e4100a228ca15d64646f94025f53  hooks/router-posture-guard.sh
@@ -708,6 +710,7 @@ a9ef1d05fc5d154b0b9d4fb5d955925bfaeafa4145164af022da8c331a55e868  hooks/model-fa
 bde2ef4564aa6f71407475e836898c67de65ebf09688d3334b326bae428d624e  hooks/router-posture-guard.sh
 ce4964144ee2d2a3a4d826de5244ba3c3349620ddb1972f96f653aa6cd941f1f  hooks/router-posture-guard.sh
 d31c5cb1fd2305be4471ec5291c0c80cb5c4478b2d39b28496721b9418aef934  hooks/router-posture-guard.sh
+d5f2fdfbcdb6b3e95c085881c2ddcfafef616fcc5bf4dc5c494cf893587f9d68  hooks/router-posture-guard.sh
 e52a6fffdbcedf93f360dfed8b3298d04713ef1ea3485cb51114441d523a9907  hooks/router-posture-guard.sh
 ea7a6d66eb7431f3cb69ff54c286620dee534a30122301ad4504ec39242ed957  hooks/router-posture-guard.sh
 ed1bfea89e5911e7ac70b2fb0d39333f1229ca0524a767d636964832e1088090  hooks/router-posture-guard.sh
@@ -733,9 +736,9 @@ f53df13e7ceea63e9ee834c1255eac18d532d978ea5177d7d56bd1800e56e358  hooks/router-p
 a11c56c1e472deda9466a9740483473193240b41dc274d5b57cd234467955267  hooks/router-posture-reminder.sh
 d4ed8d9485753ef9555ae7f760077b3ba726e3ffeba4071ba81234dff962e109  hooks/router-posture-reminder.sh
 df5be6867855e4b1295b554f8f5c5d490a5935df58b50cc288e348dd7be49b57  hooks/router-posture-reminder.sh
-e470d04597bb4489f02a852754373ea35855731f8a68b1c2830f8a43bb4396ea  hooks/router-posture-reminder.sh
 e69846829bb412dc52fe5fc36ddc880ff2484a45659e8fdba6afb6acd0caf7d7  hooks/router-posture-reminder.sh
 f6dcd99017140455c6dbd769993bed95a880e8bca773f48e1a98b0dbc0d9aea0  hooks/router-posture-reminder.sh
+ffb255690b77ed7c1f2283f02b1e431101a0702787f925eaca23ab24c24410e1  hooks/router-posture-reminder.sh
 
 # -- hooks/rules-on-touch.sh --
 06a9ec4a8d4ff62b15e8a9d09c71906267510ca3a30cf4fb9f0ee67403f5b0a7  hooks/rules-on-touch.sh
