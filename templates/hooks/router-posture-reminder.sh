@@ -108,6 +108,8 @@ print(d.get("prompt") or "")
   # <root>/scripts/govern/; the hub template repo has hooks at templates/hooks/,
   # govern at templates/govern/ (one level up, not under scripts/).
   SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  HOOK_WS="$SELF_ROOT"
+  [ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
   tickets_lib="$SELF_ROOT/scripts/govern/lib/tickets.sh"
   [ -f "$tickets_lib" ] || tickets_lib="$SELF_ROOT/govern/lib/tickets.sh"
   tnum=""
@@ -118,8 +120,11 @@ print(d.get("prompt") or "")
     if [ -n "$tnum" ]; then
       prop_sh="$SELF_ROOT/scripts/govern/ticket-proposal.sh"
       [ -f "$prop_sh" ] || prop_sh="$SELF_ROOT/govern/ticket-proposal.sh"
-      source "$SELF_ROOT/scripts/lib/workspace.sh" 2>/dev/null \
-        || source "$SELF_ROOT/lib/workspace.sh" 2>/dev/null || true
+      if [ -f "$HOOK_WS/scripts/lib/workspace.sh" ]; then
+        source "$HOOK_WS/scripts/lib/workspace.sh" 2>/dev/null || true
+      else
+        source "$SELF_ROOT/lib/workspace.sh" 2>/dev/null || true
+      fi
       # Queue root: the GOVERN_WS_ROOT test seam wins when exported (mk_ws_stub always sets
       # it), so a test stub resolves its own queue instead of an inherited META_ROOT -- the
       # same pin lib/common.sh applies. Production sets no GOVERN_WS_ROOT and lands on META_ROOT.
@@ -142,10 +147,12 @@ fi
 lookup_label='haiku'; investigator_label='sonnet'; model_clause=''
 if [ -n "${SHIPLOOP_MODEL_PROFILE:-}" ]; then
   _root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  _ws="$_root"
+  [ -f "$_ws/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || _ws="${GOVERN_WS_ROOT:-$_ws}"
   _common="$_root/scripts/govern/lib/common.sh"
   [ -f "$_common" ] || _common="$_root/govern/lib/common.sh"
   _models="$( (
-    export GOVERN_WS_ROOT="$_root"
+    export GOVERN_WS_ROOT="$_ws"
     # shellcheck source=/dev/null
     source "$_common" 2>/dev/null || exit 0
     set +e
@@ -158,7 +165,7 @@ if [ -n "${SHIPLOOP_MODEL_PROFILE:-}" ]; then
   fi
 fi
 
-banner_template='[ROUTER POSTURE] __TICKET_CLAUSE__ `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` is the front door; `govern:pre-dispatch` and `govern:dispatch-packet` are its internal steps; the spawn hook cuts a packet as the fallback when a worker is spawned directly. Heavy but not ticket-shaped (multi-file investigation, sweep, diagnosis, build/test) goes to a subagent: `lookup` (single-fact, __LOOKUP__) or `investigator` (multi-file diagnosis, __INVESTIGATOR__).__MODEL_CLAUSE__ Wrap test/build commands as `npm run vf -- <cmd>`.'
+banner_template='[ROUTER POSTURE] __TICKET_CLAUSE__ `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` is the front door; `govern:pre-dispatch` and `govern:dispatch-packet` are its internal steps; the spawn hook cuts a packet as the fallback when a worker is spawned directly. Heavy but not ticket-shaped (multi-file investigation, sweep, diagnosis, build/test) goes to a subagent: `shiploop:lookup` (single-fact, __LOOKUP__) or `shiploop:investigator` (multi-file diagnosis, __INVESTIGATOR__).__MODEL_CLAUSE__ Wrap test/build commands as `npm run vf -- <cmd>`.'
 
 # Plain parameter substitution, NOT eval/sed -- $ticket_clause's own backticks and
 # `$` stay literal text, never re-parsed as command/variable substitution.

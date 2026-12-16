@@ -6,7 +6,18 @@ set -euo pipefail
 
 # Workspace root = three levels up from scripts/govern/lib/
 GOVERN_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WS_ROOT="${GOVERN_WS_ROOT:-$(cd "$GOVERN_LIB_DIR/../../.." && pwd)}"
+_govern_here="$(cd "$GOVERN_LIB_DIR/../../.." && pwd)"
+WS_ROOT="${GOVERN_WS_ROOT:-$_govern_here}"
+# GOVERN_MECH_DIR: the mechanism tree other mechanism files are looked up in. When the runner
+# (lib/hub-resolve.sh) serves this lib from the plugin, which it marks by exporting
+# SHIPLOOP_PLUGIN_ROOT, and no workspace sits around it, that is the templates/ tree it sits in.
+# Otherwise it is the workspace's scripts/, so a test's GOVERN_WS_ROOT stub decides, as it always has.
+if [[ -n "${SHIPLOOP_PLUGIN_ROOT:-}" && ! -f "$_govern_here/scripts/lib/workspace.sh" ]]; then
+  GOVERN_MECH_DIR="$(cd "$GOVERN_LIB_DIR/../.." && pwd)"
+else
+  GOVERN_MECH_DIR="$WS_ROOT/scripts"
+fi
+unset _govern_here
 
 # Pull repo list, org, and the auto-merge allowlist from the one config file.
 # Export META_ROOT=WS_ROOT first so the localdir helper (wsp_repo_localdir) honors a GOVERN_WS_ROOT
@@ -15,13 +26,19 @@ WS_ROOT="${GOVERN_WS_ROOT:-$(cd "$GOVERN_LIB_DIR/../../.." && pwd)}"
 # defaults `META_ROOT="${META_ROOT:-$T}"`, would resolve repo localdirs against the outer workspace
 # and the merge-pr.sh branch-cleanup backstop would silently no-op).
 export META_ROOT="$WS_ROOT"
-# shellcheck source=../../lib/workspace.sh
-source "$WS_ROOT/scripts/lib/workspace.sh"
+# The helpers come from workspace-lib.sh, which sources the config; a tree without it (an install
+# from before the split) sources the config, which then carries the helpers itself.
+# shellcheck source=../../lib/workspace-lib.sh
+if [[ -f "$GOVERN_MECH_DIR/lib/workspace-lib.sh" ]]; then
+  source "$GOVERN_MECH_DIR/lib/workspace-lib.sh" "$WS_ROOT"
+else
+  source "$WS_ROOT/scripts/lib/workspace.sh"
+fi
 # Probe helpers (wsp_run_live and the pending-sync markers) are a mechanism lib the update installs
 # and refreshes, not part of workspace.sh. A missing lib degrades to the documented fail-safe in
 # govern::run_live and the pending-sync wrappers below: a declared probe counts as LIVE.
 # shellcheck source=../../lib/run-probe.sh
-[[ -f "$WS_ROOT/scripts/lib/run-probe.sh" ]] && source "$WS_ROOT/scripts/lib/run-probe.sh"
+[[ -f "$GOVERN_MECH_DIR/lib/run-probe.sh" ]] && source "$GOVERN_MECH_DIR/lib/run-probe.sh"
 
 # The queue/tickets.md format: headings, fields, blocks, numbering, the dispatch prompt line. Every
 # reader below goes through it, so it is required, not guarded.
@@ -2211,7 +2228,7 @@ GOVERN_MODEL_PROFILE_DIR="${GOVERN_MODEL_PROFILE_DIR:-}"   # override for where 
 
 govern::model_profile_dir() { # -> the directory holding the profiles, absolute, or "" when none exists
   local d
-  for d in "$GOVERN_MODEL_PROFILE_DIR" "$WS_ROOT/scripts/lib/model-profiles" "$GOVERN_LIB_DIR/../lib/model-profiles"; do
+  for d in "$GOVERN_MODEL_PROFILE_DIR" "$GOVERN_MECH_DIR/lib/model-profiles" "$WS_ROOT/scripts/lib/model-profiles" "$GOVERN_LIB_DIR/../lib/model-profiles"; do
     [[ -n "$d" && -d "$d" ]] || continue
     (cd "$d" && pwd)
     return 0

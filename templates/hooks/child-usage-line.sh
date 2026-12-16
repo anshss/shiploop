@@ -33,7 +33,12 @@ payload="$(cat 2>/dev/null || true)"
 case "$payload" in *'"hook_event_name"'*) ;; *) exit 0 ;; esac
 
 SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The workspace: SELF_ROOT for a workspace copy (<root>/scripts/<hook>.sh), else GOVERN_WS_ROOT,
+# which the runner exports beside SHIPLOOP_PLUGIN_ROOT when the plugin serves this hook.
+HOOK_WS="$SELF_ROOT"
+[ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
 common="$SELF_ROOT/scripts/govern/lib/common.sh"
+[ -f "$common" ] || common="$SELF_ROOT/govern/lib/common.sh"
 
 event="$(printf '%s' "$payload" | jq -r '.hook_event_name // ""' 2>/dev/null || true)"
 transcript_path="$(printf '%s' "$payload" | jq -r '.transcript_path // ""' 2>/dev/null || true)"
@@ -45,8 +50,10 @@ lowered_note() {
   local atype="$1" model="$2" prof conf want
   prof="${SHIPLOOP_MODEL_PROFILE:-}"
   [ -n "$prof" ] && [ -n "$model" ] || return 0
+  atype="${atype#shiploop:}"
   case "$atype" in ''|*[!A-Za-z0-9_-]*|*-retry) return 0 ;; esac
   conf="$SELF_ROOT/scripts/lib/model-profiles/$prof.conf"
+  [ -f "$conf" ] || conf="$SELF_ROOT/lib/model-profiles/$prof.conf"
   [ -f "$conf" ] || return 0
   want="$(sed -n -E "s/^[[:space:]]*ROLE_${atype//-/_}[[:space:]]*=[[:space:]]*\"?([^\"]*)\"?[[:space:]]*$/\1/p" "$conf" | sed -n '1p')"
   want="${want%%\[*}"; model="${model%%\[*}"
@@ -67,7 +74,7 @@ usage_line() {
   fi
   [ -f "$common" ] || return 0
   usage="$(
-    export GOVERN_WS_ROOT="$SELF_ROOT"
+    export GOVERN_WS_ROOT="$HOOK_WS"
     # shellcheck source=/dev/null
     source "$common" 2>/dev/null || exit 0
     set +e

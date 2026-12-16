@@ -32,15 +32,21 @@
 # because those uncommitted edits are the preserved work a retry exists to reuse.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# MECH: the tree this script sits in (scripts/ in a workspace copy, templates/ when the plugin
+# serves it); its sibling mechanism files live there. ROOT: the workspace, which is MECH's parent
+# for a workspace copy and GOVERN_WS_ROOT when the runner (lib/hub-resolve.sh) serves it, which it
+# marks by exporting SHIPLOOP_PLUGIN_ROOT.
+MECH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$MECH/.." && pwd)"
+[ -f "$ROOT/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || ROOT="${GOVERN_WS_ROOT:-$ROOT}"
 # shellcheck source=../lib/workspace.sh
-source "$ROOT/scripts/lib/workspace.sh"
+if [ -f "$MECH/lib/workspace-lib.sh" ]; then source "$MECH/lib/workspace-lib.sh" "$ROOT"; else source "$ROOT/scripts/lib/workspace.sh"; fi
 # shellcheck source=lib/registry.sh
-source "$ROOT/scripts/worktree/lib/registry.sh"
+source "$MECH/worktree/lib/registry.sh"
 # shellcheck source=lib/base-ref.sh
-source "$ROOT/scripts/worktree/lib/base-ref.sh"
+source "$MECH/worktree/lib/base-ref.sh"
 # shellcheck source=../lib/githooks.sh
-source "$ROOT/scripts/lib/githooks.sh" 2>/dev/null || true
+source "$MECH/lib/githooks.sh" 2>/dev/null || true
 
 NAME=""
 ONLY=""

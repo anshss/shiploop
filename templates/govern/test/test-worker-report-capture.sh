@@ -62,6 +62,17 @@ printf '{"name":"worker-501","agentType":"worker-501","customAgentType":"worker"
 cap "$T/agent-x1.jsonl" '{"status":"resolved"}' worker-501
 assert_eq "$(status_of 501)" "resolved" "a teammate whose meta file says customAgentType worker is captured"
 
+# 6b. the plugin serves the worker as shiploop:<name>: both plugin-scoped worker types are captured.
+{ prompt "Resolve #511."; } > "$T/t511.jsonl"
+cap "$T/t511.jsonl" '{"status":"resolved"}' shiploop:worker
+assert_eq "$(status_of 511)" "resolved" "a shiploop:worker child's report is captured"
+{ prompt "Resolve #512."; } > "$T/t512.jsonl"
+cap "$T/t512.jsonl" '{"status":"parked","escalation":{"reason":"r"}}' shiploop:worker-retry
+assert_eq "$(status_of 512)" "parked" "a shiploop:worker-retry child's report is captured"
+{ prompt "Resolve #513."; } > "$T/t513.jsonl"
+cap "$T/t513.jsonl" '{"status":"resolved"}' shiploop:investigator
+assert_eq "$(ls "$R/513.json" 2>/dev/null)" "" "a shiploop:investigator child writes nothing (negative control)"
+
 # 7. a PR number on the first line is not a ticket number.
 { prompt "Follow up on PR #77 for ticket #601."; } > "$T/t7.jsonl"
 cap "$T/t7.jsonl" '{"status":"resolved"}'

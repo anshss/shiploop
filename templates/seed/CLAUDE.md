@@ -25,16 +25,19 @@
 
    | shape | route |
    |---|---|
-   | the operator names tickets or says go | `Agent(subagent_type: "worker")`, one per ticket |
+   | the operator names tickets or says go | `Agent(subagent_type: "shiploop:worker")`, one per ticket |
    | heavy but not ticket-shaped (investigation feeding an answer) | `Agent`, sized per the table below |
    | trivial | inline |
-   | a worker failed or parked | read its report, then re-dispatch with a corrected proposal as `Agent(subagent_type: "worker-retry")` (the same worker on the family's top model), or report to the operator; nothing retries or escalates on its own |
-   | an investigator came back short | one `Agent(subagent_type: "investigator-retry")` with the question sharpened (the same investigation on the family's top model), never a second plain `investigator` |
+   | a worker failed or parked | read its report, then re-dispatch with a corrected proposal as `Agent(subagent_type: "shiploop:worker-retry")` (the same worker on the family's top model), or report to the operator; nothing retries or escalates on its own |
+   | an investigator came back short | one `Agent(subagent_type: "shiploop:investigator-retry")` with the question sharpened (the same investigation on the family's top model), never a second plain `shiploop:investigator` |
 
-   **You choose a child by TYPE; its model comes from your session's family.** A ticket is
-   `subagent_type: "worker"`, its retry `"worker-retry"`, a single-fact lookup `lookup`, an
-   investigation `investigator` (retry `"investigator-retry"`); `npm run govern:dispatch -- <N>
-   [--role worker-retry]` prints the call. Never pass `model` on a spawn yourself (the printed call adds a `model:` line only for a `--model` other than sonnet with no profile, and then it is the one to make): under a model profile
+   **You choose a child by TYPE; its model comes from your session's family.** The plugin serves
+   the types: a ticket is `subagent_type: "shiploop:worker"`, its retry `"shiploop:worker-retry"`,
+   a single-fact lookup `shiploop:lookup`, an investigation `shiploop:investigator` (retry
+   `"shiploop:investigator-retry"`); `npm run govern:dispatch -- <N> [--role worker-retry]` prints
+   the call. Claude Code ignores `permissionMode` in a plugin agent (code.claude.com/docs/en/plugins/components,
+   "Frontmatter fields in plugin agents"), so a worker runs in this session's permission mode: run
+   the advisor session in bypassPermissions or auto, or every worker tool call stops to ask. Never pass `model` on a spawn yourself (the printed call adds a `model:` line only for a `--model` other than sonnet with no profile, and then it is the one to make): under a model profile
    (`SHIPLOOP_MODEL_PROFILE`, named in the session-start line) a role runs on the family's model for
    it, capped at your own model, and every other child runs on yours (a fan-out of similar children
    rarely needs your own model, and a child headed past ~100 turns re-reads its whole context every

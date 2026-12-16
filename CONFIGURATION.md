@@ -102,6 +102,16 @@ All three are read via `${VAR:-default}`: uncomment the matching example in
 commented, because `/shiploop:update` appends every live assignment the hub seed carries that a
 workspace lacks into every fleet on update, and each of these is a per-workspace decision.
 
+### Where the mechanism is served from
+
+Hooks and the harness npm scripts are served from the plugin through `lib/hub-resolve.sh`. Two
+things change where a file comes from:
+
+| Knob | Default | Effect |
+|---|---|---|
+| `SHIPLOOP_PLUGIN_ROOT` | unset | A hub checkout to serve every hook and npm script from instead of the installed plugin, for example a hub worktree under test (`SHIPLOOP_PLUGIN_ROOT=~/code/shiploop.wt/fix npm run govern:status`, or exported before launching `claude` for the hooks). A value with no `templates/lib/hub-resolve.sh` is refused. Unset, the plugin is found at run time: the live plugin root inside a hook, else the install Claude Code records in `installed_plugins.json`, else `~/.claude/skills/shiploop` |
+| `<workspace>/.shiploop/overrides/<path>` | none | A workspace's own version of one plugin file, at its `templates/` path (`govern/verify-filter.sh`, `hooks/rules-on-touch.sh`). It runs in place of the plugin's file, and the plugin's other files are served beside it, so its sibling lookups still resolve. An override shadows every upstream fix to its file until it is removed. Agent files are not served this way: Claude Code loads the plugin's agents from the plugin |
+
 ### Script-level overrides (not seeded in workspace.sh)
 
 A handful of toggles are read straight out of the environment by the one script that uses them,
@@ -127,7 +137,7 @@ environment variables if you need to change one.
 | `GOVERN_RULES_ON_TOUCH_PACKS` | _(unset)_ | Comma-list restricting `rules-on-touch.sh` to the named packs (debugging and tests) |
 | `GOVERN_RULES_STATE_DIR` | `$TMPDIR` | Where `rules-on-touch.sh` writes its per-session, per-pack delivery stamps (tests point this at a scratch dir) |
 | `GOVERN_RULES_LOCAL` | `scripts/rules-on-touch.local.sh` | This workspace's own rule packs: define `rules_local_triggers` and `rules_local_pack_text` there to extend the hook without editing the template |
-| `GOVERN_DISPATCH_GATE` | `1` (on) | The dispatch preparer in `templates/hooks/router-posture-guard.sh`: an `Agent(subagent_type: "worker")` call whose prompt names no fresh packet (one that exists, lists every ticket in the call, and is younger than `GOVERN_DISPATCH_FRESH_HOURS`) gets one cut by the hook (`dispatch-packet.sh`). The pre-dispatch gates run beside it read-only (`GOVERN_PDC_NO_RECORD=1`: no counter bump, no escalation) and any verdict other than `proceed` is reported in `additionalContext` with the packet path while the spawn proceeds. `0` turns it off |
+| `GOVERN_DISPATCH_GATE` | `1` (on) | The dispatch preparer in `templates/hooks/router-posture-guard.sh`: an `Agent(subagent_type: "shiploop:worker")` call (or a workspace's own bare `worker`) whose prompt names no fresh packet (one that exists, lists every ticket in the call, and is younger than `GOVERN_DISPATCH_FRESH_HOURS`) gets one cut by the hook (`dispatch-packet.sh`). The pre-dispatch gates run beside it read-only (`GOVERN_PDC_NO_RECORD=1`: no counter bump, no escalation) and any verdict other than `proceed` is reported in `additionalContext` with the packet path while the spawn proceeds. `0` turns it off |
 | `GOVERN_DISPATCH_FRESH_HOURS` | `6` | How old a dispatch packet may be before the gate above treats it as stale and asks for a fresh `govern:dispatch` |
 | `GOVERN_STATUS_WORKERS` | `1` (on) | The live-worker section of `templates/govern/status.sh`, read from the newest session's subagent transcripts: dispatched-at, last tool call, idle time, pending background tasks, PR state and the tail of a gate log the worker named. `0` omits it. `GOVERN_STATUS_SUBAGENTS_DIR` points it at a specific `subagents/` directory |
 | `GOVERN_STATUS_PR` | `1` (on) | Whether that section asks `gh` for the PR state of each worker's ticket: the PRs its dispatch record holds, else the ticket's head branch in each sub-repo its worktree checks out (one bounded call each). `0` skips the network call |

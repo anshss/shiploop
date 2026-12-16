@@ -25,7 +25,7 @@ export TMPDIR="$T"
 unset GOVERN_RUN 2>/dev/null || true
 
 
-# dispatch <session_id> <worker-name> -> hook output (always empty; a dispatch is never denied here)
+# dispatch <session_id> <worker-name> [type] -> hook output (always empty; a dispatch is never denied here)
 dispatch() {
   python3 -c '
 import json, sys
@@ -33,9 +33,9 @@ print(json.dumps({
   "tool_name": "Agent",
   "session_id": sys.argv[1],
   "transcript_path": "/tmp/driver-transcript.jsonl",
-  "tool_input": {"subagent_type": "worker", "name": sys.argv[2], "prompt": "resolve it", "description": "dispatch"},
+  "tool_input": {"subagent_type": sys.argv[3], "name": sys.argv[2], "prompt": "resolve it", "description": "dispatch"},
 }))
-' "$1" "$2" | bash "$HOOK" 2>/dev/null
+' "$1" "$2" "${3:-worker}" | bash "$HOOK" 2>/dev/null
 }
 
 # steer <session_id> <to> [agent_id] -> hook output (empty = allowed)
@@ -92,6 +92,16 @@ done
 out="$(steer s4 fixer)"
 if reported "$out"; then bad "5. a session that never dispatched a worker has no steers"
 else ok "5. no dispatch recorded for the session -> nothing is a steer"; fi
+
+echo "the plugin serves the worker as shiploop:<name>: a dispatch of either is a worker"
+dispatch sp1 pluginfixer shiploop:worker >/dev/null
+out="$(steer sp1 pluginfixer)"
+reported "$out" && ok "5b. a message to a shiploop:worker dispatch is counted as a steer" \
+  || bad "5b. a shiploop:worker dispatch was not registered as a worker: $out"
+dispatch sp2 readonlykid shiploop:investigator >/dev/null
+out="$(steer sp2 readonlykid)"
+reported "$out" && bad "5c. a message to a shiploop:investigator child must not count: $out" \
+  || ok "5c. a message to a shiploop:investigator child is not a steer (negative control)"
 
 echo "exit code contract: the hook itself always exits 0"
 steer s1 fixer >/dev/null 2>&1

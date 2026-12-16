@@ -148,13 +148,13 @@ if [ -n "$PROP_SRC" ] && [ -d "$PROFILE_SRC" ]; then
   mkdir -p "$FAKE/scripts/lib/model-profiles"; cp "$PROFILE_SRC/"*.conf "$FAKE/scripts/lib/model-profiles/"
   out="$(SHIPLOOP_MODEL_PROFILE=glm run s9 "hello")"
   case "$out" in
-    *'`lookup` (single-fact, glm-5.3-flash, capped at your model) or `investigator` (multi-file diagnosis, glm-5.4, capped at your model). Any other agent type runs on your own model, and a `Model: <id>` first prompt line picks any family model, up or down.'*) ok "9. under the glm profile the banner names glm models, capped, and says where other types run" ;;
+    *'`shiploop:lookup` (single-fact, glm-5.3-flash, capped at your model) or `shiploop:investigator` (multi-file diagnosis, glm-5.4, capped at your model). Any other agent type runs on your own model, and a `Model: <id>` first prompt line picks any family model, up or down.'*) ok "9. under the glm profile the banner names glm models, capped, and says where other types run" ;;
     *) bad "9. expected glm labels in the banner, got: $(printf '%s' "$out" | grep -o 'reaching for.\{0,300\}')" ;;
   esac
   case "$out" in *haiku*|*sonnet*) bad "9b. a profile banner must name no Claude alias" ;; *) ok "9b. no Claude alias under a profile" ;; esac
   out="$(env -u SHIPLOOP_MODEL_PROFILE bash -c 'printf "{\"session_id\":\"s10\",\"prompt\":\"hello\"}" | bash "$0"' "$FAKE/scripts/router-posture-reminder.sh")"
   case "$out" in
-    *'`lookup` (single-fact, haiku) or `investigator` (multi-file diagnosis, sonnet). Wrap test/build'*) ok "10. with no profile the labels are the Claude aliases, as before" ;;
+    *'`shiploop:lookup` (single-fact, haiku) or `shiploop:investigator` (multi-file diagnosis, sonnet). Wrap test/build'*) ok "10. with no profile the labels are the Claude aliases, as before" ;;
     *) bad "10. expected the unchanged alias labels, got: ${out:0:120}" ;;
   esac
   out="$(SHIPLOOP_MODEL_PROFILE=nosuch run s11 "hello")"

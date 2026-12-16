@@ -21,16 +21,22 @@
 # scripts/lib/workspace.sh.
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# MECH: the tree this script sits in (scripts/ in a workspace copy, templates/ when the plugin
+# serves it); its sibling mechanism files live there. ROOT: the workspace, which is MECH's parent
+# for a workspace copy and GOVERN_WS_ROOT when the runner (lib/hub-resolve.sh) serves it, which it
+# marks by exporting SHIPLOOP_PLUGIN_ROOT.
+MECH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$MECH/.." && pwd)"
+[ -f "$ROOT/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || ROOT="${GOVERN_WS_ROOT:-$ROOT}"
 
 # ── workspace config ──
 # shellcheck source=/dev/null
-source "$ROOT/scripts/lib/workspace.sh"
+if [ -f "$MECH/lib/workspace-lib.sh" ]; then source "$MECH/lib/workspace-lib.sh" "$ROOT"; else source "$ROOT/scripts/lib/workspace.sh"; fi
 # Probe helpers (wsp_run_live and the pending-sync markers) are a mechanism lib the update
 # installs and refreshes, not part of workspace.sh. A missing lib degrades to the documented
 # fail-safe in run_live/pending_mark/pending_clear below: a declared probe counts as LIVE.
 # shellcheck source=/dev/null
-[ -f "$ROOT/scripts/lib/run-probe.sh" ] && source "$ROOT/scripts/lib/run-probe.sh" || true
+[ -f "$MECH/lib/run-probe.sh" ] && source "$MECH/lib/run-probe.sh" || true
 
 ANSI_RESET=$'\033[0m'
 ANSI_GREEN=$'\033[32m'
@@ -243,9 +249,9 @@ sync_root() {
   # with GOVERN_SYNC_PREFLIGHT_MAIN=0). Exit 2 is the ONE case that must NOT be swallowed: main
   # genuinely diverged and auto-reconcile failed, which is a real halt (the harness lane would
   # otherwise cut PRs off a stale base): everything else stays exactly as fail-open as before.
-  if [ "${GOVERN_SYNC_PREFLIGHT_MAIN:-1}" != "0" ] && [ -f "$ROOT/scripts/govern/preflight-main.sh" ]; then
+  if [ "${GOVERN_SYNC_PREFLIGHT_MAIN:-1}" != "0" ] && [ -f "$MECH/govern/preflight-main.sh" ]; then
     local pf_out pf_rc
-    pf_out="$(bash "$ROOT/scripts/govern/preflight-main.sh" "$ROOT" 2>&1)"; pf_rc=$?
+    pf_out="$(bash "$MECH/govern/preflight-main.sh" "$ROOT" 2>&1)"; pf_rc=$?
     if [ "$pf_rc" -eq 2 ]; then
       fail "main DIVERGED from origin/main and auto-reconcile FAILED: sync is halting, not building on a stale base"
       printf '%s\n' "$pf_out" | sed 's/^/    /'

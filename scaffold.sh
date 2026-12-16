@@ -63,8 +63,6 @@ MERGE_ALLOWLIST=""
 WORKTREE_BASE=""
 COMPONENT="all"
 COMPONENT_EXPLICIT=0
-WORKER_MAX_TURNS_SET=0  # 1 once --worker-max-turns was passed, even with the shipped default
-WORKER_MAX_TURNS=150   # worker.md's maxTurns frontmatter; --worker-max-turns overrides at scaffold time
 DO_GIT_INIT=0
 DO_VERIFY=0
 YES=0
@@ -96,7 +94,6 @@ while [ "$#" -gt 0 ]; do
     --worktree-base)     WORKTREE_BASE="$2"; shift 2 ;;
     --templates)         TEMPLATES_DIR="$2"; shift 2 ;;
     --component)         COMPONENT="$2"; COMPONENT_EXPLICIT=1; shift 2 ;;
-    --worker-max-turns)  WORKER_MAX_TURNS="$2"; WORKER_MAX_TURNS_SET=1; shift 2 ;;
     --git-init)          DO_GIT_INIT=1; shift ;;
     --verify)            DO_VERIFY=1; shift ;;
     --yes|-y)            YES=1; shift ;;
@@ -138,7 +135,7 @@ mechanism_map() {
       for s in check-main-on-main ticket-sweep-reminder router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
         printf 'hooks/%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
-      for s in session-state hub-resolve preflight githooks run-probe; do
+      for s in session-state hub-resolve workspace-lib preflight githooks run-probe; do
         printf 'lib/%s.sh\tscripts/lib/%s.sh\n' "$s" "$s"
       done
       # Model profiles: one <family>.conf per model family, read by the govern scripts and by the
@@ -407,21 +404,12 @@ KEPT_SUMMARY=""    # one pre-formatted line per component
 # mechanism_state <template> <dest> <rel>: absent | identical | pristine | local
 #   pristine = differs from the hub but is byte-identical to a version shiploop shipped.
 mechanism_state() {
-  local template="$1" dest="$2" rel="$3" probe="$2" norm="" st
+  local template="$1" dest="$2" rel="$3" st
   if [ ! -e "$dest" ]; then echo absent; return 0; fi
-  # worker.md and worker-retry.md carry an operator-chosen maxTurns written by component_agents:
-  # compare them with that one line set to the template's value, so the rewrite alone never reads
-  # as a local edit.
-  case "$rel" in .claude/agents/worker.md|.claude/agents/worker-retry.md)
-    norm="$(mktemp)"
-    sed "s/^maxTurns: .*/$(grep -m1 '^maxTurns: ' "$template" || echo 'maxTurns: 150')/" "$dest" > "$norm"
-    probe="$norm"
-  esac
-  if cmp -s "$probe" "$template"; then st=identical
-  elif mechanism_pristine "$probe" "$rel"; then st=pristine
+  if cmp -s "$dest" "$template"; then st=identical
+  elif mechanism_pristine "$dest" "$rel"; then st=pristine
   else st=local
   fi
-  [ -z "$norm" ] || rm -f "$norm"
   echo "$st"
   return 0
 }
@@ -558,21 +546,6 @@ component_agents() {
   log "component: shipped subagent definitions (.claude/agents/)"
   mkdir -p .claude/agents
   mechanism_install_component agents
-  # The worker definitions' maxTurns is a plain frontmatter value, not a template placeholder --
-  # rewrite it in place whenever the flag was passed, including the shipped default so an earlier
-  # custom value can be restored; with no flag the installed value stays, so a diff against the
-  # template stays empty for every install that never touched the flag.
-  # worker-retry.md is the worker on its one retry and keeps the same turn budget.
-  if [ "$WORKER_MAX_TURNS_SET" = "1" ]; then
-    case "$WORKER_MAX_TURNS" in
-      *[!0-9]*|"") die "--worker-max-turns must be a positive integer (got: $WORKER_MAX_TURNS)" ;;
-    esac
-    for wdef in worker worker-retry; do
-      [ -f ".claude/agents/$wdef.md" ] || continue
-      sed -i.bak "s/^maxTurns: .*/maxTurns: $WORKER_MAX_TURNS/" ".claude/agents/$wdef.md" && rm -f ".claude/agents/$wdef.md.bak"
-      info "$wdef.md maxTurns set to $WORKER_MAX_TURNS (--worker-max-turns)"
-    done
-  fi
   info "installed .claude/agents/"
 }
 
@@ -859,7 +832,7 @@ component_package_json() {
   local repo
   local dev_lines=""
   for repo in "${REPO_NAMES[@]}"; do
-    dev_lines+="    \"dev:$repo\": \"bash scripts/dev.sh --only $repo\",\n"
+    dev_lines+="    \"dev:$repo\": \"bash scripts/lib/hub-resolve.sh --run dev.sh --only $repo\",\n"
   done
   local content
   content=$(cat <<EOF
@@ -868,29 +841,29 @@ component_package_json() {
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "bash scripts/dev.sh",
+    "dev": "bash scripts/lib/hub-resolve.sh --run dev.sh",
 $(printf "$dev_lines" | sed '/^$/d')
-    "doctor": "bash scripts/doctor.sh",
-    "sync": "bash scripts/sync.sh",
-    "worktree:new": "bash scripts/worktree/new.sh",
-    "worktree:rm": "bash scripts/worktree/rm.sh",
-    "worktree:reap": "bash scripts/worktree/reap.sh",
-    "worktree:status": "bash scripts/worktree/status.sh",
-    "govern:resolve": "bash scripts/govern/resolve-ticket.sh",
-    "govern:pre-dispatch": "bash scripts/govern/pre-dispatch-check.sh",
-    "govern:dispatch-packet": "bash scripts/govern/dispatch-packet.sh",
-    "govern:dispatch": "bash scripts/govern/dispatch.sh",
-    "govern:ship": "bash scripts/govern/ship.sh",
-    "govern:escalations-apply": "bash scripts/govern/escalations-apply-answers.sh",
-    "govern:escalations-emit": "bash scripts/govern/escalations-emit-pending.sh",
-    "govern:status": "bash scripts/govern/status.sh",
-    "govern:trim": "bash scripts/govern/claudemd-trim.sh",
-    "govern:externalize": "bash scripts/govern/externalize-low-tickets.sh",
-    "govern:ticket-set": "bash scripts/govern/ticket-set.sh",
-    "validation:record": "bash scripts/govern/validation-record.sh",
-    "preflight:base-ci": "bash scripts/govern/preflight-base-ci.sh",
-    "preflight:main": "bash scripts/govern/preflight-main.sh .",
-    "vf": "bash scripts/govern/verify-filter.sh"
+    "doctor": "bash scripts/lib/hub-resolve.sh --run doctor.sh",
+    "sync": "bash scripts/lib/hub-resolve.sh --run sync.sh",
+    "worktree:new": "bash scripts/lib/hub-resolve.sh --run worktree/new.sh",
+    "worktree:rm": "bash scripts/lib/hub-resolve.sh --run worktree/rm.sh",
+    "worktree:reap": "bash scripts/lib/hub-resolve.sh --run worktree/reap.sh",
+    "worktree:status": "bash scripts/lib/hub-resolve.sh --run worktree/status.sh",
+    "govern:resolve": "bash scripts/lib/hub-resolve.sh --run govern/resolve-ticket.sh",
+    "govern:pre-dispatch": "bash scripts/lib/hub-resolve.sh --run govern/pre-dispatch-check.sh",
+    "govern:dispatch-packet": "bash scripts/lib/hub-resolve.sh --run govern/dispatch-packet.sh",
+    "govern:dispatch": "bash scripts/lib/hub-resolve.sh --run govern/dispatch.sh",
+    "govern:ship": "bash scripts/lib/hub-resolve.sh --run govern/ship.sh",
+    "govern:escalations-apply": "bash scripts/lib/hub-resolve.sh --run govern/escalations-apply-answers.sh",
+    "govern:escalations-emit": "bash scripts/lib/hub-resolve.sh --run govern/escalations-emit-pending.sh",
+    "govern:status": "bash scripts/lib/hub-resolve.sh --run govern/status.sh",
+    "govern:trim": "bash scripts/lib/hub-resolve.sh --run govern/claudemd-trim.sh",
+    "govern:externalize": "bash scripts/lib/hub-resolve.sh --run govern/externalize-low-tickets.sh",
+    "govern:ticket-set": "bash scripts/lib/hub-resolve.sh --run govern/ticket-set.sh",
+    "validation:record": "bash scripts/lib/hub-resolve.sh --run govern/validation-record.sh",
+    "preflight:base-ci": "bash scripts/lib/hub-resolve.sh --run govern/preflight-base-ci.sh",
+    "preflight:main": "bash scripts/lib/hub-resolve.sh --run govern/preflight-main.sh .",
+    "vf": "bash scripts/lib/hub-resolve.sh --run govern/verify-filter.sh"
   }
 }
 EOF
@@ -926,35 +899,35 @@ component_package_json_merge() {
   # Desired script set — must stay in step with component_package_json above.
   local desired
   desired=$(jq -n '{
-    "dev":                "bash scripts/dev.sh",
-    "doctor":             "bash scripts/doctor.sh",
-    "sync":               "bash scripts/sync.sh",
-    "worktree:new":       "bash scripts/worktree/new.sh",
-    "worktree:rm":        "bash scripts/worktree/rm.sh",
-    "worktree:reap":      "bash scripts/worktree/reap.sh",
-    "worktree:status":    "bash scripts/worktree/status.sh",
-    "govern:resolve":     "bash scripts/govern/resolve-ticket.sh",
-    "govern:pre-dispatch": "bash scripts/govern/pre-dispatch-check.sh",
-    "govern:dispatch-packet": "bash scripts/govern/dispatch-packet.sh",
-    "govern:dispatch":    "bash scripts/govern/dispatch.sh",
-    "govern:ship":        "bash scripts/govern/ship.sh",
-    "govern:escalations-apply": "bash scripts/govern/escalations-apply-answers.sh",
-    "govern:escalations-emit":  "bash scripts/govern/escalations-emit-pending.sh",
-    "govern:status":      "bash scripts/govern/status.sh",
-    "govern:trim":        "bash scripts/govern/claudemd-trim.sh",
-    "govern:externalize": "bash scripts/govern/externalize-low-tickets.sh",
-    "govern:ticket-set":  "bash scripts/govern/ticket-set.sh",
-    "validation:record":  "bash scripts/govern/validation-record.sh",
-    "preflight:base-ci":  "bash scripts/govern/preflight-base-ci.sh",
-    "preflight:main":     "bash scripts/govern/preflight-main.sh .",
-    "vf":                 "bash scripts/govern/verify-filter.sh"
+    "dev":                "bash scripts/lib/hub-resolve.sh --run dev.sh",
+    "doctor":             "bash scripts/lib/hub-resolve.sh --run doctor.sh",
+    "sync":               "bash scripts/lib/hub-resolve.sh --run sync.sh",
+    "worktree:new":       "bash scripts/lib/hub-resolve.sh --run worktree/new.sh",
+    "worktree:rm":        "bash scripts/lib/hub-resolve.sh --run worktree/rm.sh",
+    "worktree:reap":      "bash scripts/lib/hub-resolve.sh --run worktree/reap.sh",
+    "worktree:status":    "bash scripts/lib/hub-resolve.sh --run worktree/status.sh",
+    "govern:resolve":     "bash scripts/lib/hub-resolve.sh --run govern/resolve-ticket.sh",
+    "govern:pre-dispatch": "bash scripts/lib/hub-resolve.sh --run govern/pre-dispatch-check.sh",
+    "govern:dispatch-packet": "bash scripts/lib/hub-resolve.sh --run govern/dispatch-packet.sh",
+    "govern:dispatch":    "bash scripts/lib/hub-resolve.sh --run govern/dispatch.sh",
+    "govern:ship":        "bash scripts/lib/hub-resolve.sh --run govern/ship.sh",
+    "govern:escalations-apply": "bash scripts/lib/hub-resolve.sh --run govern/escalations-apply-answers.sh",
+    "govern:escalations-emit":  "bash scripts/lib/hub-resolve.sh --run govern/escalations-emit-pending.sh",
+    "govern:status":      "bash scripts/lib/hub-resolve.sh --run govern/status.sh",
+    "govern:trim":        "bash scripts/lib/hub-resolve.sh --run govern/claudemd-trim.sh",
+    "govern:externalize": "bash scripts/lib/hub-resolve.sh --run govern/externalize-low-tickets.sh",
+    "govern:ticket-set":  "bash scripts/lib/hub-resolve.sh --run govern/ticket-set.sh",
+    "validation:record":  "bash scripts/lib/hub-resolve.sh --run govern/validation-record.sh",
+    "preflight:base-ci":  "bash scripts/lib/hub-resolve.sh --run govern/preflight-base-ci.sh",
+    "preflight:main":     "bash scripts/lib/hub-resolve.sh --run govern/preflight-main.sh .",
+    "vf":                 "bash scripts/lib/hub-resolve.sh --run govern/verify-filter.sh"
   }') || { warn "package-json-merge: jq failed to build the script set"; return 0; }
 
   # Per-repo dev:<name> entries, from --repos or hydrated workspace.sh.
   local r
   for r in ${REPO_NAMES[@]+"${REPO_NAMES[@]}"}; do
     [ -n "$r" ] || continue
-    desired=$(printf '%s' "$desired" | jq --arg k "dev:$r" --arg v "bash scripts/dev.sh --only $r" '. + {($k): $v}')
+    desired=$(printf '%s' "$desired" | jq --arg k "dev:$r" --arg v "bash scripts/lib/hub-resolve.sh --run dev.sh --only $r" '. + {($k): $v}')
   done
 
   # Which harness keys are absent? Computed against the CURRENT file, before any write.
@@ -1414,7 +1387,7 @@ probe_files() {
       for s in check-main-on-main ticket-sweep-reminder router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
         printf 'scripts/%s.sh\t%s/hooks/%s.sh\n' "$s" "$T" "$s"
       done
-      for s in session-state hub-resolve preflight githooks run-probe; do
+      for s in session-state hub-resolve workspace-lib preflight githooks run-probe; do
         printf 'scripts/lib/%s.sh\t%s/lib/%s.sh\n' "$s" "$T" "$s"
       done ;;
     worktrees)

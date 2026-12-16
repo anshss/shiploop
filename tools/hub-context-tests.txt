@@ -45,3 +45,4 @@ test-launcher-setup
 test-scaffold-retired-hooks
 test-fleet-monitor-stuck
 test-retry-agents-generated
+test-plugin-serving

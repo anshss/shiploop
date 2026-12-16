@@ -29,8 +29,20 @@ set -uo pipefail
 [ -n "${GOVERN_RUN:-}" ] && exit 0
 
 SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=../lib/workspace.sh
-source "$SELF_ROOT/scripts/lib/workspace.sh" 2>/dev/null || source "$SELF_ROOT/lib/workspace.sh" 2>/dev/null || true
+# The workspace: SELF_ROOT for a workspace copy (<root>/scripts/<hook>.sh), else GOVERN_WS_ROOT,
+# which the runner exports beside SHIPLOOP_PLUGIN_ROOT when the plugin serves this hook.
+HOOK_WS="$SELF_ROOT"
+[ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
+# shellcheck source=../lib/workspace-lib.sh
+# Workspace config plus its helpers (workspace-lib.sh, beside the mechanism files); a hub checkout
+# with no workspace around it reads the template config.
+if [ -f "$HOOK_WS/scripts/lib/workspace.sh" ]; then
+  source "$SELF_ROOT/scripts/lib/workspace-lib.sh" "$HOOK_WS" 2>/dev/null \
+    || source "$SELF_ROOT/lib/workspace-lib.sh" "$HOOK_WS" 2>/dev/null \
+    || source "$HOOK_WS/scripts/lib/workspace.sh" 2>/dev/null || true
+else
+  source "$SELF_ROOT/lib/workspace.sh" 2>/dev/null || true
+fi
 # shellcheck source=../lib/session-state.sh
 source "$SELF_ROOT/scripts/lib/session-state.sh" 2>/dev/null || source "$SELF_ROOT/lib/session-state.sh" 2>/dev/null || true
 # shellcheck source=../lib/run-probe.sh
@@ -163,7 +175,7 @@ with open(transcript, errors="ignore") as fh:
                         facts[key] = text
                 for m in re.finditer(r"(?:govern:(?:resolve|ship|dispatch|pre-dispatch)|resolve-ticket\.sh)\s+(?:--\s+)?((?:\d+[, ]*)+)", cmd):
                     touched.update(re.findall(r"\d+", m.group(1)))
-            elif name == "Agent" and str(inp.get("subagent_type")) in ("worker", "worker-retry"):
+            elif name == "Agent" and str(inp.get("subagent_type")) in ("worker", "worker-retry", "shiploop:worker", "shiploop:worker-retry"):
                 out, _ = module("govern::spawn_tickets", str(inp.get("prompt") or ""))
                 spawned.update(out.split())
                 mm = re.match(r"^worker-(\d+)", str(inp.get("name") or ""))

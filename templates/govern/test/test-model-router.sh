@@ -80,7 +80,7 @@ const G = { SHIPLOOP_MODEL_PROFILE: 'glm' }
 const run = (type, extra, files = { [WS]: GLM }, env = G) => fire(h, env, spawn(type, extra), files)
 const FLASH = 'glm-5.3-flash[1m]', G54 = 'glm-5.4[1m]', G53 = 'glm-5.3[1m]'
 for (const [label, parent] of [['flash', FLASH], ['g54', G54], ['g53', G53], ['outside', 'opus']]) {
-  for (const type of ['worker', 'worker-retry', 'investigator', 'investigator-retry', 'lookup', 'general-purpose', 'Explore', 'shiploop:lookup', 'other-plugin:lookup'])
+  for (const type of ['worker', 'worker-retry', 'investigator', 'investigator-retry', 'lookup', 'general-purpose', 'Explore', 'shiploop:lookup', 'shiploop:worker', 'shiploop:worker-retry', 'other-plugin:lookup'])
     out('parent.' + label + '.' + type, model(await run(type, { parentModel: parent })))
 }
 out('role.worker', model(await run('worker')))
@@ -152,6 +152,8 @@ pm flash investigator-retry "$G54" "1. a Flash session: investigator-retry is un
 pm flash general-purpose "$F" "3. a Flash session: a type with no role takes the session's model"
 pm flash Explore "$F" "3. a Flash session: a built-in type takes the session's model"
 pm flash shiploop:lookup "$F" "3. an agent this plugin provides arrives as <plugin>:<type>: the type behind the prefix is the role"
+pm flash shiploop:worker "$F" "3. shiploop:worker, the plugin-served worker, is the worker role"
+pm flash shiploop:worker-retry "$G54" "3. shiploop:worker-retry is the worker-retry role, uncapped"
 pm flash other-plugin:lookup "$F" "3. a type namespaced by another plugin is not a shiploop role: it takes the session's model"
 pm g54 worker "$F" "1. a glm-5.4 session: worker runs on Flash"
 pm g54 investigator "$G54" "1. a glm-5.4 session: investigator runs on glm-5.4"

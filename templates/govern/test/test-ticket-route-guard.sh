@@ -371,6 +371,15 @@ out="$(env -u GOVERN_RUN bash "$GUARD" < "$PL" 2>&1)"
 assert_eq "$out" "" "11c. subagent_type investigator passes untouched on the same genuinely-dispatch-shaped prompt"
 clear_counter "$sid"
 
+# 11d. the plugin serves the read-only types as shiploop:<name>; each is exempt by type the same way.
+for st in shiploop:lookup shiploop:investigator shiploop:investigator-retry; do
+  sid="ticketroute-d9-${st#shiploop:}-plugin"; clear_counter "$sid"
+  payload "$st" "Resolve ticket #50 end to end and open a PR when done." "$sid" "/tmp/fake-transcript.jsonl"
+  out="$(env -u GOVERN_RUN bash "$GUARD" < "$PL" 2>&1)"
+  assert_eq "$out" "" "11d. subagent_type $st passes untouched on the same dispatch-shaped prompt"
+  clear_counter "$sid"
+done
+
 # ── 12. a "#NNN" that prose marks as a PULL REQUEST is not a ticket reference ────────────────
 sid="ticketroute-prref-only"; clear_counter "$sid"
 payload "" "Reference: PR #166. Finish the migration end to end." "$sid" "/tmp/fake-transcript.jsonl"

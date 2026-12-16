@@ -25,21 +25,28 @@ set -uo pipefail
 [ "${GOVERN_SESSION_RECONCILE:-1}" != "0" ] || exit 0
 
 SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [ "${GOVERN_QUEUE_STALE_GUARD:-1}" != "0" ] && [ -f "$SELF_ROOT/queue/tickets.md" ]; then
+# The workspace: SELF_ROOT for a workspace copy (<root>/scripts/<hook>.sh), else GOVERN_WS_ROOT,
+# which the runner exports beside SHIPLOOP_PLUGIN_ROOT when the plugin serves this hook.
+HOOK_WS="$SELF_ROOT"
+[ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
+if [ "${GOVERN_QUEUE_STALE_GUARD:-1}" != "0" ] && [ -f "$HOOK_WS/queue/tickets.md" ]; then
   stale_out="$(
-    GOVERN_WS_ROOT="$SELF_ROOT" GOVERN_TICKETS_FILE="$SELF_ROOT/queue/tickets.md"
+    GOVERN_WS_ROOT="$HOOK_WS" GOVERN_TICKETS_FILE="$HOOK_WS/queue/tickets.md"
     export GOVERN_WS_ROOT GOVERN_TICKETS_FILE
-    source "$SELF_ROOT/scripts/govern/lib/common.sh" 2>/dev/null || exit 0
+    source "$SELF_ROOT/scripts/govern/lib/common.sh" 2>/dev/null \
+      || source "$SELF_ROOT/govern/lib/common.sh" 2>/dev/null || exit 0
     command -v govern::queue_stale_copy >/dev/null 2>&1 || exit 0
-    govern::queue_stale_copy "$SELF_ROOT/queue/tickets.md" 2>/dev/null || true
+    govern::queue_stale_copy "$HOOK_WS/queue/tickets.md" 2>/dev/null || true
   )"
   if [ -n "$stale_out" ]; then
     printf -- '── queue integrity ──\nqueue/tickets.md looks like a stale copy written over newer work. Restore it from git before anything writes the queue (every queue writer refuses until then):\n%s\n' "$stale_out"
   fi
 fi
 
-APPLY="$SELF_ROOT/scripts/govern/escalations-apply-answers.sh"
-EMIT="$SELF_ROOT/scripts/govern/escalations-emit-pending.sh"
+GDIR="$SELF_ROOT/scripts/govern"
+[ -d "$GDIR" ] || GDIR="$SELF_ROOT/govern"
+APPLY="$GDIR/escalations-apply-answers.sh"
+EMIT="$GDIR/escalations-emit-pending.sh"
 [ -f "$APPLY" ] && [ -f "$EMIT" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 

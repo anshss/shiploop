@@ -71,8 +71,9 @@ answer needs more than one or two file reads, delegate; if you already know the 
 ## The worker
 
 A **worker** is the trim, single-ticket session that resolves one `## #N` end to end and opens one
-PR: `Agent(subagent_type: "worker")` from a live session. The scaffolded definition at
-`.claude/agents/worker.md` pins the tool set and the Claude default model in frontmatter and is the whole worker doctrine; the dispatch packet adds only per-ticket data and the operator's standing rules, and `worker-retry.md` is generated from it. The run shows up in the session UI with live token counts and an openable transcript,
+PR: `Agent(subagent_type: "shiploop:worker")` from a live session. The plugin serves the definition
+(`templates/.claude/agents/worker.md` in the hub; a workspace's own copy at `.claude/agents/worker.md`
+answers to the bare name `worker` until it is removed); it pins the tool set and the Claude default model in frontmatter and is the whole worker doctrine; the dispatch packet adds only per-ticket data and the operator's standing rules, and `worker-retry.md` is generated from it. The run shows up in the session UI with live token counts and an openable transcript,
 and its structured report comes back to the driver. Dispatch it with
 `npm run govern:dispatch -- <N>[,<N>] [--model <id>]`, the front door: `govern:pre-dispatch` and
 `govern:dispatch-packet` are its internal steps (the scripts own the gate list, read

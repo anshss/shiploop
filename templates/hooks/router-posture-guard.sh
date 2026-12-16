@@ -43,12 +43,14 @@ set -uo pipefail
 size_delegation='haiku=mechanical, sonnet=search/edits, inherit=judgment-heavy'
 resolve_size_text() {
   [ -n "${SHIPLOOP_MODEL_PROFILE:-}" ] || return 0
-  local root common models lk inv
+  local root ws common models lk inv
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  ws="$root"
+  [ -f "$ws/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || ws="${GOVERN_WS_ROOT:-$ws}"
   common="$root/scripts/govern/lib/common.sh"
   [ -f "$common" ] || common="$root/govern/lib/common.sh"
   models="$( (
-    export GOVERN_WS_ROOT="$root"
+    export GOVERN_WS_ROOT="$ws"
     # shellcheck source=/dev/null
     source "$common" 2>/dev/null || exit 0
     set +e
@@ -276,8 +278,9 @@ if [[ "$agent_prompt" =~ ^[[:space:]]*Model:[[:space:]]*([^[:space:]]+)[[:space:
 fi
 
 # A worker is any of the worker types: `worker` for a first attempt, `worker-retry` for the one
-# retry on the family's top model. Every "is this a worker" question below asks this.
-is_worker_type() { case "$1" in worker|worker-retry) return 0 ;; *) return 1 ;; esac; }
+# retry on the family's top model. Every "is this a worker" question below asks this. The plugin
+# serves the agents as shiploop:<name>; a workspace's own copies keep the bare name.
+is_worker_type() { case "$1" in worker|worker-retry|shiploop:worker|shiploop:worker-retry) return 0 ;; *) return 1 ;; esac; }
 
 # --- the one deny: a worker spawning a worker --------------------------------
 if [ "$tool_name" = "Agent" ] && is_worker_type "$subagent_type" && is_worker_type "$agent_type" \
@@ -288,7 +291,7 @@ print(json.dumps({
   "hookSpecificOutput": {
     "hookEventName": "PreToolUse",
     "permissionDecision": "deny",
-    "permissionDecisionReason": "You are the worker: a worker never spawns another worker. Spawn a lookup or investigator for your own reconnaissance.",
+    "permissionDecisionReason": "You are the worker: a worker never spawns another worker. Spawn a shiploop:lookup or shiploop:investigator for your own reconnaissance.",
   }
 }))
 ' 2>/dev/null || true
@@ -303,11 +306,16 @@ case "$transcript_path" in
 esac
 
 SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The workspace: SELF_ROOT for a workspace copy (<root>/scripts/<hook>.sh), else GOVERN_WS_ROOT,
+# which the runner exports beside SHIPLOOP_PLUGIN_ROOT when the plugin serves this hook.
+HOOK_WS="$SELF_ROOT"
+[ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
 
 if [ "$tool_name" = "Agent" ]; then
   # Read-only data-collection children are never routed.
   case "$subagent_type" in
     lookup|investigator|investigator-retry) exit 0 ;;
+    shiploop:lookup|shiploop:investigator|shiploop:investigator-retry) exit 0 ;;
   esac
   if [ -n "$subagent_type" ] && [ -n "${GOVERN_HARNESS_AGENT_TYPES:-}" ]; then
     case ",${GOVERN_HARNESS_AGENT_TYPES// /}," in
@@ -349,11 +357,24 @@ if [ "$tool_name" = "Agent" ]; then
       [ -f "$dp_gdir/dispatch-packet.sh" ] || dp_gdir="$SELF_ROOT/govern"
       if [ -n "$dp_csv" ] && [ -f "$dp_gdir/dispatch-packet.sh" ] && [ -f "$dp_gdir/pre-dispatch-check.sh" ]; then
         # No `model` on the call: the spawned type runs the model its own definition names, so the
-        # packet records that one (sonnet only when the definition or its model line is absent).
+        # packet records that one (sonnet only when the definition or its model line is absent). A
+        # bare type is the workspace's own agent file; shiploop:<name> is the plugin's, read through
+        # the resolver (lib/hub-resolve.sh).
         dp_call_model="$agent_model"
-        if [ -z "$dp_call_model" ] && [[ "$subagent_type" =~ ^[A-Za-z0-9_.-]+$ ]] \
-           && [ -f "$SELF_ROOT/.claude/agents/$subagent_type.md" ]; then
-          dp_call_model="$(awk '/^---[[:space:]]*$/ { if (++fm == 2) exit; next } fm == 1 && /^model:/ { sub(/^model:[[:space:]]*/, ""); print; exit }' "$SELF_ROOT/.claude/agents/$subagent_type.md" 2>/dev/null || true)"
+        dp_type_bare="${subagent_type#shiploop:}"
+        dp_agent_file=""
+        if [ -z "$dp_call_model" ] && [[ "$dp_type_bare" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+          if [ "$dp_type_bare" = "$subagent_type" ]; then
+            dp_agent_file="$HOOK_WS/.claude/agents/$dp_type_bare.md"
+          else
+            dp_hr="$SELF_ROOT/scripts/lib/hub-resolve.sh"
+            [ -f "$dp_hr" ] || dp_hr="$SELF_ROOT/lib/hub-resolve.sh"
+            dp_agent_file="$( source "$dp_hr" 2>/dev/null && shiploop_resolve "$HOOK_WS" ".claude/agents/$dp_type_bare.md" 2>/dev/null || true)"
+            [ -n "$dp_agent_file" ] || dp_agent_file="$SELF_ROOT/.claude/agents/$dp_type_bare.md"
+          fi
+        fi
+        if [ -n "$dp_agent_file" ] && [ -f "$dp_agent_file" ]; then
+          dp_call_model="$(awk '/^---[[:space:]]*$/ { if (++fm == 2) exit; next } fm == 1 && /^model:/ { sub(/^model:[[:space:]]*/, ""); print; exit }' "$dp_agent_file" 2>/dev/null || true)"
         fi
         dp_call_lc="$(printf '%s' "${dp_call_model:-sonnet}" | tr '[:upper:]' '[:lower:]')"
         case "$dp_call_lc" in
@@ -364,7 +385,7 @@ if [ "$tool_name" = "Agent" ]; then
         # The profile that decides the worker's model, or "" when none is active.
         dp_profile="${SHIPLOOP_MODEL_PROFILE:-}"
         [[ "$dp_profile" =~ ^[A-Za-z0-9_.-]+$ ]] || dp_profile=""
-        dp_role="$subagent_type"
+        dp_role="$dp_type_bare"
         # The family model the prompt names, as the profile spells it: only a PICKER entry counts.
         dp_model_entry=""
         if [ -n "$dp_profile" ] && [ -n "$dp_prompt_model" ]; then

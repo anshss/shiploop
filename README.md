@@ -71,7 +71,7 @@ You name the tickets, and the coordination happens almost entirely outside Claud
   </picture>
 </p>
 
-- **Inside the worktree.** Branches are ticket-named in every in-scope sub-repo; out-of-scope sub-repos stay detached and read-only. A worker's prompt is built from a fixed skeleton, `governor/preferences.md`, the ticket text, and, on a retry, the prior attempt's handoff. It can act without asking permission at each step, but only inside that worktree, on the branch it pushes.
+- **Inside the worktree.** Branches are ticket-named in every in-scope sub-repo; out-of-scope sub-repos stay detached and read-only. A worker's prompt is built from a fixed skeleton, `governor/preferences.md`, the ticket text, and, on a retry, the prior attempt's handoff. It can act without asking permission at each step, but only inside that worktree, on the branch it pushes, and only when the session that dispatched it runs in bypassPermissions or auto: the plugin serves the worker, and Claude Code ignores `permissionMode` in a plugin agent ([Frontmatter fields in plugin agents](https://code.claude.com/docs/en/plugins/components#frontmatter-fields-in-plugin-agents)), so a worker runs in its dispatching session's permission mode.
   
 - **Hard stops.** A hard stop parks the ticket and writes an escalation to `governor/escalations.md`.
 
@@ -86,8 +86,8 @@ agents". In shiploop they mean exactly this:
 | Term | Definition |
 |---|---|
 | **driver** | Your interactive Claude Code session, acting as the advisor. It decides what a change is, writes that down as the ticket's `**Proposed solution:**`, dispatches a worker to implement it, and steers that worker mid-run. It delegates reading and execution to children rather than bulk-reading product source itself. |
-| **worker** | The one subagent type that takes a ticket: `Agent(subagent_type: "worker")`, working in a worktree it creates itself, ending at an open PR plus a JSON report (`resolved`, `parked` or `failed`). Only this type is ever called a worker, and ticket-shaped work goes only to it. |
-| **subagent** | The platform's term for any Agent-tool child, the worker included. The other shipped types are `lookup` (single-fact lookups), `investigator` (multi-file diagnosis) and `worker-retry` (the worker on its one retry). With no model profile their models are haiku, sonnet and opus; under `SHIPLOOP_MODEL_PROFILE` each runs on the profile's model for its role, capped at the session's own model. |
+| **worker** | The one subagent type that takes a ticket: `Agent(subagent_type: "shiploop:worker")`, working in a worktree it creates itself, ending at an open PR plus a JSON report (`resolved`, `parked` or `failed`). Only this type is ever called a worker, and ticket-shaped work goes only to it. |
+| **subagent** | The platform's term for any Agent-tool child, the worker included. The other shipped types are `shiploop:lookup` (single-fact lookups), `shiploop:investigator` (multi-file diagnosis), `shiploop:worker-retry` (the worker on its one retry) and `shiploop:investigator-retry`; the plugin serves all of them under the `shiploop:` prefix. With no model profile their models are haiku, sonnet and opus; under `SHIPLOOP_MODEL_PROFILE` each runs on the profile's model for its role, capped at the session's own model. |
 | **governor** | The script layer under `scripts/govern/`. `govern:dispatch` is the front door: it runs `pre-dispatch-check.sh` (a ticket gets `proceed`, `skip:` or `refuse:`) and cuts the worker's packet; `resolve-ticket.sh` waits for CI, merges, and records the resolution in the ticket file. That path never calls a model. Deciding *when* to run it is the driver's job. |
 
 ## Commands

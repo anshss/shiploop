@@ -7,7 +7,6 @@
 #      survive an update, each with the hub version beside it as .shiploop-new, a KEPT block, and
 #      the .harness-version stamp held
 #   b. an unedited older shipped version of each is upgraded, silently
-#   c. a worker.md whose only difference is the operator's maxTurns is not a local edit
 #   d. a template ignore line the workspace removed stays removed across repeated updates, with
 #      or without a record from an earlier update, while a genuinely new template line is appended
 set -uo pipefail
@@ -87,24 +86,6 @@ assert_eq "$r" "upgraded" "b. unedited older command is upgraded"
 assert_not_contains "$outb" "KEPT" "b. no kept summary on a clean upgrade"
 [ -x "$Wb/.githooks/pre-commit" ] && r=exec || r=noexec
 assert_eq "$r" "exec" "b. upgraded githook is executable"
-
-# ── c. an operator-chosen maxTurns alone is not a local edit ────────────────────────────────
-Wc="$ROOT/wsc"; cp -R "$W" "$Wc"
-run_scaffold "$Wc" "$TEMPLATES" --component agents --worker-max-turns 40 --overwrite-local-edits
-assert_contains "$(grep '^maxTurns:' "$Wc/.claude/agents/worker.md")" "40" "c. fixture: maxTurns rewritten"
-run_scaffold "$Wc" "$TEMPLATES" --component agents
-assert_not_contains "$(cat "$LOG")" "KEPT" "c. a maxTurns-only difference is not kept"
-assert_contains "$(grep '^maxTurns:' "$Wc/.claude/agents/worker.md")" "40" "c. the operator's maxTurns survives a re-run"
-
-# the shipped default passed explicitly restores a customized value in both definitions
-run_scaffold "$Wc" "$TEMPLATES" --component agents --worker-max-turns 77
-run_scaffold "$Wc" "$TEMPLATES" --component agents --worker-max-turns 150
-assert_eq "$(grep '^maxTurns:' "$Wc/.claude/agents/worker.md")" "maxTurns: 150" "c. 77 then 150 restores worker.md"
-assert_eq "$(grep '^maxTurns:' "$Wc/.claude/agents/worker-retry.md")" "maxTurns: 150" "c. 77 then 150 restores worker-retry.md"
-Wc2="$ROOT/wsc2"; cp -R "$W" "$Wc2"
-run_scaffold "$Wc2" "$TEMPLATES" --component agents --worker-max-turns 77
-run_scaffold "$Wc2" "$TEMPLATES" --component agents
-assert_eq "$(grep '^maxTurns:' "$Wc2/.claude/agents/worker.md")" "maxTurns: 77" "c. 77 then no flag stays 77"
 
 # ── d. a removed template ignore line stays removed ─────────────────────────────────────────
 Wd="$ROOT/wsd"; cp -R "$W" "$Wd"

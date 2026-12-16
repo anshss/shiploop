@@ -21,11 +21,16 @@ set -uo pipefail
 
 [ -n "${SHIPLOOP_MODEL_PROFILE:-}" ] || exit 0
 SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The workspace: SELF_ROOT for a workspace copy (<root>/scripts/<hook>.sh), else GOVERN_WS_ROOT,
+# which the runner exports beside SHIPLOOP_PLUGIN_ROOT when the plugin serves this hook.
+HOOK_WS="$SELF_ROOT"
+[ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
 common="$SELF_ROOT/scripts/govern/lib/common.sh"
+[ -f "$common" ] || common="$SELF_ROOT/govern/lib/common.sh"
 [ -f "$common" ] || exit 0
 
 (
-  export GOVERN_WS_ROOT="$SELF_ROOT"
+  export GOVERN_WS_ROOT="$HOOK_WS"
   # shellcheck source=/dev/null
   source "$common" 2>/dev/null || exit 0
   set +e

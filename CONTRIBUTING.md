@@ -6,7 +6,8 @@ Thanks for looking. This repo is unusual: it is the template source for an auton
 
 - `scaffold.sh` — deterministic scaffolder. Every mechanical file operation is here. Idempotent, non-interactive with `--yes`, component-scoped with `--component <name>`.
 - `commands/*.md` — the slash commands (`setup`, `update`, `push`). Judgment only; mechanical work belongs in `scaffold.sh` or a template script.
-- `templates/lib/workspace.sh` — the one config file every mechanism script sources. Mechanism scripts are byte-identical across installs; per-workspace values live here.
+- `templates/lib/workspace.sh`: the one config file every mechanism script reads, config only; the helper functions that read it live in `templates/lib/workspace-lib.sh`, which mechanism scripts source with the workspace root. Mechanism scripts are byte-identical across installs; per-workspace values live here.
+- `templates/lib/hub-resolve.sh`: the runner every plugin hook (`hooks/hooks.json`) and every workspace npm script calls through. A served script gets `GOVERN_WS_ROOT` (the workspace) and `SHIPLOOP_PLUGIN_ROOT` (the plugin) exported, and finds its sibling mechanism files beside itself: never look a mechanism file up under `<workspace>/scripts/`, which a migrated workspace no longer has.
 - `templates/lib/mechanism-hashes.txt`: every shipped version of every mechanism script; `bash tools/gen-mechanism-hashes.sh > templates/lib/mechanism-hashes.txt` after changing one (the `mechanism-hashes-current` check fails otherwise).
 - `templates/govern/` — governor driver, ticket selector, merge-PR, escalations.
 - `templates/govern/test/`: 160 hermetic bash tests locking governor invariants.

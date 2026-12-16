@@ -64,13 +64,13 @@ assert_eq "$doctor_val" "my-own-thing" "1. operator-defined 'doctor' key survive
 custom_val="$(jq -r '.scripts["custom:thing"]' "$W1/package.json")"
 assert_eq "$custom_val" "echo hi" "1. unrelated operator key untouched"
 dev_val="$(jq -r '.scripts.dev' "$W1/package.json")"
-assert_eq "$dev_val" "bash scripts/dev.sh" "1. missing harness key 'dev' added"
+assert_eq "$dev_val" "bash scripts/lib/hub-resolve.sh --run dev.sh" "1. missing harness key 'dev' added"
 wnew_val="$(jq -r '.scripts["worktree:new"]' "$W1/package.json")"
-assert_eq "$wnew_val" "bash scripts/worktree/new.sh" "1. missing harness key 'worktree:new' added"
+assert_eq "$wnew_val" "bash scripts/lib/hub-resolve.sh --run worktree/new.sh" "1. missing harness key 'worktree:new' added"
 esc_val="$(jq -r '.scripts["govern:escalations-emit"]' "$W1/package.json")"
-assert_eq "$esc_val" "bash scripts/govern/escalations-emit-pending.sh" "1. missing harness key 'govern:escalations-emit' added"
+assert_eq "$esc_val" "bash scripts/lib/hub-resolve.sh --run govern/escalations-emit-pending.sh" "1. missing harness key 'govern:escalations-emit' added"
 vf_val="$(jq -r '.scripts["vf"]' "$W1/package.json")"
-assert_eq "$vf_val" "bash scripts/govern/verify-filter.sh" "1. missing harness key 'vf' added"
+assert_eq "$vf_val" "bash scripts/lib/hub-resolve.sh --run govern/verify-filter.sh" "1. missing harness key 'vf' added"
 
 first_pkg="$(cat "$W1/package.json")"
 bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" \

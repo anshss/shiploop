@@ -36,12 +36,16 @@
 # so a crashed script can't wedge slot allocation forever.
 set -uo pipefail
 
-# Derived UNCONDITIONALLY from this file's own location. An inherited WT_ROOT env var is
-# deliberately ignored: it is not a documented knob (no consumer reads it), and letting it
-# redirect WT_REGISTRY/WT_LOCK below would point every registry operation at a directory
-# of the caller's choosing instead of the main checkout — silently, since the guard only
-# catches the linked-worktree case (.git as a file).
-WT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# Derived from this file's own location: a workspace copy sits at <root>/scripts/worktree/lib/. When
+# the plugin serves this file there is no workspace around it, and the root is GOVERN_WS_ROOT, which
+# the runner (lib/hub-resolve.sh) exports, beside SHIPLOOP_PLUGIN_ROOT, for every script it serves. An inherited WT_ROOT env var
+# is deliberately ignored, and so is GOVERN_WS_ROOT for a workspace copy: neither is a documented
+# knob there, and letting one redirect WT_REGISTRY/WT_LOCK below would point every registry
+# operation at a directory of the caller's choosing instead of the main checkout, silently, since
+# the guard only catches the linked-worktree case (.git as a file).
+WT_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WT_ROOT="$(cd "$WT_LIB_DIR/../../.." && pwd)"
+[ -f "$WT_ROOT/scripts/lib/workspace.sh" ] || [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ] || WT_ROOT="${GOVERN_WS_ROOT:-$WT_ROOT}"
 
 # Registry operations are MAIN-CHECKOUT-ONLY. WT_ROOT above is derived from THIS file's
 # location, and every dispatch worktree carries its own full copy of scripts/, so a script
@@ -67,11 +71,11 @@ WT_LOCK="$WT_ROOT/.worktrees/slot-alloc.lock.d"
 
 # The lock primitive lives with the govern libs. A full install always carries it; without it every
 # registry write would run unlocked, so refuse the whole library instead.
-if [ -f "$WT_ROOT/scripts/govern/lib/lock.sh" ]; then
+if [ -f "$WT_LIB_DIR/../../govern/lib/lock.sh" ]; then
   # shellcheck source=../../govern/lib/lock.sh
-  . "$WT_ROOT/scripts/govern/lib/lock.sh"
+  . "$WT_LIB_DIR/../../govern/lib/lock.sh"
 else
-  echo "worktree registry: $WT_ROOT/scripts/govern/lib/lock.sh is missing; refusing to run the registry unlocked (re-run the shiploop update)." >&2
+  echo "worktree registry: $WT_LIB_DIR/../../govern/lib/lock.sh is missing; refusing to run the registry unlocked (re-run the shiploop update)." >&2
   if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 1; else exit 1; fi
 fi
 

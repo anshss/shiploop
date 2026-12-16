@@ -95,7 +95,7 @@ PRIMARY="${TICKET_NUMS[0]}"
 NAME="t$PRIMARY"
 
 # ── 1. the worktree, via the SAME code path worktree:new uses ────────────────────────────────────
-WT_NEW="$WS_ROOT/scripts/worktree/new.sh"
+WT_NEW="$GOVERN_MECH_DIR/worktree/new.sh"
 [[ -f "$WT_NEW" ]] || govern::die "scripts/worktree/new.sh not found -- is this a scaffolded workspace?"
 govern::log "creating worktree '$NAME' (or adopting it if a prior dispatch already made one) ..."
 bash "$WT_NEW" "$NAME" --adopt 1>&2 || govern::die "worktree:new failed for '$NAME'"
@@ -106,7 +106,7 @@ WORKTREE_PATH="$WORKTREE_BASE/$NAME"
 # resolve, merge-pr, worktree:rm, worktree:reap and status read the ticket's worktree from here, so
 # a record that cannot be written stops the dispatch instead of leaving a worktree nothing can find.
 # shellcheck source=../worktree/lib/registry.sh
-source "$WS_ROOT/scripts/worktree/lib/registry.sh" || govern::die "worktree registry library failed to load; no dispatch record written"
+source "$GOVERN_MECH_DIR/worktree/lib/registry.sh" || govern::die "worktree registry library failed to load; no dispatch record written"
 _rec_now="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 for _t in "${TICKET_NUMS[@]}"; do
   _rec="$(jq -cn --argjson t "$_t" --argjson p "$PRIMARY" --arg w "$NAME" --arg path "$WORKTREE_PATH" --arg now "$_rec_now" \
