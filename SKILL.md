@@ -216,7 +216,11 @@ auto-merge on green CI. Graduate one repo at a time. (Absent/empty `GOVERN_AUTON
 
 ## Hooks (deterministic session scaffolding)
 
-Wired into `.claude/settings.json` by setup:
+Registered by the plugin in `hooks/hooks.json`, each through `templates/lib/hub-resolve.sh --hook`:
+outside a shiploop workspace (no `scripts/lib/workspace.sh` at or above the session's directory) a
+hook exits at once with no output, and while the workspace's own `.claude/settings.json` still
+registers that hook's copy (a workspace the move off copied hooks has not reached yet) the plugin's
+hook stays silent so nothing fires twice. The hooks:
 - **SessionStart:** `learnings-digest.sh` (inject newest `learnings.md` entries, nothing if none) ·
   `check-main-on-main.sh` (warn on drift) · optional project drift check.
 - **UserPromptSubmit:** `router-posture-reminder.sh` (prime delegate-heavy-work-to-a-child posture
@@ -315,5 +319,14 @@ applies changes from it automatically.
 ## Skill location
 
 `~/.claude/skills/shiploop/`. Templates for everything above are under `templates/` — `lib/workspace.sh`
-(config contract), core workspace scripts, `worktree/`, `govern/`, `governor/` (prompt scaffolds),
-`hooks/`, `seed/`.
+(config contract), `lib/workspace-lib.sh` (the helpers that read it), core workspace scripts,
+`worktree/`, `govern/`, `governor/` (prompt scaffolds), `hooks/`, `seed/`.
+
+The plugin serves the mechanism itself. Every plugin hook and every harness npm script runs through
+`lib/hub-resolve.sh`, which finds the plugin at run time (`SHIPLOOP_PLUGIN_ROOT`, the live plugin
+root, the install Claude Code records, the skills-directory link) and runs
+`<workspace>/.shiploop/overrides/<path>` when that file exists, else the plugin's `templates/<path>`.
+The workspace keeps its data and config, its own copy of `scripts/lib/hub-resolve.sh` (npm scripts
+run outside any hook, so they need it to find the plugin), and any overrides. The plugin also serves
+the read-only agents as `shiploop:lookup`, `shiploop:investigator` and `shiploop:investigator-retry`;
+every guard that matches on an agent type accepts the plugin-scoped name beside the bare one.

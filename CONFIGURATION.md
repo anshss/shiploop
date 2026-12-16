@@ -102,6 +102,16 @@ All three are read via `${VAR:-default}`: uncomment the matching example in
 commented, because `/shiploop:update` appends every live assignment the hub seed carries that a
 workspace lacks into every fleet on update, and each of these is a per-workspace decision.
 
+### Where the mechanism is served from
+
+Hooks and the harness npm scripts are served from the plugin through `lib/hub-resolve.sh`. Two
+things change where a file comes from:
+
+| Knob | Default | Effect |
+|---|---|---|
+| `SHIPLOOP_PLUGIN_ROOT` | unset | A hub checkout to serve every hook and npm script from instead of the installed plugin, for example a hub worktree under test (`SHIPLOOP_PLUGIN_ROOT=~/code/shiploop.wt/fix npm run govern:status`, or exported before launching `claude` for the hooks). A value with no `templates/lib/hub-resolve.sh` is refused. Unset, the plugin is found at run time: the live plugin root inside a hook, else the install Claude Code records in `installed_plugins.json`, else `~/.claude/skills/shiploop` |
+| `<workspace>/.shiploop/overrides/<path>` | none | A workspace's own version of one plugin file, at its `templates/` path (`govern/verify-filter.sh`, `hooks/rules-on-touch.sh`). It runs in place of the plugin's file, and the plugin's other files are served beside it, so its sibling lookups still resolve. An override shadows every upstream fix to its file until it is removed. Agent files are not served this way: Claude Code loads the plugin's agents from the plugin |
+
 ### Script-level overrides (not seeded in workspace.sh)
 
 A handful of toggles are read straight out of the environment by the one script that uses them,
