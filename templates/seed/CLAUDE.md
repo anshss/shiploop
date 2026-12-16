@@ -150,11 +150,11 @@ removing a sub-repo is a one-file edit there.
 5. **Never edit the shiploop plugin dir from a workspace session.** A local improvement to a plugin file is an
    override: copy it to `.shiploop/overrides/<path>` and edit the copy; `/shiploop:push` sends it upstream.
 
-**Six rule packs are delivered JUST-IN-TIME by `scripts/rules-on-touch.sh` (PreToolUse), not resident
-here**: `shell` · `worklist` · `git` · `pr` · `release` · `govern`. They fire when you touch that surface,
-in workers too (a worker loads this file, but not the appendix or a sub-repo's CLAUDE.md, and a pack
-carries text this file does not). Assume they exist; read the script if you need one
-early. Long forms: `CLAUDE-APPENDIX.md`. Compress more of this file with `/shiploop:compress`.
+**Six rule packs are delivered JUST-IN-TIME by the plugin's rules-on-touch hook (PreToolUse), not
+resident here**: `shell` · `worklist` · `git` · `pr` · `release` · `govern`. They fire when you touch that
+surface, in workers too (a worker loads this file, but not the appendix or a sub-repo's CLAUDE.md, and a
+pack carries text this file does not). Assume they exist; read the hook (`templates/hooks/rules-on-touch.sh`
+in the plugin) if you need one early. Long forms: `CLAUDE-APPENDIX.md`. Compress more of this file with `/shiploop:compress`.
 
 > Replace the `<…>` placeholders and the Sub-repos table with your specifics, then append your own hard
 > rules here and reference material to `CLAUDE-APPENDIX.md`. Also in the appendix: MCP servers always

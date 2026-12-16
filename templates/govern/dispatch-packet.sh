@@ -96,7 +96,7 @@ NAME="t$PRIMARY"
 
 # ── 1. the worktree, via the SAME code path worktree:new uses ────────────────────────────────────
 WT_NEW="$GOVERN_MECH_DIR/worktree/new.sh"
-[[ -f "$WT_NEW" ]] || govern::die "scripts/worktree/new.sh not found -- is this a scaffolded workspace?"
+[[ -f "$WT_NEW" ]] || govern::die "worktree/new.sh not found beside the govern scripts ($GOVERN_MECH_DIR) -- is the shiploop plugin installed?"
 govern::log "creating worktree '$NAME' (or adopting it if a prior dispatch already made one) ..."
 bash "$WT_NEW" "$NAME" --adopt 1>&2 || govern::die "worktree:new failed for '$NAME'"
 WORKTREE_PATH="$WORKTREE_BASE/$NAME"
