@@ -135,7 +135,7 @@ mechanism_map() {
       for s in check-main-on-main ticket-sweep-reminder router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
         printf 'hooks/%s.sh\tscripts/%s.sh\n' "$s" "$s"
       done
-      for s in session-state hub-resolve preflight githooks run-probe; do
+      for s in session-state hub-resolve workspace-lib preflight githooks run-probe; do
         printf 'lib/%s.sh\tscripts/lib/%s.sh\n' "$s" "$s"
       done
       # Model profiles: one <family>.conf per model family, read by the govern scripts and by the
@@ -832,7 +832,7 @@ component_package_json() {
   local repo
   local dev_lines=""
   for repo in "${REPO_NAMES[@]}"; do
-    dev_lines+="    \"dev:$repo\": \"bash scripts/dev.sh --only $repo\",\n"
+    dev_lines+="    \"dev:$repo\": \"bash scripts/lib/hub-resolve.sh --run dev.sh --only $repo\",\n"
   done
   local content
   content=$(cat <<EOF
@@ -841,29 +841,29 @@ component_package_json() {
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "bash scripts/dev.sh",
+    "dev": "bash scripts/lib/hub-resolve.sh --run dev.sh",
 $(printf "$dev_lines" | sed '/^$/d')
-    "doctor": "bash scripts/doctor.sh",
-    "sync": "bash scripts/sync.sh",
-    "worktree:new": "bash scripts/worktree/new.sh",
-    "worktree:rm": "bash scripts/worktree/rm.sh",
-    "worktree:reap": "bash scripts/worktree/reap.sh",
-    "worktree:status": "bash scripts/worktree/status.sh",
-    "govern:resolve": "bash scripts/govern/resolve-ticket.sh",
-    "govern:pre-dispatch": "bash scripts/govern/pre-dispatch-check.sh",
-    "govern:dispatch-packet": "bash scripts/govern/dispatch-packet.sh",
-    "govern:dispatch": "bash scripts/govern/dispatch.sh",
-    "govern:ship": "bash scripts/govern/ship.sh",
-    "govern:escalations-apply": "bash scripts/govern/escalations-apply-answers.sh",
-    "govern:escalations-emit": "bash scripts/govern/escalations-emit-pending.sh",
-    "govern:status": "bash scripts/govern/status.sh",
-    "govern:trim": "bash scripts/govern/claudemd-trim.sh",
-    "govern:externalize": "bash scripts/govern/externalize-low-tickets.sh",
-    "govern:ticket-set": "bash scripts/govern/ticket-set.sh",
-    "validation:record": "bash scripts/govern/validation-record.sh",
-    "preflight:base-ci": "bash scripts/govern/preflight-base-ci.sh",
-    "preflight:main": "bash scripts/govern/preflight-main.sh .",
-    "vf": "bash scripts/govern/verify-filter.sh"
+    "doctor": "bash scripts/lib/hub-resolve.sh --run doctor.sh",
+    "sync": "bash scripts/lib/hub-resolve.sh --run sync.sh",
+    "worktree:new": "bash scripts/lib/hub-resolve.sh --run worktree/new.sh",
+    "worktree:rm": "bash scripts/lib/hub-resolve.sh --run worktree/rm.sh",
+    "worktree:reap": "bash scripts/lib/hub-resolve.sh --run worktree/reap.sh",
+    "worktree:status": "bash scripts/lib/hub-resolve.sh --run worktree/status.sh",
+    "govern:resolve": "bash scripts/lib/hub-resolve.sh --run govern/resolve-ticket.sh",
+    "govern:pre-dispatch": "bash scripts/lib/hub-resolve.sh --run govern/pre-dispatch-check.sh",
+    "govern:dispatch-packet": "bash scripts/lib/hub-resolve.sh --run govern/dispatch-packet.sh",
+    "govern:dispatch": "bash scripts/lib/hub-resolve.sh --run govern/dispatch.sh",
+    "govern:ship": "bash scripts/lib/hub-resolve.sh --run govern/ship.sh",
+    "govern:escalations-apply": "bash scripts/lib/hub-resolve.sh --run govern/escalations-apply-answers.sh",
+    "govern:escalations-emit": "bash scripts/lib/hub-resolve.sh --run govern/escalations-emit-pending.sh",
+    "govern:status": "bash scripts/lib/hub-resolve.sh --run govern/status.sh",
+    "govern:trim": "bash scripts/lib/hub-resolve.sh --run govern/claudemd-trim.sh",
+    "govern:externalize": "bash scripts/lib/hub-resolve.sh --run govern/externalize-low-tickets.sh",
+    "govern:ticket-set": "bash scripts/lib/hub-resolve.sh --run govern/ticket-set.sh",
+    "validation:record": "bash scripts/lib/hub-resolve.sh --run govern/validation-record.sh",
+    "preflight:base-ci": "bash scripts/lib/hub-resolve.sh --run govern/preflight-base-ci.sh",
+    "preflight:main": "bash scripts/lib/hub-resolve.sh --run govern/preflight-main.sh .",
+    "vf": "bash scripts/lib/hub-resolve.sh --run govern/verify-filter.sh"
   }
 }
 EOF
@@ -899,35 +899,35 @@ component_package_json_merge() {
   # Desired script set — must stay in step with component_package_json above.
   local desired
   desired=$(jq -n '{
-    "dev":                "bash scripts/dev.sh",
-    "doctor":             "bash scripts/doctor.sh",
-    "sync":               "bash scripts/sync.sh",
-    "worktree:new":       "bash scripts/worktree/new.sh",
-    "worktree:rm":        "bash scripts/worktree/rm.sh",
-    "worktree:reap":      "bash scripts/worktree/reap.sh",
-    "worktree:status":    "bash scripts/worktree/status.sh",
-    "govern:resolve":     "bash scripts/govern/resolve-ticket.sh",
-    "govern:pre-dispatch": "bash scripts/govern/pre-dispatch-check.sh",
-    "govern:dispatch-packet": "bash scripts/govern/dispatch-packet.sh",
-    "govern:dispatch":    "bash scripts/govern/dispatch.sh",
-    "govern:ship":        "bash scripts/govern/ship.sh",
-    "govern:escalations-apply": "bash scripts/govern/escalations-apply-answers.sh",
-    "govern:escalations-emit":  "bash scripts/govern/escalations-emit-pending.sh",
-    "govern:status":      "bash scripts/govern/status.sh",
-    "govern:trim":        "bash scripts/govern/claudemd-trim.sh",
-    "govern:externalize": "bash scripts/govern/externalize-low-tickets.sh",
-    "govern:ticket-set":  "bash scripts/govern/ticket-set.sh",
-    "validation:record":  "bash scripts/govern/validation-record.sh",
-    "preflight:base-ci":  "bash scripts/govern/preflight-base-ci.sh",
-    "preflight:main":     "bash scripts/govern/preflight-main.sh .",
-    "vf":                 "bash scripts/govern/verify-filter.sh"
+    "dev":                "bash scripts/lib/hub-resolve.sh --run dev.sh",
+    "doctor":             "bash scripts/lib/hub-resolve.sh --run doctor.sh",
+    "sync":               "bash scripts/lib/hub-resolve.sh --run sync.sh",
+    "worktree:new":       "bash scripts/lib/hub-resolve.sh --run worktree/new.sh",
+    "worktree:rm":        "bash scripts/lib/hub-resolve.sh --run worktree/rm.sh",
+    "worktree:reap":      "bash scripts/lib/hub-resolve.sh --run worktree/reap.sh",
+    "worktree:status":    "bash scripts/lib/hub-resolve.sh --run worktree/status.sh",
+    "govern:resolve":     "bash scripts/lib/hub-resolve.sh --run govern/resolve-ticket.sh",
+    "govern:pre-dispatch": "bash scripts/lib/hub-resolve.sh --run govern/pre-dispatch-check.sh",
+    "govern:dispatch-packet": "bash scripts/lib/hub-resolve.sh --run govern/dispatch-packet.sh",
+    "govern:dispatch":    "bash scripts/lib/hub-resolve.sh --run govern/dispatch.sh",
+    "govern:ship":        "bash scripts/lib/hub-resolve.sh --run govern/ship.sh",
+    "govern:escalations-apply": "bash scripts/lib/hub-resolve.sh --run govern/escalations-apply-answers.sh",
+    "govern:escalations-emit":  "bash scripts/lib/hub-resolve.sh --run govern/escalations-emit-pending.sh",
+    "govern:status":      "bash scripts/lib/hub-resolve.sh --run govern/status.sh",
+    "govern:trim":        "bash scripts/lib/hub-resolve.sh --run govern/claudemd-trim.sh",
+    "govern:externalize": "bash scripts/lib/hub-resolve.sh --run govern/externalize-low-tickets.sh",
+    "govern:ticket-set":  "bash scripts/lib/hub-resolve.sh --run govern/ticket-set.sh",
+    "validation:record":  "bash scripts/lib/hub-resolve.sh --run govern/validation-record.sh",
+    "preflight:base-ci":  "bash scripts/lib/hub-resolve.sh --run govern/preflight-base-ci.sh",
+    "preflight:main":     "bash scripts/lib/hub-resolve.sh --run govern/preflight-main.sh .",
+    "vf":                 "bash scripts/lib/hub-resolve.sh --run govern/verify-filter.sh"
   }') || { warn "package-json-merge: jq failed to build the script set"; return 0; }
 
   # Per-repo dev:<name> entries, from --repos or hydrated workspace.sh.
   local r
   for r in ${REPO_NAMES[@]+"${REPO_NAMES[@]}"}; do
     [ -n "$r" ] || continue
-    desired=$(printf '%s' "$desired" | jq --arg k "dev:$r" --arg v "bash scripts/dev.sh --only $r" '. + {($k): $v}')
+    desired=$(printf '%s' "$desired" | jq --arg k "dev:$r" --arg v "bash scripts/lib/hub-resolve.sh --run dev.sh --only $r" '. + {($k): $v}')
   done
 
   # Which harness keys are absent? Computed against the CURRENT file, before any write.
@@ -1387,7 +1387,7 @@ probe_files() {
       for s in check-main-on-main ticket-sweep-reminder router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
         printf 'scripts/%s.sh\t%s/hooks/%s.sh\n' "$s" "$T" "$s"
       done
-      for s in session-state hub-resolve preflight githooks run-probe; do
+      for s in session-state hub-resolve workspace-lib preflight githooks run-probe; do
         printf 'scripts/lib/%s.sh\t%s/lib/%s.sh\n' "$s" "$T" "$s"
       done ;;
     worktrees)
