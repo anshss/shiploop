@@ -145,7 +145,7 @@ mkdir -p "$T/bin/lib" "$T/queue"
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
 cp "$RT" "$T/bin/resolve-ticket.sh"
 cp "$DIR/../lib/common.sh" "$T/bin/lib/common.sh"
-cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/bin/lib/"  # common.sh sources both
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T/bin/lib/"  # common.sh sources them
 [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$T/bin/lib/"
 [[ -f "$DIR/../lib/pregate.sh" ]] && cp "$DIR/../lib/pregate.sh" "$T/bin/lib/"
 [[ -f "$DIR/../lib/landed.sh" ]] && cp "$DIR/../lib/landed.sh" "$T/bin/lib/"

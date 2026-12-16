@@ -674,7 +674,7 @@ govern::externalize_candidates() { # [tickets-file] -> eligible ticket numbers, 
     # (5) operator opt-OUT: a `**Externalize:** never` field (set by the review gate move-back path)
     # permanently excludes the ticket from staging, so a rejected ticket never re-stages.
     $2 == "F" && $3 == "Externalize" { if (tolower($4) ~ /never/) never=1 }
-    ($2 == "F" || $2 == "V") && $3 == "Where" { where($4) }
+    ($2 == "F" || $2 == "V") && $3 == "Where" && $5 == 1 { where($4) }
     # (4) body-based validation markers
     { if (tolower(raw()) ~ /live-verif/) valid=1 }
     END { flush() }
@@ -750,7 +750,7 @@ govern::out_of_scope_tickets() { # [tickets-file] -> "N\twhere" lines
     BEGIN{ n=split(tolower(ENVIRON["_GV_MARKERS"]), M, /[ ]+/) }
     function flush() { if(cur!="" && wl!="" && !inscope) print cur "\t" wl }
     $2 == "H" { flush(); cur=$1; inscope=0; wl=""; next }
-    cur != "" && ($2 == "F" || $2 == "V") && $3 == "Where" && $4 ~ /[^[:space:]]/ {
+    cur != "" && ($2 == "F" || $2 == "V") && $3 == "Where" && $5 == 1 && $4 ~ /[^[:space:]]/ {
       v=$4; gsub(/`/,"",v); sub(/^[[:space:]]+/,"",v); sub(/[[:space:]]+$/,"",v)
       wl=(wl=="") ? v : wl " " v
       low=tolower($4)

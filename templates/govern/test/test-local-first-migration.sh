@@ -21,7 +21,7 @@ mk_sandbox() { # <root> -> writes resolve-ticket.sh + stubs into <root>/bin, tic
   ( cd "$root" && git init -q && git config user.email t@t && git config user.name t )
   cp "$RT" "$root/bin/resolve-ticket.sh"
   cp "$DIR/../lib/common.sh" "$root/bin/lib/common.sh"
-  cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$root/bin/lib/"  # common.sh sources both
+  cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$root/bin/lib/"  # common.sh sources them
   [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$root/bin/lib/"
   cat > "$root/bin/land-resolution.sh" <<'STUB'
 #!/usr/bin/env bash

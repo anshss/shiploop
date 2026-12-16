@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# The allocator never reissues a number the queue's own history already used. A ticket filed by hand
-# and later resolved and deleted leaves no heading in tickets.md and no bump in .ticket-seq, but its
-# `file #N` / `resolve #N` / `delete #N` commit subjects still carry it.
-#   1. a number present only in a `file #N` subject is never reissued.
-#   2. `resolve #N` and `delete #N` count too, case-insensitively, on every ref.
-#   3. a `repo#230` PR reference, or a verb glued to a longer word, never raises the number.
-#   3b. a mid-subject reference the verb does not open (a renumber, a "fixes regression from", an
-#       "as #N was taken" aside) never raises the number either: the verb must open the subject.
-#   4. not a git repo: contributes nothing.
-#   5. GOVERN_SEQ_PEEK=1 still reads the history and still does not bump the seq file.
+# The allocator takes max(highest heading in the file, governor/.ticket-seq) + 1 and reads nothing
+# from git history: a commit subject naming a number (`file #244`, `resolve #300`, a migration aside)
+# never raises the next number. History cannot be edited, so a ceiling read from it made a
+# renumber-down unrecoverable: a queue that moved 242-244 back to 140-142 and reset its seq file
+# still got 245 next. The seq file is the only memory of a spent number, so every queue writer
+# raises it to the file's highest heading before it removes a block.
+#   1. subjects naming higher numbers (verb-opened or not) never raise the allocation.
+#   2. a renumbered-down queue with its seq file reset allocates file max + 1.
+#   3. the seq file still wins when it is above the file (a resolved top ticket stays spent).
+#   4. govern::ticket_seq_raise lifts a low or absent seq file to the file max and never lowers it.
+#   5. GOVERN_SEQ_PEEK=1 computes the same number without bumping the seq file.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -23,47 +24,41 @@ TF="$T/queue/tickets.md"
 SEQ="$T/governor/.ticket-seq"
 
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
-printf '# Tickets\n\n## #5 - five\n\n**Severity:** Low\n\nb\n\n---\n' > "$TF"
+printf '# Tickets\n\n## #140 — renumbered down\n\n**Severity:** Low\n\nb\n\n---\n' > "$TF"
 ( cd "$T" && git add -A && git commit -qm "init queue" )
-printf '3\n' > "$SEQ"                      # high-water mark and live file both below the history
+for s in "docs(tickets): file #244 — later renumbered" "docs(tickets): resolve #300 (x#1)" \
+         "docs(tickets): migrate hub ticket #125 to the workspace queue as #234" "delete #400"; do
+  git -C "$T" commit -q --allow-empty -m "$s"
+done
 
-# ── 1. a number present only in a `file #N` subject ──────────────────────────────────────────────
-( cd "$T" && git commit -q --allow-empty -m "docs(tickets): file #50: filed by hand, later resolved and deleted" )
+# ── 1 & 2. history never counts; a reset seq file recovers a renumber-down ──────────────────────
+printf '140\n' > "$SEQ"
 n="$(govern::next_ticket_number "$TF")"
-assert_eq "$n" "51" "1. #50 exists only in a commit subject: the next number is 51, not 6"
-assert_eq "$(cat "$SEQ")" "51" "1. ...and the seq file is bumped to it"
+assert_eq "$n" "141" "1-2. subjects naming #244/#300/#400 never raise the number: file max 140 -> 141"
+assert_eq "$(tr -dc '0-9' < "$SEQ")" "141" "2. ...and the seq file is bumped to it"
+declare -F govern::ticket_logmax >/dev/null 2>&1 && got=1 || got=0
+assert_eq "$got" "0" "1. the commit-subject scan is gone"
 
-# ── 2. resolve / delete verbs, case-insensitive, on every ref ────────────────────────────────────
-( cd "$T" && git commit -q --allow-empty -m "docs(tickets): resolve #60 (alpha#9)" )
-assert_eq "$(govern::next_ticket_number "$TF")" "61" "2. a 'resolve #60' subject raises the floor"
-( cd "$T" && git commit -q --allow-empty -m "queue: Delete #70" )
-assert_eq "$(govern::next_ticket_number "$TF")" "71" "2. a 'Delete #70' subject counts (case-insensitive)"
-( cd "$T" && git checkout -q -b side && git commit -q --allow-empty -m "docs(tickets): file #80 on another ref" && git checkout -q - )
-assert_eq "$(govern::next_ticket_number "$TF")" "81" "2. a subject on a ref that HEAD does not contain still counts (log --all)"
+# ── 3. the seq file wins when above the file ────────────────────────────────────────────────────
+printf '199\n' > "$SEQ"
+assert_eq "$(govern::next_ticket_number "$TF")" "200" "3. a seq high-water mark above the file wins (a resolved top number stays spent)"
 
-# ── 3. things that must NOT count ────────────────────────────────────────────────────────────────
-( cd "$T" && git commit -q --allow-empty -m "fix(thing): tighten the retry (repo#230)" \
-          && git commit -q --allow-empty -m "chore: unfile #900 and profile #800" \
-          && git commit -q --allow-empty -m "docs: see file-ticket #700 for details" )
-assert_eq "$(govern::next_ticket_number "$TF")" "82" "3. repo#230, unfile #900, profile #800 and file-ticket #700 never raise the number"
+# ── 4. ticket_seq_raise ─────────────────────────────────────────────────────────────────────────
+printf '## #7 — a\n---\n## #12 — b\n---\n' > "$T/raise.md"
+rm -f "$T/seq-absent"
+govern::ticket_seq_raise "$T/raise.md" "$T/seq-absent"
+assert_eq "$(tr -dc '0-9' < "$T/seq-absent")" "12" "4a. an absent seq file is created at the file max"
+printf '9\n' > "$T/seq-low"
+govern::ticket_seq_raise "$T/raise.md" "$T/seq-low"
+assert_eq "$(tr -dc '0-9' < "$T/seq-low")" "12" "4b. a low seq file is raised to the file max"
+printf '50\n' > "$T/seq-high"
+govern::ticket_seq_raise "$T/raise.md" "$T/seq-high"
+assert_eq "$(tr -dc '0-9' < "$T/seq-high")" "50" "4c. a seq file above the file max is never lowered"
 
-# ── 3b. mid-subject references must NOT count: the verb must open the subject ────────────────────
-( cd "$T" && git commit -q --allow-empty -m "docs(tickets): renumber #901 to #902" \
-          && git commit -q --allow-empty -m "chore: fixes regression from #903" \
-          && git commit -q --allow-empty -m "rename the module as #904 was retired" )
-assert_eq "$(govern::next_ticket_number "$TF")" "83" "3b. mid-subject references (renumber #901, from #903, as #904) never raise the number"
-
-# ── 4. not a git repo ────────────────────────────────────────────────────────────────────────────
-NG="$(mktemp -d)"
-printf '# Tickets\n\n## #7 - seven\n\n**Severity:** Low\n\nb\n\n---\n' > "$NG/tickets.md"
-assert_eq "$(govern::ticket_logmax "$NG/tickets.md")" "0" "4. a tickets file outside any git repo contributes 0"
-assert_eq "$(govern::next_ticket_number "$NG/tickets.md" 0 "$NG/governor/.ticket-seq")" "8" "4. ...so the allocator still works off the file alone"
-rm -rf "$NG"
-
-# ── 5. peek reads the history and never writes the seq ───────────────────────────────────────────
-printf '10\n' > "$SEQ"
+# ── 5. peek ─────────────────────────────────────────────────────────────────────────────────────
+printf '140\n' > "$SEQ"
 n="$(GOVERN_SEQ_PEEK=1 govern::next_ticket_number "$TF")"
-assert_eq "$n" "81" "5. GOVERN_SEQ_PEEK=1 reports the history-derived number"
-assert_eq "$(cat "$SEQ")" "10" "5. ...and leaves the seq file untouched"
+assert_eq "$n" "141" "5. GOVERN_SEQ_PEEK=1 reports the same number"
+assert_eq "$(tr -dc '0-9' < "$SEQ")" "140" "5. ...and does not bump the seq file"
 
 assert_done

@@ -20,7 +20,7 @@ mk_ws_stub "$T"
 mkdir -p "$T/queue" "$T/governor" "$T/scripts/lib" "$T/scripts/govern" "$T/alpha" "$T/web"
 printf 'META_NAME=doctor-health\nROOT_PM=npm\nwsp_repo_port() { :; }\n' >> "$T/scripts/lib/workspace.sh"
 mkdir -p "$T/scripts/worktree/lib" && cp "$DIR/../../worktree/lib/registry.sh" "$T/scripts/worktree/lib/registry.sh"
-mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
+mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
 cp "$DIR/../../doctor.sh" "$T/scripts/doctor.sh"
 cp "$DIR/../../lib/hub-resolve.sh" "$T/scripts/lib/hub-resolve.sh" 2>/dev/null || true
 ( cd "$T" && git init -q -b main && git config user.email t@t && git config user.name t \
@@ -37,9 +37,9 @@ T2="$(mktemp -d)"; mk_ws_stub "$T2"
 mkdir -p "$T2/queue" "$T2/governor" "$T2/scripts/lib" "$T2/scripts/govern" "$T2/alpha" "$T2/web"
 printf 'META_NAME=doctor-health2\nROOT_PM=npm\nwsp_repo_port() { :; }\n' >> "$T2/scripts/lib/workspace.sh"
 mkdir -p "$T2/scripts/worktree/lib" && cp "$DIR/../../worktree/lib/registry.sh" "$T2/scripts/worktree/lib/registry.sh"
-mkdir -p "$T2/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T2/scripts/govern/lib/"  # registry.sh sources lock.sh
+mkdir -p "$T2/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T2/scripts/govern/lib/"  # registry.sh sources lock.sh
 mkdir -p "$T2/scripts/govern/lib" && cp "$DIR/../lib/common.sh" "$T2/scripts/govern/lib/common.sh"
-cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T2/scripts/govern/lib/"  # common.sh sources both
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T2/scripts/govern/lib/"  # common.sh sources them
 cp "$DIR/../../doctor.sh" "$T2/scripts/doctor.sh"
 cp "$DIR/../../lib/hub-resolve.sh" "$T2/scripts/lib/hub-resolve.sh" 2>/dev/null || true
 ( cd "$T2" && git init -q -b main && git config user.email t@t && git config user.name t \
@@ -73,7 +73,7 @@ mkdir -p "$T3/queue" "$T3/governor" "$T3/scripts/lib" "$T3/scripts/govern" "$T3/
 # strip the knobs mk_ws_stub's workspace.sh does not set and empty one deliberately
 printf 'GITHUB_ORG="acme"\nROOT_PM=npm\nMETA_NAME=doctor-health3\nwsp_repo_port() { :; }\n' >> "$T3/scripts/lib/workspace.sh"
 mkdir -p "$T3/scripts/worktree/lib" && cp "$DIR/../../worktree/lib/registry.sh" "$T3/scripts/worktree/lib/registry.sh"
-mkdir -p "$T3/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T3/scripts/govern/lib/"  # registry.sh sources lock.sh
+mkdir -p "$T3/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T3/scripts/govern/lib/"  # registry.sh sources lock.sh
 cp "$DIR/../../doctor.sh" "$T3/scripts/doctor.sh"
 cp "$DIR/../../lib/hub-resolve.sh" "$T3/scripts/lib/hub-resolve.sh" 2>/dev/null || true
 ( cd "$T3" && git init -q -b main && git config user.email t@t && git config user.name t \

@@ -124,12 +124,10 @@ n="$(govern::next_ticket_number "$T/queue/tickets.md")"
 assert_eq "$n" "6" "gap: after deleting #5, next number is 6 — #5 is never reused"
 
 # ── 5b. resolving the highest ticket with a STALE-LOW seq mints strictly ABOVE it ──
-# The block is deleted before the allocation and the resolve commit only lands after it, so when
-# the seq high-water mark is stale-low both filemax and logmax miss the number being resolved,
-# and the allocation must be floored at it (a newTicket carried by the resolve itself re-minted
-# the resolved number in live operation, reusing the number of the very ticket being resolved).
-# Fresh repo: sections 1-5's commits already carry `resolve` subjects, whose logmax would mask a
-# stale-low seq here.
+# The block is deleted before the allocation, so when the seq high-water mark is stale-low the file
+# no longer shows the number being resolved: land-resolution.sh raises the seq to the file max
+# before the delete and floors the allocation at the resolved number (a newTicket carried by the
+# resolve itself re-minted the resolved number in live operation).
 T2="$(mktemp -d)"
 mk_ws_stub "$T2"
 mkdir -p "$T2/governor" "$T2/queue"
@@ -160,6 +158,36 @@ printf '%s' "$rpt" | GOVERN_WS_ROOT="$T2" GOVERN_NO_PUSH=1 bash "$BK" 5 >/dev/nu
 assert_eq "$(grep -c '^## #5 — born-low' "$T2/queue/tickets.md")" "0" "floor: resolving #5 never re-mints #5 for its own newTicket"
 assert_eq "$(grep -c '^## #6 — born-low' "$T2/queue/tickets.md")" "1" "floor: newTicket minted strictly above the resolved #5 -> #6"
 assert_eq "$(cat "$T2/governor/.ticket-seq")" "6" "floor: seq high-water mark persisted past the resolved number"
+
+# ── 5c. resolving the highest ticket with a stale-low seq and no newTickets keeps its number spent ──
+# The allocator reads no git history, so the seq file is the only memory of a deleted number:
+# land-resolution.sh raises it to the file max before deleting the block.
+T3="$(mktemp -d)"
+mk_ws_stub "$T3"
+mkdir -p "$T3/governor" "$T3/queue"
+( cd "$T3" && git init -q && git config user.email t@t && git config user.name t )
+printf '# Tickets
+
+## #1 — alpha
+
+**Severity:** High
+
+---
+
+## #9 — top
+
+**Severity:** Low
+
+---
+' > "$T3/queue/tickets.md"
+printf '2\n' > "$T3/governor/.ticket-seq"   # stale-low: a hand-filed #9 never bumped it
+( cd "$T3" && git add -A && git commit -q -m init )
+printf '{"status":"resolved","pr":{"repo":"alpha","number":1},"newTickets":[],"lessonPatch":null}' \
+  | GOVERN_WS_ROOT="$T3" GOVERN_NO_PUSH=1 bash "$BK" 9 >/dev/null 2>&1
+assert_eq "$(grep -c '^## #9 ' "$T3/queue/tickets.md")" "0" "spent: the top ticket #9 is resolved and deleted"
+assert_eq "$(tr -dc '0-9' < "$T3/governor/.ticket-seq")" "9" "spent: the seq file was raised to #9 before the delete"
+assert_eq "$(GOVERN_WS_ROOT="$T3" bash -c 'source "$1/../lib/common.sh"; GOVERN_SEQ_PEEK=1 govern::next_ticket_number' _ "$DIR")" "10" "spent: the next filing gets #10, never #9 again"
+rm -rf "$T3"
 
 # ── 6. wiring assertions (so the safety can't silently regress) ──
 # The Stop hook resolves to templates/hooks/ (in-place) or scripts/ (scaffold) via GOVERN_HOOKS_DIR.

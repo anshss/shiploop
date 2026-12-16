@@ -94,6 +94,8 @@ mk_ws_stub "$T"   # scripts/lib/workspace.sh -> META_ROOT="$T", so tickets_file 
 # whatever queue/tickets.md happens to exist in the ambient template tree.
 mkdir -p "$T/hooks" "$T/queue"
 cp "$GOVERN_HOOKS_DIR/router-posture-guard.sh" "$T/hooks/router-posture-guard.sh"
+# The hook reads tickets through the ticket format module beside it (<root>/govern/lib here).
+mkdir -p "$T/govern/lib" && cp "$DIR/../lib/tickets.sh" "$T/govern/lib/tickets.sh"
 GUARD="$T/hooks/router-posture-guard.sh"
 
 # Real ticket blocks for every number the DENY-expecting cases below reference. #999999 is

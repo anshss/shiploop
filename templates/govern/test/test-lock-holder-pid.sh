@@ -41,7 +41,7 @@ command mkdir -p "$ROOT/logs"
 # checkout can itself be a linked worktree, where registry.sh refuses to run).
 command mkdir -p "$T/scripts/worktree/lib"
 cp "$REGSRC" "$T/scripts/worktree/lib/registry.sh"
-mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
+mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
 
 source "$DIR/../lib/common.sh"
 source "$T/scripts/worktree/lib/registry.sh"

@@ -95,7 +95,7 @@ fi
 ticket_title="$(govern::ticket_title "$N" "$TICKETS_FILE")"
 
 # 1. Delete the ## #N block via the shared parser (govern::ticket_block_delete): boundary is
-# the next `^##[[:space:]]+#<digits>` heading (or EOF), consuming the block's trailing `---`
+# the next ticket heading (or EOF), consuming the block's trailing `---`
 # separator so a doubled separator is never left behind AND a bare `---` inside the body no
 # longer terminates the delete early (leaving orphaned body lines under the next heading).
 # CAS check: after the origin sync above, verify the block is still present. If a

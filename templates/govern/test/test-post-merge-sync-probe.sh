@@ -30,7 +30,7 @@ mkdir -p "$T/bin/lib" "$T/queue" "$T/governor"
 
 cp "$RT" "$T/bin/resolve-ticket.sh"
 cp "$DIR/../lib/common.sh" "$T/bin/lib/common.sh"
-cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/bin/lib/"  # common.sh sources both
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T/bin/lib/"  # common.sh sources them
 [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$T/bin/lib/"
 [[ -f "$DIR/../post-merge-check.sh" ]] && cp "$DIR/../post-merge-check.sh" "$T/bin/"
 cat > "$T/bin/land-resolution.sh" <<'STUB'

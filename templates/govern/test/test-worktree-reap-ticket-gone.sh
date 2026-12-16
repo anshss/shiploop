@@ -25,7 +25,7 @@ trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/scripts/worktree/lib" "$T/scripts/lib" "$T/scripts/govern/lib" "$T/alpha" "$T/queue"
 cp "$DIR/../../worktree/reap.sh" "$T/scripts/worktree/reap.sh"
 cp "$DIR/../../worktree/lib/registry.sh" "$T/scripts/worktree/lib/registry.sh"
-cp "$DIR/../lib/landed.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/lock.sh" "$T/scripts/govern/lib/"
+cp "$DIR/../lib/landed.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$DIR/../lib/lock.sh" "$T/scripts/govern/lib/"
 cat > "$T/scripts/lib/workspace.sh" <<EOF
 ROOT_PM=npm
 WORKTREE_BASE="$T/wt"

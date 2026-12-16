@@ -21,7 +21,7 @@ T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"
 mkdir -p "$T/bin" "$T/jobs" "$T/scripts/worktree/lib" "$T/scripts/govern/lib"
 cp "$DIR/../../worktree/lib/registry.sh" "$T/scripts/worktree/lib/registry.sh"
-cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T/scripts/govern/lib/"
 
 # gh stub: answers from env / files so each case states exactly what GitHub would say.
 cat > "$T/bin/gh" <<EOF

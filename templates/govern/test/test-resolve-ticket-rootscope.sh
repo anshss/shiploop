@@ -54,7 +54,7 @@ setup_case() {
   cp "$RT" "$t/bin/resolve-ticket.sh"
   cp "$LR" "$t/bin/land-resolution.sh"
   cp "$DIR/../lib/common.sh" "$t/bin/lib/common.sh"
-  cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$t/bin/lib/"  # common.sh sources both
+  cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$t/bin/lib/"  # common.sh sources them
   [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$t/bin/lib/"
   chmod +x "$t/bin"/*.sh
   ( cd "$t" && git add -A && git commit -qm init )
@@ -133,7 +133,7 @@ setup_case; T4="$CASE_T"
 REGISTRY_LIB="$DIR/../../worktree/lib/registry.sh"
 mkdir -p "$T4/scripts/worktree/lib"
 cp "$REGISTRY_LIB" "$T4/scripts/worktree/lib/registry.sh"
-mkdir -p "$T4/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T4/scripts/govern/lib/"  # registry.sh sources lock.sh
+mkdir -p "$T4/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T4/scripts/govern/lib/"  # registry.sh sources lock.sh
 RM_CALLS="$T4/rm-calls.log"; : > "$RM_CALLS"
 cat > "$T4/scripts/worktree/rm.sh" <<'STUB'
 #!/usr/bin/env bash

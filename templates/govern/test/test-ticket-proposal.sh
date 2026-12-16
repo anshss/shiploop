@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# govern::ticket_proposal / govern::ticket_precision (lib/common.sh) and their CLI wrapper.
-# NOTE: the CLI no longer prints **Precision:**; the precision FUNCTION stays for the batch plan
-# checks in pre-dispatch-check.sh.
-# ticket-proposal.sh.
+# govern::ticket_proposal (lib/tickets.sh) and its CLI wrapper, ticket-proposal.sh.
 #
 # Cases:
 #   1. A real, multi-paragraph **Proposed solution:** is extracted in full (blank lines inside it
@@ -11,18 +8,14 @@
 #   2. A trailing **Precision:** line does not leak into the captured proposal body.
 #   3. The filing-time placeholder reads as EMPTY/absent, never as a real proposal.
 #   4. A ticket with no Proposed solution section at all -> empty.
-#   5. **Precision:** is read case-insensitively and normalized to lowercase.
-#   6. An unrecognized or placeholder **Precision:** value -> empty (callers resolve that to
-#      "scoped" themselves; the function never guesses).
 #   7. ticket-proposal.sh (the interactive lane's own entry point, gotchas-for-paths.sh's sibling)
 #      prints nothing for a ticket with no real proposal, and prints both fields, formatted, when
 #      one exists.
-#   8. The extractors stay STRICT against a STORED bullet-prefixed marker: file-ticket.sh
-#      normalizes the bullet away at file time, lint-tickets.sh flags anything still stored, and
-#      the extractor itself reads it as absent rather than growing lenient.
+#   8. A bullet-prefixed `- **Proposed solution:**` is the field: every reader goes through the
+#      one field rule, so the stored shape and the read shape cannot disagree.
 #   9. A STALE caller copy (a worktree queue file predating main's proposal append) yields the
-#      distinct rc 3 + stderr signal from govern::_tickets_field_stale, for both proposal and
-#      precision, through the function AND the CLI (exit 4); a genuinely-absent field and a
+#      distinct rc 3 + stderr signal from govern::_tickets_field_stale, through the function AND
+#      the CLI (exit 4); a genuinely-absent field and a
 #      missing main copy keep the old plain rc 0.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -75,13 +68,13 @@ Observed: something.
 
 ---
 
-## #74 — a bullet-prefixed field marker stored by a hand-edit or an older filer
+## #74 — a bullet-prefixed field marker
 
 **Severity:** Low
 Observed: something.
 
 - **Proposed solution:** Do the thing.
-- **Precision:** stated
+- **Done when:** the thing is done
 
 ---
 TIX
@@ -102,24 +95,9 @@ assert_eq "$p71" "" "3. the filing-time placeholder reads as no proposal"
 p72="$(govern::ticket_proposal 72 "$F")"
 assert_eq "$p72" "" "4. a ticket with no Proposed solution section at all -> empty"
 
-# ── 5: Precision read case-insensitively, normalized lowercase ─────────────────────────────────
-prec70="$(govern::ticket_precision 70 "$F")"
-assert_eq "$prec70" "open" "5. **Precision:** OPEN normalizes to lowercase 'open'"
-
-# ── 6: placeholder / unrecognized Precision -> empty ────────────────────────────────────────────
-prec71="$(govern::ticket_precision 71 "$F")"
-assert_eq "$prec71" "" "6a. the filing-time Precision placeholder -> empty, not a value"
-prec73="$(govern::ticket_precision 73 "$F")"
-assert_eq "$prec73" "" "6b. an unrecognized Precision value ('urgent') -> empty, never guessed"
-
-# ── 9: the extractors stay STRICT against a stored bullet-prefixed marker ───────────────────────
-# The bullet is normalized away at file time (file-ticket.sh); anything still bullet-prefixed in a
-# stored file arrived by hand-edit or an older filer, and lint-tickets.sh flags it. The extractor
-# itself must never grow lenient enough to guess at a stored file's shape.
+# ── 8: a bullet-prefixed marker is the field ────────────────────────────────────────────────────
 p74="$(govern::ticket_proposal 74 "$F")"
-assert_eq "$p74" "" "9a. a bullet-prefixed **Proposed solution:** in a STORED file reads as absent (extractors stay strict; lint flags the line)"
-prec74="$(govern::ticket_precision 74 "$F")"
-assert_eq "$prec74" "" "9b. a bullet-prefixed **Precision:** likewise reads as absent"
+assert_eq "$p74" "Do the thing." "8. a bullet-prefixed **Proposed solution:** reads as the proposal, ended by the next (bulleted) field"
 
 # ── 7: the CLI wrapper ──────────────────────────────────────────────────────────────────────────
 CLI="$DIR/../ticket-proposal.sh"
@@ -196,9 +174,6 @@ rc=0; p80="$(govern::ticket_proposal 80 "$WF" 2>"$T/err80")" || rc=$?
 assert_eq "$rc" "3" "8a. a proposal present on MAIN but absent in the caller copy is STALE (rc 3), not empty"
 assert_eq "$p80" "" "8a. the STALE signal leaves stdout EMPTY so every empty-output backstop still fires"
 assert_contains "$(cat "$T/err80")" "STALE" "8a. the STALE message names the staleness on stderr"
-
-rc=0; pr82="$(govern::ticket_precision 82 "$WF" 2>"$T/err82")" || rc=$?
-assert_eq "$rc" "3" "8b. a precision present on MAIN but absent in the caller copy is STALE too"
 
 p82="$(govern::ticket_proposal 82 "$WF")"
 assert_contains "$p82" "Widen the retry cap." "8b. a field present in BOTH copies still reads normally, no probe"

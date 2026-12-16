@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# lint-tickets.sh fails on FOUR independent faults and TAGS each stdout line (`HEADING #N ×count`
-# / `SEVERITY #N ×count` / `FIELD #N line <n>: ...` / `SEQ #N`) so ticket-sweep-reminder.sh can route them:
+# lint-tickets.sh fails on THREE independent faults and TAGS each stdout line (`HEADING #N ×count`
+# / `SEVERITY #N ×count` / `SEQ #N`) so ticket-sweep-reminder.sh can route them:
 # before this, ANY non-zero
 # exit was reported as a duplicate heading, and the remedy that came with it (renumber the LATER
 # duplicate) silently corrupts a live ticket's `**Ref:**`/`depends on #N` pointers if followed for
@@ -39,36 +39,24 @@ else
   echo "ok   - a severity-only fault produces no HEADING line"
 fi
 
-# FIELD fault only: a bullet-prefixed field marker (what a hand-edit or an older filer leaves
-# behind) is invisible to the strict line-anchored extractors; the lint tags it FIELD and names
-# the canonical (de-bulleted) form.
-printf '## #11 — bullet field\n**Severity:** Low\nObserved: x.\n\n- **Proposed solution:** Do the thing.\n**Precision:** scoped\n\n---\n' > "$T/field.md"
+# A bullet-prefixed field marker is a field as written: every reader goes through the one field rule
+# in lib/tickets.sh, so the lint has nothing to report (it reports what the readers see).
+printf '## #11 — bullet field\n**Severity:** Low\nObserved: x.\n\n- **Proposed solution:** Do the thing.\n- **Done when:** done\n\n---\n' > "$T/field.md"
 out="$(bash "$LINT" "$T/field.md" 2>/dev/null)"; rc=$?
-assert_eq "$rc" "1" "a bullet-prefixed field marker fails the lint"
-assert_contains "$out" "FIELD #11" "the field fault is tagged FIELD"
-field_line="$(printf '%s\n' "$out" | sed -n 's/^FIELD //p')"
-assert_eq "$field_line" "#11 line 5: - **Proposed solution:** Do the thing. -> **Proposed solution:** Do the thing." \
-  "the FIELD line names the raw line AND the canonical de-bulleted form"
-if grep -q '^SEVERITY ' <<<"$out"; then
-  echo "FAIL - a field-only fault produced a SEVERITY line"; ASSERT_FAILS=$((ASSERT_FAILS+1))
-else
-  echo "ok   - a field-only fault produces no SEVERITY line"
-fi
+assert_eq "$rc" "0" "a bullet-prefixed field marker passes the lint (the readers read it)"
+assert_eq "$out" "" "...and the lint prints nothing"
 
-# Negative control for the FIELD check: a bulleted **Severity:** is EXEMPT (its reader
-# deliberately tolerates a leading list marker) and a bold bullet WITHOUT the colon placement is
-# not a field marker at all.
-printf '## #12 — bulleted severity is canonical\n- **Severity:** Low\n- **a bold bullet with no colon** stays\n---\n' > "$T/sevbullet.md"
+# A bulleted **Severity:** is a Severity field: two of them in one ticket are a SEVERITY fault, the
+# same as two column-0 ones (the lint and the readers count the same fields).
+printf '## #12 — two severities, one bulleted\n**Severity:** Low\n- **Severity:** High\n- **a bold bullet with no colon** stays\n---\n' > "$T/sevbullet.md"
 out="$(bash "$LINT" "$T/sevbullet.md" 2>/dev/null)"; rc=$?
-assert_eq "$rc" "0" "a bulleted **Severity:** and a colonless bold bullet pass the lint"
+assert_eq "$rc" "1" "a bulleted second **Severity:** is a duplicate Severity field"
+assert_contains "$out" "SEVERITY #12" "...tagged SEVERITY"
 
-# Negative control: a bold label on a PROSE bullet is content, not a field. Only labels a strict
-# reader consumes (GOVERN_STRICT_FIELD_LABELS) are fields, so evidence lists like these pass, and a
-# near-miss of a real label (`Test plan`, `Where it breaks`) is prose too: its reader never reads it.
-printf '## #13 — prose bullets with bold labels\n**Severity:** Low\n- **Live sitemap:** 2242 entries, none null.\n- **Spend hazard:** a create is not free.\n- **Test plan:** run it twice.\n- **Where it breaks:** the return path.\n---\n' > "$T/prose.md"
-out="$(bash "$LINT" "$T/prose.md" 2>/dev/null)"; rc=$?
-assert_eq "$rc" "0" "bold-label prose bullets pass the lint"
-assert_eq "$out" "" "bold-label prose bullets print no FIELD line"
+# A heading quoted inside a ``` fence is content to every reader, so it never collides.
+printf '## #14 — quotes another heading\n**Severity:** Low\n```\n## #15 — quoted\n## #14 — quoted again\n```\n---\n## #15 — real\n**Severity:** Low\n---\n' > "$T/fenced-head.md"
+out="$(bash "$LINT" "$T/fenced-head.md" 2>/dev/null)"; rc=$?
+assert_eq "$rc" "0" "a fenced quote of a heading is not a collision"
 
 # clean file: silent, exit 0 (negative control).
 printf '## #8 — clean\n**Severity:** Low\n---\n## #9 — also clean\n**Severity:** High\n---\n' > "$T/clean.md"
@@ -97,17 +85,6 @@ cp "$T/head.md" "$T/queue/tickets.md"
 hook_out="$(sweep_payload hrout \
   | META_ROOT="$T" bash "$SWEEP" 2>/dev/null)"
 assert_contains "$hook_out" "HEADING #" "the sweep hook reports a heading fault under its HEADING tag"
-
-# And a FIELD fault gets the de-bullet remedy, never the untagged fallback.
-cp "$T/field.md" "$T/queue/tickets.md"
-hook_out="$(sweep_payload frout \
-  | META_ROOT="$T" bash "$SWEEP" 2>/dev/null)"
-assert_contains "$hook_out" "FIELD #" "the sweep hook reports a field fault under its FIELD tag"
-if grep -q "untagged fault" <<<"$hook_out"; then
-  echo "FAIL - sweep hook called a FIELD fault untagged"; ASSERT_FAILS=$((ASSERT_FAILS+1))
-else
-  echo "ok   - sweep hook does NOT report a FIELD fault as untagged"
-fi
 
 # ── SEQ fault: a live heading numbered ABOVE the allocator's high-water mark ────────────────────
 # file-ticket.sh allocates under the bookkeep lock and bumps governor/.ticket-seq on every filing,
@@ -158,8 +135,7 @@ else
 fi
 
 # Retired fields read as PLAIN TEXT: a queue whose tickets still carry **Precision:** (and other
-# retired field labels) lints clean — the labels left GOVERN_STRICT_FIELD_LABELS, so the lint no
-# longer treats them as field markers, and no queue migration was needed.
+# retired field labels) lints clean, so no queue migration was needed.
 rm -f "$T/governor/.ticket-seq"   # the routing case above restored a live seq; this case runs seq-free
 printf '## #21 — ticket still carrying retired fields\n**Severity:** Low\nObserved: x.\n\n**Proposed solution:** Do the thing.\n**Precision:** stated\n**Type:** Validation spike\n**Blocks:** #9\n**Test:** none\n**Fix-Files-Contain:** alpha:SIG\n**Flow:** f1\n\n---\n' > "$T/retired.md"
 out="$(bash "$LINT" "$T/retired.md" 2>/dev/null)"; rc=$?

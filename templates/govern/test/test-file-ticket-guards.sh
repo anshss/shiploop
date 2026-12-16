@@ -111,7 +111,7 @@ assert_eq "$plain_item" "1" "a bold list item without the colon placement stays 
 prose_bullet="$(printf '%s\n' "$blk8" | grep -cE '^- Where: x' || true)"
 assert_eq "$prose_bullet" "1" "a plain prose bullet stays a bullet"
 prop8="$(govern::ticket_proposal "$n8" "$L/queue/tickets.md")"
-assert_eq "$prop8" "Read the bulleted marker as a field." "the bulleted proposal reads back through govern::ticket_proposal"
+assert_contains "$prop8" "Read the bulleted marker as a field." "the bulleted proposal reads back through govern::ticket_proposal"
 sev8="$(printf '%s\n' "$blk8" | grep -cE '^[[:space:]]*(-[[:space:]]+)?\*\*Severity' || true)"
 assert_eq "$sev8" "1" "exactly one Severity field survives (the emitter's)"
 

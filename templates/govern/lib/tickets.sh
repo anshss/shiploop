@@ -73,7 +73,7 @@ govern::ticket_heading_pickaxe() { # <N> -> literal
 
 # ── the parser ────────────────────────────────────────────────────────────────────────────────────
 # govern::tickets_scan [file|-]: one record per input line, tab-separated:
-#   <ticket>  <kind>  <label>  <value>  <raw line>
+#   <ticket>  <kind>  <label>  <value>  <para>  <raw line>
 # <ticket> is the number of the ticket the line belongs to ("" before the first heading). <kind>:
 #   H  a ticket heading; <label> is its title (separator after the number stripped)
 #   F  a field line; <label> is the canonical label, <value> the text after it
@@ -82,8 +82,11 @@ govern::ticket_heading_pickaxe() { # <N> -> literal
 #   P  a `###` heading; <label> is its part letter (`### A.` -> A) or ""
 #   S  any other `##`-or-deeper heading
 #   R  a `---` rule
-# <label> and <value> never hold a tab; <raw line> is the line verbatim (everything after the
-# fourth tab). Every reader below consumes this, so a format question has one answer.
+# <para> numbers the paragraphs of a field's value (F and V rows; blank otherwise): 1 is the first
+# paragraph with text in it, so a scope reader (paths, Where) can stop at the first blank line while
+# a proposal reader takes every paragraph. <label> and <value> never hold a tab; <raw line> is the
+# line verbatim (everything after the fifth tab). Every reader below consumes this, so a format
+# question has one answer.
 govern::tickets_scan() { # [file|-]
   local f="${1:-${TICKETS_FILE:-}}"
   [[ "$f" == "-" || -f "$f" ]] || return 0
@@ -95,11 +98,22 @@ govern::tickets_scan() { # [file|-]
       for (i = 1; i <= nv; i++) LV[i] = tolower(V[i])
       num = ""; field = ""; fence = 0
     }
-    function emit(kind, label, value) {
+    function emit(kind, label, value, para) {
       gsub(/\t/, " ", label); gsub(/\t/, " ", value)
-      printf "%s\t%s\t%s\t%s\t%s\n", num, kind, label, value, $0
+      printf "%s\t%s\t%s\t%s\t%s\t%s\n", num, kind, label, value, para, $0
     }
-    function body() { if (field != "") emit("V", field, $0); else emit("B", "", "") }
+    # A continuation line of the open field, numbered by paragraph: a line with text after a blank
+    # line starts the next paragraph, once the value has had text.
+    function body() {
+      if (field == "") { emit("B", "", "", ""); return }
+      if ($0 ~ /^[[:space:]]*$/) { if (hastext) sawblank = 1 }
+      else { if (sawblank) { para++; sawblank = 0 }; hastext = 1 }
+      emit("V", field, $0, para)
+    }
+    function openfield(label, value) {
+      field = label; para = 1; sawblank = 0; hastext = (value ~ /[^[:space:]]/)
+      emit("F", field, value, para)
+    }
     # The value after a label: past the first colon, past a closing bold, leading space trimmed.
     function after_label(s,   v) {
       v = substr(s, index(s, ":") + 1); sub(/^[*][*]/, "", v); sub(/^[[:space:]]+/, "", v)
@@ -114,26 +128,24 @@ govern::tickets_scan() { # [file|-]
         num = n; field = ""
         t = line; sub(/^##[[:space:]]+#[0-9]+[[:space:]]*/, "", t)
         sub(/^(—|–|-|:|,)[[:space:]]*/, "", t); sub(/[[:space:]]+$/, "", t)
-        emit("H", t, ""); next
+        emit("H", t, "", ""); next
       }
       if (line ~ /^###[[:space:]]/) {
         field = ""; p = line; sub(/^###[[:space:]]+/, "", p)
-        emit("P", (p ~ /^[A-Za-z][.):]/) ? toupper(substr(p, 1, 1)) : "", ""); next
+        emit("P", (p ~ /^[A-Za-z][.):]/) ? toupper(substr(p, 1, 1)) : "", "", ""); next
       }
-      if (line ~ /^##+[[:space:]]/) { field = ""; emit("S", "", ""); next }
-      if (line ~ /^---[[:space:]]*$/) { field = ""; emit("R", "", ""); next }
+      if (line ~ /^##+[[:space:]]/) { field = ""; emit("S", "", "", ""); next }
+      if (line ~ /^---[[:space:]]*$/) { field = ""; emit("R", "", "", ""); next }
       if (line ~ vre) {
         s = line; sub(/^[[:space:]]*([-*][[:space:]]+)?/, "", s); sub(/^[*][*]/, "", s)
         ls = tolower(s); best = 0
         for (i = 1; i <= nv; i++)
           if (index(ls, LV[i]) == 1 && (best == 0 || length(LV[i]) > length(LV[best]))) best = i
-        field = V[best]
-        emit("F", field, after_label(s)); next
+        openfield(V[best], after_label(s)); next
       }
       if (line ~ gre) {
         s = substr(line, 3); l = substr(s, 1, index(s, ":") - 1); sub(/[*]+$/, "", l)
-        field = l
-        emit("F", field, after_label(s)); next
+        openfield(l, after_label(s)); next
       }
       body()
     }
@@ -142,7 +154,7 @@ govern::tickets_scan() { # [file|-]
 }
 
 # Awk helper every record consumer pastes in front of its program: the raw line of a record.
-_GOVERN_TICKET_RAW_AWK='function raw(   r, i) { r = $0; for (i = 0; i < 4; i++) r = substr(r, index(r, "\t") + 1); return r }'
+_GOVERN_TICKET_RAW_AWK='function raw(   r, i) { r = $0; for (i = 0; i < 5; i++) r = substr(r, index(r, "\t") + 1); return r }'
 
 # ── numbers, blocks, titles ──────────────────────────────────────────────────────────────────────
 govern::ticket_numbers() { # [file|-] -> every heading number, file order (a duplicate repeats)
@@ -196,14 +208,14 @@ govern::ticket_block_delete() { # <N> [file]
 }
 
 # ── fields ───────────────────────────────────────────────────────────────────────────────────────
-# govern::block_field <label> [full|first|inline]: stdin is a ticket block (or any ticket text);
-# print the value of the FIRST field carrying <label>. full = the whole value, first = its first
-# non-blank line, inline = only the text on the label line itself. One pair of surrounding
+# govern::block_field <label> [full|para|first|inline]: stdin is a ticket block (or any ticket text);
+# print the value of the FIRST field carrying <label>. full = the whole value, para = its first
+# paragraph, first = its first non-blank line, inline = only the text on the label line itself. One pair of surrounding
 # backticks is stripped from what is printed. Empty when the field is absent.
-govern::block_field() { # <label> [full|first|inline]
+govern::block_field() { # <label> [full|para|first|inline]
   local label="$1" mode="${2:-full}"
   govern::tickets_scan - | awk -F'\t' -v L="$label" -v mode="$mode" '
-    !done && grab && $2 == "V" && $3 == L { buf[++n] = $4; next }
+    !done && grab && $2 == "V" && $3 == L { if (mode != "para" || $5 == 1) buf[++n] = $4; next }
     !done && grab { done = 1 }
     !done && $2 == "F" && $3 == L { grab = 1; buf[++n] = $4 }
     END {
@@ -219,7 +231,7 @@ govern::block_field() { # <label> [full|first|inline]
   return 0
 }
 
-govern::ticket_field() { # <N> <label> [file] [full|first|inline]
+govern::ticket_field() { # <N> <label> [file] [full|para|first|inline]
   local n="$1" label="$2" f="${3:-${TICKETS_FILE:-}}" mode="${4:-full}" block
   block="$(govern::ticket_block "$n" "$f")"
   [[ -n "$block" ]] || return 0
@@ -240,14 +252,18 @@ govern::ticket_fields() { # [file|-]
 }
 
 # One field across the whole file as "<N><TAB><value lines joined on spaces>", for every ticket
-# carrying it (its first occurrence).
-govern::ticket_field_values() { # <label> [file|-]
-  local label="$1" f="${2:-${TICKETS_FILE:-}}"
-  govern::tickets_scan "$f" | awk -F'\t' -v L="$label" '
+# carrying it (its first occurrence). para (the default) joins the value's first paragraph, full
+# every paragraph.
+govern::ticket_field_values() { # <label> [file|-] [para|full]
+  local label="$1" f="${2:-${TICKETS_FILE:-}}" mode="${3:-para}"
+  govern::tickets_scan "$f" | awk -F'\t' -v L="$label" -v mode="$mode" '
     function flush() { if (cur != "") print cur "\t" val; cur = "" }
     $2 == "H" { flush(); done = 0; next }
     $2 == "F" && $3 == L && $1 != "" && !done { flush(); cur = $1; val = $4; done = 1; next }
-    $2 == "V" && cur != "" && $3 == L { if ($4 ~ /[^[:space:]]/) val = (val ~ /[^[:space:]]/) ? val " " $4 : $4; next }
+    $2 == "V" && cur != "" && $3 == L {
+      if ($4 ~ /[^[:space:]]/ && (mode != "para" || $5 == 1)) val = (val ~ /[^[:space:]]/) ? val " " $4 : $4
+      next
+    }
     { flush() }
     END { flush() }'
   return 0
@@ -259,15 +275,16 @@ govern::ticket_heading_count() { # <N> [file|-] -> how many `## #N` headings the
   return 0
 }
 
-# The path tokens a ticket names: its `**Files:**` value, then its `**Where:**` value, each token
-# backticked or bare. A path token contains a `/` and is a literal: no glob or brace, no shell
+# The path tokens a ticket names: the first paragraph of its `**Files:**` value, then of its
+# `**Where:**` value, each token backticked or bare (prose paragraphs after a blank line are body
+# text, not scope). A path token contains a `/` and is a literal: no glob or brace, no shell
 # variable, no URL, no `..`, not absolute. `./`, trailing punctuation, a trailing `/` and a `:line`
 # suffix are stripped. Deduped, first-seen order. A caller filters further for its own question.
 govern::ticket_paths() { # <N> [file] -> paths, one per line
   local n="$1" f="${2:-${TICKETS_FILE:-}}" block
   block="$(govern::ticket_block "$n" "$f")"
   [[ -n "$block" ]] || return 0
-  { govern::block_field Files full <<<"$block"; govern::block_field Where full <<<"$block"; } | awk '
+  { govern::block_field Files para <<<"$block"; govern::block_field Where para <<<"$block"; } | awk '
     {
       gsub(/[`(),;"]/, " ")
       k = split($0, tok, /[[:space:]]+/)

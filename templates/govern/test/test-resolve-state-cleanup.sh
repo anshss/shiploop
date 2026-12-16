@@ -37,7 +37,7 @@ setup_case() { # sets CASE_T; seeds report + agents dir + bg-ledger for ticket 9
   cp "$RT" "$t/bin/resolve-ticket.sh"
   cp "$LR" "$t/bin/land-resolution.sh"
   cp "$DIR/../lib/common.sh" "$t/bin/lib/common.sh"
-  cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$t/bin/lib/"  # common.sh sources both
+  cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$t/bin/lib/"  # common.sh sources them
   chmod +x "$t/bin"/*.sh
   # the per-ticket runtime records a landed resolve must sweep
   printf '{"status":"resolved"}' > "$t/governor/reports/9.json"

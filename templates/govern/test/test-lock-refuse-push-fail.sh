@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # A lock that cannot be taken never proceeds degraded, and a landing whose push fails says so in its
 # exit code:
-#   1. land-resolution.sh, file-ticket.sh and govern::next_ticket_number refuse while a LIVE holder
-#      keeps the bookkeep lock: non-zero, the holder named, the queue untouched, and the holder's
-#      lock left in place (the refuser never releases a lock it never took)
+#   1. land-resolution.sh, file-ticket.sh, ticket-set.sh and govern::next_ticket_number refuse while
+#      a LIVE holder keeps the bookkeep lock: non-zero, the holder named, the queue untouched, and
+#      the holder's lock left in place (the refuser never releases a lock it never took)
 #   2. land-resolution.sh exits 10 when origin rejects every push of the resolve commit
+#   3. file-ticket.sh and ticket-set.sh exit 10 when origin rejects every push, say the edit is
+#      UNPUBLISHED, and file-ticket.sh prints no ticket number
 # _GOVERN_LOCK_TIMEOUT is the test seam that shortens the 60s wait.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,6 +14,7 @@ source "$DIR/assert.sh"
 set +e
 BK="$DIR/../land-resolution.sh"
 FT="$DIR/../file-ticket.sh"
+TS="$DIR/../ticket-set.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq unavailable"; exit 0; }
 
 QUEUE='# Tickets
@@ -56,6 +59,12 @@ assert_eq "$([[ "$rc" -ne 0 ]] && echo refused || echo "proceeded rc=$rc")" "ref
 assert_not_contains "$(cat "$T/queue/tickets.md")" "a new ticket" "1. ...and appends nothing"
 assert_eq "$(git -C "$T" rev-parse HEAD)" "$HEAD0" "1. ...and commits nothing"
 
+out="$( printf 'a new where\n' | _GOVERN_LOCK_TIMEOUT=1 GOVERN_WS_ROOT="$T" GOVERN_NO_PUSH=1 bash "$TS" 60 Where 2>&1 )"; rc=$?
+assert_eq "$([[ "$rc" -ne 0 ]] && echo refused || echo "proceeded rc=$rc")" "refused" "1. ticket-set refuses on a held lock"
+assert_contains "$out" "busy" "1. ...saying the lock is busy"
+assert_not_contains "$(cat "$T/queue/tickets.md")" "a new where" "1. ...and writes nothing"
+assert_eq "$(git -C "$T" rev-parse HEAD)" "$HEAD0" "1. ...and commits nothing"
+
 n="$( source "$DIR/../lib/common.sh"; set +e; _GOVERN_LOCK_TIMEOUT=1 govern::next_ticket_number "$T/queue/tickets.md" 2>/dev/null; echo "rc=$?" )"
 assert_eq "$n" "rc=1" "1. next_ticket_number prints no number and returns 1 on a held lock"
 
@@ -80,5 +89,21 @@ assert_eq "$rc" "10" "2. a resolve commit origin never accepts: land-resolution 
 assert_contains "$out" "push to origin/main failed" "2. ...saying the push failed"
 assert_contains "$(git -C "$T2" log -1 --format=%s)" "resolve #60" "2. ...with the resolve commit on local main only"
 assert_contains "$(git -C "$T2" show origin/main:queue/tickets.md)" "## #60" "2. origin still carries the block"
+
+# ── 3. file-ticket.sh and ticket-set.sh on a push origin rejects ─────────────────────────────────
+# A filing origin never accepts is not a filed ticket: the next dispatch re-verifies against
+# origin/main and would read it as missing, so the filer gets a non-zero exit and no number.
+out="$( printf 'Where: x\nDone when: y\n' | GOVERN_WS_ROOT="$T2" GOVERN_NO_PUSH=0 bash "$FT" "a filing origin rejects" Low 2>"$T2/ft.err" )"; rc=$?
+assert_eq "$rc" "10" "3. file-ticket exits 10 when every push is rejected"
+assert_eq "$out" "" "3. ...and prints no ticket number"
+assert_contains "$(cat "$T2/ft.err")" "UNPUBLISHED" "3. ...saying the ticket is unpublished"
+assert_contains "$(git -C "$T2" log -1 --format=%s)" "a filing origin rejects" "3. ...with the filing committed on local main"
+assert_not_contains "$(git -C "$T2" show origin/main:queue/tickets.md)" "a filing origin rejects" "3. origin does not carry it"
+
+n3="$(sed -n 's/^## #\([0-9][0-9]*\) — a filing origin rejects$/\1/p' "$T2/queue/tickets.md")"
+out="$( printf 'edited where\n' | GOVERN_WS_ROOT="$T2" GOVERN_NO_PUSH=0 bash "$TS" "$n3" Where 2>&1 )"; rc=$?
+assert_eq "$rc" "10" "3. ticket-set exits 10 when every push is rejected"
+assert_contains "$out" "UNPUBLISHED" "3. ...saying the edit is unpublished"
+assert_contains "$(git -C "$T2" log -1 --format=%s)" "set Where on #$n3" "3. ...with the edit committed on local main"
 
 assert_done

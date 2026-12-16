@@ -132,7 +132,7 @@ mkdir -p "$T3/bin/lib" "$T3/queue"
 
 cp "$RT" "$T3/bin/resolve-ticket.sh"
 cp "$DIR/../lib/common.sh" "$T3/bin/lib/common.sh"
-cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T3/bin/lib/"  # common.sh sources both
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T3/bin/lib/"  # common.sh sources them
 [[ -f "$DIR/../lib/flows.sh" ]] && cp "$DIR/../lib/flows.sh" "$T3/bin/lib/"
 # resolve-ticket.sh invokes the post-merge gate ($DIR/post-merge-check.sh) after every successful
 # merge. Copy the REAL script into the sandbox: with GOVERN_POST_MERGE_CMD empty its gate is

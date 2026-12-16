@@ -20,7 +20,7 @@ GOVERN_DIR="$(cd "$GOVERN_HOOKS_DIR/../govern" 2>/dev/null && pwd)"
 [ -n "$GOVERN_DIR" ] || GOVERN_DIR="$(cd "$GOVERN_HOOKS_DIR/govern" 2>/dev/null && pwd)"
 cp "$GOVERN_DIR/ticket-proposal.sh" "$T/scripts/govern/ticket-proposal.sh"
 cp "$GOVERN_DIR/lib/common.sh" "$T/scripts/govern/lib/common.sh"
-cp "$GOVERN_DIR/lib/lock.sh" "$GOVERN_DIR/lib/facts.sh" "$T/scripts/govern/lib/"  # common.sh sources both
+cp "$GOVERN_DIR/lib/lock.sh" "$GOVERN_DIR/lib/facts.sh" "$GOVERN_DIR/lib/tickets.sh" "$T/scripts/govern/lib/"  # common.sh sources them
 cat > "$T/queue/tickets.md" <<'TIX'
 # Tickets
 

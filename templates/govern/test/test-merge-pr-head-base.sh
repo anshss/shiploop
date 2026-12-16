@@ -18,7 +18,7 @@ T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"
 mkdir -p "$T/bin" "$T/jobs" "$T/scripts/worktree/lib" "$T/scripts/govern/lib" "$T/.worktrees"
 cp "$DIR/../../worktree/lib/registry.sh" "$T/scripts/worktree/lib/registry.sh"
-cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$T/scripts/govern/lib/"
 
 # The worker's checkout of alpha in its worktree, on the record's branch t5.
 git init -q -b main "$T/wt/t5/alpha"
