@@ -114,4 +114,12 @@ if [ -d "$PENDING_DIR" ]; then
     echo "$repo: local main is behind origin (${preason:-unknown} since ${ptime:-unknown}); run ${ROOT_PM:-npm} run sync once no run is live"
   done
 fi
+
+# The workspace's overrides of plugin files (.shiploop/overrides/): one that has become identical to
+# the plugin's file is removed, and one that shadows a newer upstream version or has not been pushed
+# upstream is named. Silent when the workspace has none.
+for _hr in "$SELF_ROOT/lib/hub-resolve.sh" "$SELF_ROOT/scripts/lib/hub-resolve.sh"; do
+  if [ -f "$_hr" ]; then source "$_hr" 2>/dev/null || true; break; fi
+done
+if declare -F shiploop_overrides_report >/dev/null 2>&1; then shiploop_overrides_report "$MAIN_CHECKOUT" 2>/dev/null || true; fi
 exit 0

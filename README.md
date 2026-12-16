@@ -75,7 +75,7 @@ You name the tickets, and the coordination happens almost entirely outside Claud
   
 - **Hard stops.** A hard stop parks the ticket and writes an escalation to `governor/escalations.md`.
 
-- **Harness improvement follows discipline.** Fixes to the mechanism itself go to `governor/improvements.md` through observe, propose, triage, and never auto-apply to safety rails. `/shiploop:update` and `/shiploop:push` move those fixes between the workspace and template repo, always through a human-reviewed PR.
+- **Harness improvement follows discipline.** Fixes to the mechanism itself go to `governor/improvements.md` through observe, propose, triage, and never auto-apply to safety rails. A workspace improves a plugin file as an override (`.shiploop/overrides/<path>`) and never edits the plugin dir; `/shiploop:update` pulls hub fixes in and `/shiploop:push` sends overrides upstream, always through a human-reviewed PR.
 
 ## Glossary
 
@@ -98,7 +98,7 @@ agents". In shiploop they mean exactly this:
 | *(say "work on \<tickets\>")* | Ship the tickets you name: natural language onto the session lane (`npm run govern:dispatch -- <N>[,<N>] [--model <id>]` → a worker → `govern:resolve`, which the advisor runs in the background), end to end |
 | `/shiploop:compress` | Compress this workspace's `CLAUDE.md` by moving mechanically-triggered rules into just-in-time rule packs, deleting none of them (operator-triggered, never automatic) |
 | `/shiploop:update` | Pull the latest hub templates into this workspace (`workspace.sh` is never overwritten) |
-| `/shiploop:push` | Port local mechanism improvements back to the hub as a human-reviewed PR (never auto-merges) |
+| `/shiploop:push` | Send the workspace's overrides of plugin files to the hub as a human-reviewed PR, ported by a subagent (never auto-merges) |
 | `npm run govern:ticket-set -- <N> <Label>` | Set one field of one ticket (value on stdin) under the queue lock, then commit and push it; the supported way to edit a ticket |
 | `npm run govern:externalize` | File open low-severity tickets as public good-first-issues and drop them from the queue (opt-in, off until `GOVERN_EXTERNALIZE_REPO` is set) |
 

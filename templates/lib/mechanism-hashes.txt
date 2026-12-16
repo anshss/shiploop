@@ -106,6 +106,7 @@ a165784007c841709fdc8c93addbf53c1e1a222436a7210e85efc53083905f30  githooks/pre-c
 637a456603864afdad73d8b9e168283b838dc1ce86368ecac6a92517dd44e78f  githooks/pre-push
 90bc334d26e7d861e43bbfc3fbe7c046efdb9f66c3fc4ccc4ea9205fb94a5133  githooks/pre-push
 9e9ab7fda9e4fa6830c43baa38f22261527477a5c6dc3efac8238049d4e0593b  githooks/pre-push
+bc3d57ba1ed6b3e22e931f1f0dbb0cb7f02a7409e96539d7d8ec3e573b5cb56b  githooks/pre-push
 c3673547246122ce267b18a12efe3b5efd5fb3df7c78009d9072e939e44022e6  githooks/pre-push
 f79bf6575fdd1c4ac3a2af5e1ba5779c0a9275c32c916d1c229d3c4de0f26054  githooks/pre-push
 
@@ -584,6 +585,7 @@ a0a1bee8a7b8ac28a470c10885a87701af31fbaa7dd6788e91f37bcffaec54cd  govern/sync-po
 aef8e1501f403dd77ca6db33a691dd759f86be754df474289a1965ce3b5664ba  govern/sync-port.sh
 af75dbb56a00ef719527ceb88c055ebfe0d24ea4401389f14887d73c0166d84e  govern/sync-port.sh
 d107b960905d8652d843c6b07c709064933989989784bb06c7944ec27fd6ac02  govern/sync-port.sh
+f4855759200ab00389fc62f43389335e4fa9f1cde4e56c13d24e271ea1395c47  govern/sync-port.sh
 fb7ad49f63736505d550609235ff28eb0ac396e36938eedcef13a22cc9ca00b5  govern/sync-port.sh
 
 # -- govern/sync-templates.sh --
@@ -649,6 +651,7 @@ d3e35c792a10daf355da4353be94b57cbcc1430efa644f4a476d572c2bca548d  hooks/agent-pr
 1e657ae9e9865c69dc3d2c09803e32a9d03b790566827cc6e093fe64f20472d3  hooks/bg-task-ledger.sh
 
 # -- hooks/check-main-on-main.sh --
+0e32eab30085d5294c00049245e8f0a54d6036d86d7251a4100db7c668d2e5d8  hooks/check-main-on-main.sh
 27ec6f6db42afa4d212e8ebb96e74aa8386f9568fe1579dc9ccdb2cd06faa276  hooks/check-main-on-main.sh
 2d0c0770fa75361194713d065bfcf16a505f1fb8e55f688d4e3ae67b3ead5733  hooks/check-main-on-main.sh
 838c0f320726e913c36d40e0302c3c4d5f0a2cd1865706d890acceb38109462e  hooks/check-main-on-main.sh
@@ -777,6 +780,7 @@ d3d869915accae929662c6e1b73624213866c9f9d2eb66a4acc8d617d35301da  hooks/rules-on
 55cdab0144b9016550bf8c6d76d718285dc147b05eade3131f662395404e5b40  hooks/ticket-sweep-reminder.sh
 60b43f1f414bed054231a5b2efa7f98d9c31e4c1d57de00c44336e3e7c55394d  hooks/ticket-sweep-reminder.sh
 7044a4ccfc22c38d6f0f65433e85aed8d76c5bbc42509651090bbe7ab472a3c2  hooks/ticket-sweep-reminder.sh
+734b608bea0d5b5156073a548d309facafaa10448717c000a9143ad1e30df68e  hooks/ticket-sweep-reminder.sh
 742dec285965412394958000c73b1eda3c89a766f4c4af19fbe83ea7b609253a  hooks/ticket-sweep-reminder.sh
 7e7d144ed973615db82f0c32789ceb8bec09f741e87580a654faaa5b14aa6602  hooks/ticket-sweep-reminder.sh
 805f0b6df33c241a0290f87944ea2a1dafaf6cf3c393d9290183b619c10d14dd  hooks/ticket-sweep-reminder.sh
@@ -808,17 +812,20 @@ c80ab0dc686a040f4dcdafd89cc853ab6c004727ec21617e3ebcc37199b2b334  hooks/worker-r
 cbb11549ebf7e1ee467947def4d0f6bbe303c173776f31a4309187109b68f5c7  lib/githooks.sh
 
 # -- lib/hub-resolve.sh --
+4650c0ee4cdd82609cf93867875d77061be6a350fc36625a601c2acba278446b  lib/hub-resolve.sh
 6396c3590c66415567e8c676d5db5fba43ff1f9bbbaa6efa540944b6c6bac3af  lib/hub-resolve.sh
 d7509702376cf4aa7c8dbca22f2578d61c5e7679b24f6341c7107793e7829e88  lib/hub-resolve.sh
 
 # -- lib/model-profiles/claude.conf --
 2b331e8ef37b8109bc67a6cd2b1af63fcee7bd24afdae64de395c68e90eec6b0  lib/model-profiles/claude.conf
 59e65286a394890ab16f0642d057d2839e50eacbfb051f29474903326528c50b  lib/model-profiles/claude.conf
+6461cde3fd227803a9a57158a532f8356d28f9cb77108cd8c8508f2c74854994  lib/model-profiles/claude.conf
 8f01304e58c3ed9388483bf84516b2361172744e71f07a00e7ae78e965940398  lib/model-profiles/claude.conf
 
 # -- lib/model-profiles/glm.conf --
 0e1f03c8bbdc4d3e74caac871d2b343b4284308588d6f0ff7c47b59f352f2d8a  lib/model-profiles/glm.conf
 30a8d2981fadca5d1ac00351c9a423ed5ba0da80288d2ed51539913b915e80e7  lib/model-profiles/glm.conf
+3c953d31e70eebe99d253a009ea628d4c1c7421a79b0f94eab1a22680ff04d89  lib/model-profiles/glm.conf
 5b08d0b0828db6eb54c9e06c3dca3494382aa66fb3720d6498b94d4d729e9a72  lib/model-profiles/glm.conf
 64ca99a994719c40d0b5e9847035000e015948f94955162ec7dc8bcdaf8dd198  lib/model-profiles/glm.conf
 82e97a0baa852d3428a1a146ab1faf6f5c7f88e25685914998d1c351e929323a  lib/model-profiles/glm.conf

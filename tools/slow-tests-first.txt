@@ -22,6 +22,5 @@
 test-sync-port
 test-local-first-migration
 test-na-permanent-nudge
-test-sync-port-fork-funnel
 test-orphan-teardown
 test-autonomy-gate

@@ -5,8 +5,7 @@
 # worker must be told, and fail on the claims that stopped being true: a consult budget that always
 # denied, a prompt file nothing fills in, a packet that no longer carries doctrine.
 #
-# Also pins permissionMode to the same default every other headless `claude` dispatch in govern
-# uses (templates/govern/sync-port.sh), so bumping one without the other is red.
+# Also pins permissionMode to bypassPermissions, the grant the dispatch doctrine assumes.
 #
 # Runs in BOTH layouts (hub template tree and a scaffolded workspace), same probe order as
 # assert.sh's resolver.
@@ -23,8 +22,6 @@ done
 [ -n "$AGENTS_DIR" ] || { echo "SKIP: no .claude/agents/worker.md in either layout" >&2; exit 77; }
 
 WORKER_MD="$AGENTS_DIR/worker.md"
-SYNC_PORT="$(cd "$DIR/.." && pwd)/sync-port.sh"
-[ -f "$SYNC_PORT" ] || { echo "SKIP: sync-port.sh not found at $SYNC_PORT" >&2; exit 77; }
 
 body="$(cat "$WORKER_MD")"
 # Frontmatter = everything between the first two `---` lines.
@@ -81,17 +78,11 @@ assert_contains "$body" "mainCheckout" \
 assert_contains "$body" "overrides the workspace rule" \
   "5m. that exception says it overrides the main-checkout rule"
 
-# ── 6. Capability posture matches govern's other headless dispatches ───────
-# permissionMode: worker.md declares the same default govern's other headless `claude`
-# dispatches hardcode (sync-port.sh: --permission-mode "${GOVERN_PERMISSION_MODE:-bypassPermissions}").
-# The interactive lane has no per-run CLI invocation of its own to attach a flag to, so this has
-# to live in the frontmatter.
-sync_port_body="$(cat "$SYNC_PORT")"
-shared_permission="$(sed -n 's/.*GOVERN_PERMISSION_MODE:-\([a-zA-Z]*\)}.*/\1/p' "$SYNC_PORT" | head -1)"
-assert_eq "$([ -n "$shared_permission" ] && echo yes || echo no)" "yes" \
-  "6b. read the shared permission-mode default out of sync-port.sh"
-assert_eq "$(sed -n 's/^permissionMode: *//p' <<<"$fm")" "$shared_permission" \
-  "6c. worker.md permissionMode matches the shared default ($shared_permission)"
+# ── 6. Capability posture ──────────────────────────────────────────────────
+# permissionMode: worker.md declares bypassPermissions. The interactive lane has no per-run CLI
+# invocation of its own to attach a flag to, so this has to live in the frontmatter.
+assert_eq "$(sed -n 's/^permissionMode: *//p' <<<"$fm")" "bypassPermissions" \
+  "6c. worker.md permissionMode is bypassPermissions"
 
 # mcpServers: zero MCP tools, at the TOOL level: a `tools:` allow-list with no `mcp__` entry already
 # means no MCP tool is invocable regardless of what connects, and disallowedTools makes that

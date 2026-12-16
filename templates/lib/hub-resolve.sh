@@ -148,6 +148,73 @@ shiploop_resolve() {
   return 0
 }
 
+# shiploop_overrides_list <workspace>: every override's path (relative to templates/), one per line,
+# sorted. The same files shiploop_templates_root links into an overlay.
+shiploop_overrides_list() {
+  local ov="$1/.shiploop/overrides"
+  [ -d "$ov" ] || return 0
+  (cd "$ov" && find . \( -type f -o -type l \) ! -name '.*' 2>/dev/null | LC_ALL=C sort | sed 's|^\./||')
+  return 0
+}
+
+# shiploop_overrides_reconcile <workspace> <plugin-root> [--dry]: the override lifecycle. For every
+# override prints "<state><TAB><path>":
+#   removed   identical to the plugin's file: nothing local is left in it, so the override is deleted
+#             (with --dry it is only reported)
+#   shadow    differs from the plugin's file, and the plugin's file changed since the override was
+#             first seen: the override hides a newer upstream version
+#   unpushed  differs from the plugin's file, upstream unchanged (or a file the plugin lacks): a
+#             local change /shiploop:push has not yet landed upstream
+# "Changed since first seen" needs a baseline, so the first time an override is seen the plugin's
+# file is copied to <workspace>/.shiploop/override-base/<path>; deleting that copy re-baselines.
+shiploop_overrides_reconcile() {
+  local ws="$1" plugin="$2" dry="${3:-}" ov base rel f p b
+  ov="$ws/.shiploop/overrides"; base="$ws/.shiploop/override-base"
+  [ -d "$ov" ] && [ -n "$plugin" ] || return 0
+  while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
+    f="$ov/$rel"; p="$plugin/templates/$rel"; b="$base/$rel"
+    if [ -f "$p" ] && cmp -s "$f" "$p"; then
+      [ "$dry" = "--dry" ] || rm -f "$f" "$b"
+      printf 'removed\t%s\n' "$rel"
+    elif [ ! -f "$p" ]; then
+      printf 'unpushed\t%s\n' "$rel"
+    else
+      if [ ! -f "$b" ] && [ "$dry" != "--dry" ]; then
+        mkdir -p "$(dirname "$b")" 2>/dev/null && cp "$p" "$b" 2>/dev/null
+      fi
+      if [ -f "$b" ] && ! cmp -s "$b" "$p"; then printf 'shadow\t%s\n' "$rel"; else printf 'unpushed\t%s\n' "$rel"; fi
+    fi
+  done < <(shiploop_overrides_list "$ws")
+  if [ "$dry" != "--dry" ]; then
+    find "$ov" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+  fi
+  return 0
+}
+
+# shiploop_overrides_report <workspace>: the SessionStart lines for a workspace's overrides, empty
+# when it has none. Runs the lifecycle (identical overrides are removed) against the plugin.
+shiploop_overrides_report() {
+  local ws="$1" plugin line state rel n=0 out=""
+  [ -d "$ws/.shiploop/overrides" ] || return 0
+  plugin="$(shiploop_plugin_root)"
+  [ -n "$plugin" ] || return 0
+  while IFS=$'\t' read -r state rel; do
+    [ -n "$state" ] || continue
+    n=$((n + 1))
+    [ "$n" -le 8 ] || continue
+    case "$state" in
+      removed)  line="override removed, identical to the plugin file now: $rel" ;;
+      shadow)   line="override shadows a newer upstream version: $rel (merge the upstream change into it, then delete .shiploop/override-base/$rel; or delete the override)" ;;
+      unpushed) line="unpushed override: $rel (/shiploop:push sends it upstream)" ;;
+    esac
+    out="$out$line"$'\n'
+  done < <(shiploop_overrides_reconcile "$ws" "$plugin")
+  [ -z "$out" ] || printf '%s' "$out"
+  [ "$n" -le 8 ] || printf '... and %s more overrides\n' "$((n - 8))"
+  return 0
+}
+
 # shiploop_find_workspace [dir]: the shiploop workspace a directory sits in: the nearest ancestor
 # holding scripts/lib/workspace.sh, mapped from a git worktree of the workspace to its main
 # checkout (hooks act on the main checkout, as they did when its settings.json registered them by

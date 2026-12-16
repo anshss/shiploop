@@ -24,7 +24,7 @@
 # gone. The transcript survives a resume. stop_hook_active (the hook's own loop) exits silently.
 set -uo pipefail
 
-# A governor-spawned headless session (today: the sync-porter's claude -p spawn) is not resolving a
+# A governor-spawned headless session is not resolving a
 # ticket and has no business touching tickets.md.
 [ -n "${GOVERN_RUN:-}" ] && exit 0
 

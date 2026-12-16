@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 # Regression for /shiploop:push — locks the invariants the command
-# depends on but doesn't own itself (sync-templates.sh + sync-port.sh do the
-# work; this test verifies those honor the promises /push makes to the operator).
+# depends on but doesn't own itself (sync-templates.sh does the work; this test verifies it honors
+# the mirror filter).
 #
 # Contract:
-#   1. GOVERN_UPSTREAM_HARNESS_REPO empty → sync-port inert (exit 0, "feature off").
 #   2. Drift on a mirrored mechanism script → sync-templates --check exit 3.
 #   3. workspace.sh-only change → NOT surfaced as drift (config sink filtered).
 #   4. package.json-only change → NOT surfaced as drift (workspace-specific).
-#   5. --dry-run mode → prints the plan, cuts no branch, invokes no PR/merge.
-#   6. No drift → sync-port exits 0 with "in sync" message, no work.
+#   (sync-port.sh's own contract, which no longer reads drift, is test-sync-port.sh.)
 #
 # Every heavy dep is stubbed via the script's env seams.
 set -uo pipefail
@@ -17,11 +15,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
 set +e
 
-SYNCPORT="$(cd "$DIR/.." && pwd)/sync-port.sh"
 SYNCTPL="$(cd "$DIR/.." && pwd)/sync-templates.sh"
-# Porter prompt seam — same skip as test-sync-port.sh.
-PORTER_PROMPT="$GOVERN_PROMPTS_DIR/sync-porter-prompt.md"
-[ -f "$PORTER_PROMPT" ] || { echo "SKIP: porter prompt missing at $PORTER_PROMPT" >&2; exit 77; }
 
 assert_not_contains() { # haystack needle message
   if grep -qF "$2" <<<"$1"; then
@@ -95,8 +89,6 @@ tool_env() { # <sandbox>
   export GOVERN_TEMPLATE_DIR="$T/templates/govern"
   export GOVERN_TEMPLATE_REPO_DIR="$T"
   export GOVERN_NO_PUSH=1
-  export GOVERN_SYNC_PORTER_TIMEOUT=60
-  export GOVERN_SYNC_PORTER_PROMPT="$PORTER_PROMPT"
 }
 
 mk_merge_stub() { cat > "$1" <<EOF
@@ -105,14 +97,6 @@ printf '%s\n' "\$*" >> "$2"
 exit 0
 EOF
 chmod +x "$1"; }
-
-# ── Case 1: GOVERN_UPSTREAM_HARNESS_REPO empty → sync-port inert ────────────
-s="$(mk_sandbox "")"
-mrec="$s/mrec.txt"; merge="$s/merge.sh"; mk_merge_stub "$merge" "$mrec"
-out="$( tool_env "$s"; export GOVERN_MERGE_CMD="$merge"; bash "$SYNCPORT" 2>&1 )"; rc=$?
-assert_eq "$rc" "0" "1. no upstream knob → exit 0 (inert)"
-assert_contains "$out" "feature off" "1. sync-port says feature off"
-assert_eq "$( [ -s "$mrec" ] && echo yes || echo no )" "no" "1. no merge invoked when inert"
 
 # ── Case 2: drift on a MIRRORED file → sync-templates reports drift ────────
 s="$(mk_sandbox)"
@@ -140,29 +124,5 @@ printf '{"name":"acme","scripts":{"custom":"echo hi"}}\n' > "$s/harness/package.
 git -C "$s/harness" add -A; git -C "$s/harness" commit -qm "chore: operator script"
 out="$( tool_env "$s"; bash "$SYNCTPL" --check 2>&1 )"; rc=$?
 assert_eq "$rc" "0" "4. package.json change → NOT drift (exit 0)"
-
-# ── Case 5: --dry-run prints plan, cuts no branch, invokes nothing ─────────
-s="$(mk_sandbox)"
-printf 'echo v2\n' >> "$s/harness/scripts/govern/spawn-worker.sh"
-git -C "$s/harness" add -A; git -C "$s/harness" commit -qm "feat: spawn-worker tweak"
-mrec="$s/mrec.txt"; merge="$s/merge.sh"; mk_merge_stub "$merge" "$mrec"
-out="$( tool_env "$s"; export GOVERN_MERGE_CMD="$merge"; bash "$SYNCPORT" --dry-run 2>&1 )"; rc=$?
-assert_eq "$rc" "0" "5. --dry-run → exit 0"
-assert_contains "$out" "DRY RUN" "5. announces DRY RUN"
-assert_contains "$out" "scripts/govern/spawn-worker.sh" "5. lists drifted file"
-assert_eq "$( [ -s "$mrec" ] && echo yes || echo no )" "no" "5. dry-run: no merge invoked"
-# No branch cut in the templates repo:
-branches="$(git -C "$s/templates" branch --list 'sync-auto-*' 2>/dev/null)"
-assert_not_contains "$branches" "sync-auto" "5. dry-run cuts NO branch"
-
-# ── Case 6: no drift → sync-port exits 0 with in-sync message ──────────────
-s="$(mk_sandbox)"
-# Fast-forward marker to HEAD so there's no drift.
-( tool_env "$s"; bash "$SYNCTPL" --mark >/dev/null 2>&1 )
-mrec="$s/mrec.txt"; merge="$s/merge.sh"; mk_merge_stub "$merge" "$mrec"
-out="$( tool_env "$s"; export GOVERN_MERGE_CMD="$merge"; bash "$SYNCPORT" 2>&1 )"; rc=$?
-assert_eq "$rc" "0" "6. no drift → sync-port exit 0"
-assert_contains "$out" "in sync" "6. sync-port reports in sync"
-assert_eq "$( [ -s "$mrec" ] && echo yes || echo no )" "no" "6. no drift → no merge invoked"
 
 assert_done
