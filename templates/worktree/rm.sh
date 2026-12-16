@@ -22,8 +22,9 @@
 # --sweep        remove every PACKET-CREATED worktree (a `.dispatch-packet.md` at its root,
 #                which govern:dispatch-packet writes) that is orphaned: the packet's own creation
 #                timestamp is older than GOVERN_SWEEP_MIN_AGE (default 86400s), AND every sub-repo
-#                plus the meta root is clean, AND none has a commit beyond its base. Anything else
-#                (too young, dirty, or holding commits, pushed or not) is REPORTED, never removed: a
+#                plus the meta root is clean, AND none has a commit beyond its base that did not land
+#                through its ticket's merged PR, AND no process runs inside it. Anything else
+#                (too young, dirty, busy, or holding commits, pushed or not) is REPORTED, never removed: a
 #                worker that is genuinely still running, or that finished with real work sitting on
 #                disk, must never be swept out from under it. A REGISTERED worktree with no packet
 #                at all is outside --sweep's scope entirely.
@@ -32,7 +33,7 @@
 #                invisible to the named path above (it exits 1 on unknown names) and to
 #                govern:resolve, so they would otherwise rot forever. Gated harder, since nothing
 #                registered vouches for them: packetless, dir mtime older than the same
-#                GOVERN_SWEEP_MIN_AGE, no live session (lsof +D cwd), every repo and the meta
+#                GOVERN_SWEEP_MIN_AGE, no live session (govern::worktree_busy), every repo and the meta
 #                root clean with no commits beyond base. A packet-bearing unregistered dir is KEPT:
 #                a dispatch-preserved worker tree is evidence, and only the packet's epoch is a
 #                trustworthy age signal for one.
@@ -50,6 +51,13 @@ source "$ROOT/scripts/lib/workspace.sh"
 # checkout. Refuse loudly instead.
 if ! source "$ROOT/scripts/worktree/lib/registry.sh"; then
   exit 1
+fi
+# Liveness (govern::worktree_busy) and whether a worktree's commits landed through its ticket's
+# merged PR (govern::record_pr_landed) come from lib/facts.sh, pinned to this checkout.
+if [ -f "$ROOT/scripts/govern/lib/facts.sh" ]; then
+  # shellcheck source=../govern/lib/facts.sh
+  . "$ROOT/scripts/govern/lib/facts.sh"
+  GOVERN_FACTS_WS_ROOT="$ROOT"
 fi
 
 NAME=""
@@ -106,6 +114,19 @@ unpushed_count() { # <dir>
   fi
 }
 
+# rc 0 when the commits <dir> holds landed through a merged PR: a ticket whose dispatch record names
+# worktree <name> holds a PR for <repo> that MERGED carrying exactly <dir>'s HEAD. A squash merge
+# leaves those commits off origin/main forever (and its deleted branch takes the upstream with it),
+# so git alone reads them as unpushed; GitHub's merge record is what says they landed.
+wt_landed_commits() { # <dir> <repo> <name>
+  local t
+  declare -F govern::worktree_tickets >/dev/null 2>&1 || return 1
+  for t in $(govern::worktree_tickets "$3"); do
+    govern::record_pr_landed "$1" "$2" "$t" && return 0
+  done
+  return 1
+}
+
 # Check one worktree dir; sets the shared `had_problem` flag and prints why. A non-git dir is skipped.
 had_problem=0
 check_worktree_dir() { # <dir> <label>
@@ -117,8 +138,12 @@ check_worktree_dir() { # <dir> <label>
   fi
   n="$(unpushed_count "$dir")"
   if [ "${n:-0}" -gt 0 ] 2>/dev/null; then
-    echo "✗ '$label' has $n commit(s) not pushed to its remote in $dir" >&2
-    had_problem=1
+    if declare -F wt_landed_commits >/dev/null 2>&1 && wt_landed_commits "$dir" "$label" "${NAME:-}"; then
+      echo "  '$label': $n commit(s) off origin, landed through a merged PR" >&2
+    else
+      echo "✗ '$label' has $n commit(s) not pushed to its remote in $dir" >&2
+      had_problem=1
+    fi
   fi
 }
 
@@ -168,28 +193,8 @@ kill_worktree_stack() {
 # in the directory. Generic dev-stack binaries only; override with STACK_KILL_NAMES.
 STACK_KILL_NAMES="${STACK_KILL_NAMES:-node tsx npm npx next go air esbuild vite}"
 
-# Print `<pid> <comm>` for every process whose cwd is under $1. `lsof -d cwd` reports
-# the recorded cwd string even for an unlinked directory, which is what makes the
-# post-removal check possible.
-procs_with_cwd_under() { # <root>
-  local root="$1" pid="" root_p
-  # lsof reports the PHYSICAL cwd; compare against the resolved path too, or a
-  # symlinked worktree root matches nothing and the check reports "clean" without
-  # ever having looked.
-  root_p="$(cd "$root" 2>/dev/null && pwd -P)" || root_p=""
-  [ -n "$root_p" ] || root_p="$root"
-  lsof -d cwd -Fpn 2>/dev/null | while IFS= read -r line; do
-    case "$line" in
-      p*) pid="${line#p}" ;;
-      n*) case "${line#n}" in
-            "$root"|"$root"/*|"$root_p"|"$root_p"/*)
-              [ -n "$pid" ] && [ "$pid" != "$$" ] \
-                && printf '%s %s\n' "$pid" "$(ps -o comm= -p "$pid" 2>/dev/null | awk '{n=split($1,a,"/"); print a[n]}')"
-              ;;
-          esac ;;
-    esac
-  done
-}
+# Every process whose cwd is under the worktree, as `<pid> <comm>` lines, is govern::worktree_busy
+# (lib/facts.sh): the one liveness test resolve, reap and --sweep also use.
 
 kill_worktree_cwd_procs() { # <wt_root> → prints nothing; reports kills on stderr
   local wt_root="$1" pid comm killed=0
@@ -199,7 +204,7 @@ kill_worktree_cwd_procs() { # <wt_root> → prints nothing; reports kills on std
       *" $comm "*) kill -9 "$pid" 2>/dev/null && killed=$((killed + 1)) || true ;;
       *) : ;;   # not a dev-stack binary (a shell, an editor); never ours to kill
     esac
-  done < <(procs_with_cwd_under "$wt_root")
+  done < <(govern::worktree_busy "$wt_root")
   [ "$killed" -gt 0 ] && echo "  killed $killed process(es) whose cwd is under this worktree" >&2
   return 0
 }
@@ -222,7 +227,7 @@ wt_survivor_gate() { # <wt_root> <name>; returns 1 when allowlisted survivors re
       *" $scomm "*) survivors="$survivors    ✗ pid $spid ($scomm)"$'\n' ;;
       *) echo "  · pid $spid ($scomm) has its cwd in this worktree; not a dev-stack process, leaving it (cd out of the directory)" >&2 ;;
     esac
-  done < <(procs_with_cwd_under "$wt_root")
+  done < <(govern::worktree_busy "$wt_root")
   if [ -n "$survivors" ]; then
     echo "✗ processes are STILL running with a cwd under $wt_root after the teardown kill:" >&2
     printf '%s' "$survivors" >&2
@@ -369,8 +374,8 @@ sweep_min_age() {
 }
 
 # rc 0 = qualifies for removal; rc 1 = does not (sets $SWEEP_REASON). Never touches disk.
-sweep_candidate_ok() { # <path>
-  local path="$1"
+sweep_candidate_ok() { # <path> <name>
+  local path="$1" name="${2:-}" busy
   local packet="$path/.dispatch-packet.md"
   local epoch now cap age dir label n
   epoch="$(packet_epoch "$packet")"
@@ -393,11 +398,17 @@ sweep_candidate_ok() { # <path>
       return 1
     fi
     n="$(beyond_base_count "$dir")"
-    if [ "${n:-0}" -gt 0 ] 2>/dev/null; then
+    if [ "${n:-0}" -gt 0 ] 2>/dev/null && ! wt_landed_commits "$dir" "$label" "$name"; then
       SWEEP_REASON="'$label' has $n commit(s) beyond its base"
       return 1
     fi
   done
+  # A worktree govern:resolve kept because a process was running inside waits here until it is idle.
+  busy="$(govern::worktree_busy "$path" 2>/dev/null | awk '{printf "%spid %s (%s)", sep, $1, $2; sep=", "}')"
+  if [ -n "$busy" ]; then
+    SWEEP_REASON="live process inside: $busy"
+    return 1
+  fi
   return 0
 }
 
@@ -429,8 +440,8 @@ unregistered_candidate_ok() { # <path>
     UNREG_REASON="unmeasurable or too young (${mtime:+$((now - mtime))s; }minimum age ${cap}s)"
     return 1
   fi
-  # Live session: any process whose cwd is inside (the same probe reap.sh runs).
-  livepids="$(lsof -a +D "$path" -d cwd 2>/dev/null | tail -n +2 | awk '{print $2}' | sort -u | tr '\n' ' ')"
+  # Live session: any process whose cwd is inside (govern::worktree_busy, the probe reap.sh runs).
+  livepids="$(govern::worktree_busy "$path" 2>/dev/null | awk '{print $1}' | tr '\n' ' ')"
   if [ -n "$livepids" ]; then
     UNREG_REASON="live-session(pids: ${livepids% })"
     return 1
@@ -479,7 +490,7 @@ while IFS=$'\t' read -r _name _path; do
   [ -e "$_path" ] || continue
   [ -f "$_path/.dispatch-packet.md" ] || continue   # not packet-created: outside --sweep's scope
   SWEEP_REASON=""
-  if sweep_candidate_ok "$_path"; then
+  if sweep_candidate_ok "$_path" "$_name"; then
     echo "→ sweeping orphaned worktree '$_name' ($_path)"
     NAME="$_name"; WORKTREE_PATH="$_path"
     wt_remove_one || echo "  (removal of '$_name' hit a problem — left in place)" >&2

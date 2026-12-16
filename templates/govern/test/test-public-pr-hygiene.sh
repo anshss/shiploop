@@ -79,20 +79,20 @@ tb_priv="$(govern::ticket_branch 42 web)"
 assert_eq "$tb_pub" "$(govern::neutral_branch 42)" "ticket_branch: neutral on a public repo"
 assert_eq "$tb_priv" "ticket-42" "ticket_branch: classic ticket-<N> on a private repo"
 
-# ── 4. find_pr matches the neutral head ──────────────────────────────────────
+# ── 4. a ticket with no reported PR finds its open PR on the neutral head ────
 nb99="$(govern::neutral_branch 99)"
 cat > "$T/bin/gh" <<EOF
 #!/usr/bin/env bash
 set -uo pipefail
 if [[ "\$*" == *"pr list"* ]]; then
-  jq -nc --arg nb "$nb99" '[{number:512,url:"http://o/512",headRefName:\$nb}]'
+  jq -nc --arg nb "$nb99" '[{number:512,state:"OPEN",url:"http://o/512",headRefName:\$nb}]'
   exit 0
 fi
 echo '[]'
 EOF
 chmod +x "$T/bin/gh"
-found="$(PATH="$T/bin:$PATH" govern::find_pr 99 || true)"
-assert_contains "$found" "512" "find_pr locates a PR whose head is the neutral sl-<hex> branch"
+found="$(PATH="$T/bin:$PATH" govern::record_open_prs 99 || true)"
+assert_contains "$found" "512" "record_open_prs locates a PR whose head is the neutral sl-<hex> branch"
 
 # ── 5. GUARD via merge-pr.sh: neutral branch allowed regardless of repo visibility ───
 # Reuse the automerge-guard harness shape: a data-driven gh stub + explicit guard (unset the bypass).
