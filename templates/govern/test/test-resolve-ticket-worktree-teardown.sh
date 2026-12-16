@@ -40,6 +40,7 @@ cp "$DIR/../lib/common.sh" "$T/bin/lib/common.sh"
 # path still runs. The gate's refusal path is asserted in test-resolve-ticket.sh.
 if [[ -f "$DIR/../post-merge-check.sh" ]]; then cp "$DIR/../post-merge-check.sh" "$T/bin/"; fi
 cp "$REGISTRY_LIB" "$T/scripts/worktree/lib/registry.sh"   # the REAL lookup resolve-ticket.sh sources
+mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
 
 LANDED="$T/landed.log"
 cat > "$T/bin/land-resolution.sh" <<'STUB'

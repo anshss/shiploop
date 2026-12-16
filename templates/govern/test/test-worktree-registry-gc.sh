@@ -18,6 +18,7 @@ mkdir -p "$T/scripts/worktree/lib" "$T/scripts/lib"
 
 REG="$T/scripts/worktree/lib/registry.sh"
 cp "$DIR/../../worktree/lib/registry.sh" "$REG"
+mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
 
 write_reg() { # <json>
   mkdir -p "$T/.worktrees"

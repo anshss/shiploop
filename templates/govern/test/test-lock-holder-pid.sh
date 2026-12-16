@@ -41,6 +41,7 @@ command mkdir -p "$ROOT/logs"
 # checkout can itself be a linked worktree, where registry.sh refuses to run).
 command mkdir -p "$T/scripts/worktree/lib"
 cp "$REGSRC" "$T/scripts/worktree/lib/registry.sh"
+mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
 
 source "$DIR/../lib/common.sh"
 source "$T/scripts/worktree/lib/registry.sh"
@@ -59,7 +60,7 @@ await() { # path
 # The hold must run as a DIRECT background job of this shell: a background job started inside a
 # command substitution is killed when the substitution's subshell exits, so the captured pid would
 # be dead before the first assertion ran.
-for _fn in govern::_lock_claim wt_lock_claim; do
+for _fn in govern::_lock_claim; do
   L="$T/h-$_fn"; command rm -rf "$L"
   ( "$_fn" "$L" && sleep 30 ) &
   bg=$!
@@ -84,16 +85,6 @@ wait "$bg" 2>/dev/null || true
 touch -m -t 202001010000 "$L"
 assert_eq "$(govern::_lock_reclaim "$L" 0 && echo reclaimed || echo kept)" "reclaimed" \
   "govern::_lock_reclaim removes a lock whose subshell holder is dead"
-
-L="$T/reclaim-w"; command rm -rf "$L"
-( wt_lock_claim "$L" && sleep 30 ) &
-bg=$!
-await "$L/holder"
-kill -9 "$bg" 2>/dev/null
-wait "$bg" 2>/dev/null || true
-touch -m -t 202001010000 "$L"
-assert_eq "$(wt_lock_reclaim "$L" 0 && echo reclaimed || echo kept)" "reclaimed" \
-  "wt_lock_reclaim removes a lock whose subshell holder is dead"
 
 # ── negative control: a claim taken and released in the same parent is unaffected ──
 P="$T/parent"; command rm -rf "$P"

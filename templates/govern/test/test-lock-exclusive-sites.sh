@@ -38,6 +38,7 @@ done
 # registry.sh derives WT_ROOT from its own location, so run it from a throwaway root.
 command mkdir -p "$T/scripts/worktree/lib"
 cp "$REGSRC" "$T/scripts/worktree/lib/registry.sh"
+mkdir -p "$T/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T/scripts/govern/lib/"  # registry.sh sources lock.sh
 log() { :; }
 export -f log
 
@@ -55,7 +56,9 @@ race() { # <claim-fn> <lockdir>: 12 concurrent claimers, prints how many won
   count_wins
 }
 assert_eq "$(race govern::_lock_claim "$T/l1")" "1" "govern::_lock_claim: one winner among 12 racers on a non-exclusive mkdir"
-assert_eq "$(race wt_lock_claim "$T/l3")" "1" "wt_lock_claim: one winner among 12 racers on a non-exclusive mkdir"
+# One lock implementation: registry.sh claims through lock.sh and defines no claim of its own.
+assert_eq "$(grep -cE '^[A-Za-z_:]*lock_(claim|reclaim|age|stamp_holder|acquire|try|release)[A-Za-z_]*\(\)' "$T/scripts/worktree/lib/registry.sh")" "0" "registry.sh defines no lock primitive of its own"
+assert_contains "$(declare -f wt_registry_with_lock)" "govern::lock_acquire" "the registry lock goes through govern::lock_acquire"
 
 # Peak concurrent holders from a +/- event log.
 peak() { awk '{ if ($0=="+") n++; else n--; if (n>max) max=n } END { print max+0 }' "$1"; }
@@ -117,25 +120,5 @@ assert_eq "$rc" "1" "govern: a held .reclaim claim blocks another reclaimer"
 touch -t 200001010000 "$STALE.reclaim"
 govern::_lock_reclaim "$STALE" 300 && rc=0 || rc=$?
 assert_eq "$rc" "0" "govern: a .reclaim older than 60s is cleared and the reclaim proceeds"
-
-# Registry reclaim: same shape.
-RL="$T/reglock"
-dead_lock "$RL"
-wt_lock_reclaim "$RL" 30 && rc=0 || rc=$?
-assert_eq "$rc" "0" "registry: first waiter reclaims a truly stale lock"
-wt_lock_claim "$RL" && rc=0 || rc=$?
-assert_eq "$rc" "0" "registry: a successor claims the lock fresh"
-wt_lock_reclaim "$RL" 30 && rc=0 || rc=$?
-assert_eq "$rc" "1" "registry: the second waiter re-checks inside the reclaim claim and removes nothing"
-assert_eq "$(cat "$RL/holder")" "$$" "registry: the successor still holds its lock"
-dead_lock "$RL"; wt_lock_claim "$RL.reclaim"
-wt_lock_reclaim "$RL" 30 && rc=0 || rc=$?
-assert_eq "$rc" "1" "registry: a held .reclaim claim blocks another reclaimer"
-touch -t 200001010000 "$RL.reclaim"
-wt_lock_reclaim "$RL" 30 && rc=0 || rc=$?
-assert_eq "$rc" "0" "registry: a .reclaim older than 60s is cleared and the reclaim proceeds"
-dead_lock "$RL"; echo "$$" > "$RL/holder"
-wt_lock_reclaim "$RL" 30 && rc=0 || rc=$?
-assert_eq "$rc" "1" "registry: a stale lock whose holder is alive is never reclaimed"
 
 assert_done

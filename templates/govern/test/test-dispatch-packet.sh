@@ -53,6 +53,7 @@ setup_case() { # -> sets CASE_T; a real meta root + a real "alpha" sub-repo, wor
   mkdir -p "$t/scripts/worktree/lib" "$t/scripts/lib" "$t/alpha" "$t/queue" "$t/governor"
   cp "$DIR/../../worktree/new.sh" "$t/scripts/worktree/new.sh"
   cp "$DIR/../../worktree/lib/registry.sh" "$t/scripts/worktree/lib/registry.sh"
+  mkdir -p "$t/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$t/scripts/govern/lib/"  # registry.sh sources lock.sh
   cp "$DIR/../../worktree/lib/base-ref.sh" "$t/scripts/worktree/lib/base-ref.sh"
   cat > "$t/scripts/lib/workspace.sh" <<EOF
 ROOT_PM=npm
@@ -164,17 +165,22 @@ assert_contains "$(cat "$packet4")" "silently caps at 10 upstream" "4. the recor
 rm -rf "$CASE_T"
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════
-# 5. the dispatch stamp: the created slug is recorded under governor state so resolve-ticket.sh
-#    tears the worktree down by the name dispatch actually used, and a re-dispatch rewrites it
+# 5. the dispatch record: one record per named ticket in .worktrees/registry.json (worktree, path,
+#    branch, base, primary), read back by resolve/merge-pr/rm/reap/status; a re-dispatch rewrites it,
+#    and nothing is written under governor/dispatch-worktrees/ any more
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 setup_case
+rec() { jq -c --arg n "$1" '(.tickets // {})[$n] // empty | {ticket, primary, worktree, path, branch, base, prs}' "$CASE_T/.worktrees/registry.json" 2>/dev/null; }
 out5="$(run_dp 7)"; rc5=$?
 assert_eq "$rc5" "0" "5. dispatch-packet exits 0"
-assert_eq "$(cat "$CASE_T/governor/dispatch-worktrees/7" 2>/dev/null)" "t7" "5. the created slug is stamped under governor/dispatch-worktrees/<primary>"
+assert_eq "$(rec 7)" "$(jq -cn --arg p "$CASE_T/wt/t7" '{ticket:7, primary:7, worktree:"t7", path:$p, branch:"t7", base:"", prs:[]}')" \
+  "5. the ticket's record names its worktree, path, branch and (default) base"
+assert_eq "$([[ -e "$CASE_T/governor/dispatch-worktrees" ]] && echo present || echo absent)" "absent" "5. no stamp file is written"
+jq --arg n 7 '.tickets[$n].prs = [{"repo":"alpha","number":1,"url":"u"}]' "$CASE_T/.worktrees/registry.json" > "$CASE_T/reg.tmp" && mv "$CASE_T/reg.tmp" "$CASE_T/.worktrees/registry.json"
 run_dp 7 >/dev/null
-assert_eq "$(cat "$CASE_T/governor/dispatch-worktrees/7" 2>/dev/null)" "t7" "5. a re-dispatch (--adopt) rewrites the same stamp"
+assert_eq "$(rec 7 | jq -c '.prs')" "[]" "5. a re-dispatch (--adopt) rewrites the record (a fresh attempt starts with no PRs)"
 run_dp 7,8 >/dev/null
-assert_eq "$(cat "$CASE_T/governor/dispatch-worktrees/7" 2>/dev/null)" "t7" "5. a group dispatch stamps the PRIMARY's slug"
+assert_eq "$(rec 8 | jq -c '[.ticket, .primary, .worktree]')" '[8,7,"t7"]' "5. a group dispatch records every member against the PRIMARY's worktree"
 rm -rf "$CASE_T"
 
 assert_done

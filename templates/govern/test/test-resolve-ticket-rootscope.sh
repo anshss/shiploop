@@ -132,6 +132,7 @@ setup_case; T4="$CASE_T"
 REGISTRY_LIB="$DIR/../../worktree/lib/registry.sh"
 mkdir -p "$T4/scripts/worktree/lib"
 cp "$REGISTRY_LIB" "$T4/scripts/worktree/lib/registry.sh"
+mkdir -p "$T4/scripts/govern/lib" && cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$T4/scripts/govern/lib/"  # registry.sh sources lock.sh
 RM_CALLS="$T4/rm-calls.log"; : > "$RM_CALLS"
 cat > "$T4/scripts/worktree/rm.sh" <<'STUB'
 #!/usr/bin/env bash
