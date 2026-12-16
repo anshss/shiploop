@@ -24,6 +24,8 @@
 #   govern::worktree_tickets <name>        ticket numbers whose record names worktree <name>
 #   govern::ticket_resolved <N>            rc 0 the ticket was filed and is gone from the queue on
 #                                          origin/main, 1 still there, 2 unknown
+#   govern::record_open_prs <N>            the ticket's open PRs on its own head branches, for a report
+#                                          that names none: "repo<TAB>number<TAB>url" lines
 #   govern::record_pr_landed <dir> <repo> <N>
 #                                          rc 0 when the record's PR for <repo> MERGED with the head
 #                                          <dir> holds, so <dir>'s commits landed whatever git
@@ -251,6 +253,26 @@ govern::ticket_resolved() { # <N> -> rc 0 resolved, 1 open, 2 unknown
   content="$(git -C "$root" show "$ref:$rel" 2>/dev/null)" || return 2
   grep -qE "^##[[:space:]]+#${n}([^0-9]|\$)" <<<"$content" && return 1
   [[ -n "$(git -C "$root" log -1 --format=%H -S"## #$n " "$ref" -- "$rel" 2>/dev/null)" ]] || return 2
+  return 0
+}
+
+# Open PRs for ticket $1 when its report names none: one branch query per configured repo, on the
+# head branch ship.sh pushes for the ticket that names the worktree (the dispatch record's primary,
+# so a group member finds the group's PR). Prints "repo<TAB>number<TAB>url" lines. Needs common.sh
+# (the repo order and the branch scheme); without it there is nothing to ask about.
+govern::record_open_prs() { # <N>
+  local n="$1" primary rec repo num state url _m _b
+  declare -F govern::ticket_branch >/dev/null 2>&1 && declare -F govern::_repos_merge_first >/dev/null 2>&1 || return 0
+  rec="$(govern::ticket_record "$n" 2>/dev/null || true)"
+  primary="$(jq -r '.primary // empty' <<<"${rec:-null}" 2>/dev/null || true)"
+  [[ "$primary" =~ ^[0-9]+$ ]] || primary="$n"
+  while IFS= read -r repo; do
+    [[ -n "$repo" ]] || continue
+    while IFS=$'\t' read -r num state url _m _b; do
+      [[ -n "$num" && "$state" == "OPEN" ]] || continue
+      printf '%s\t%s\t%s\n' "$repo" "$num" "$url"
+    done < <(govern::branch_prs "$repo" "$(govern::ticket_branch "$primary" "$repo")" 2>/dev/null || true)
+  done < <(govern::_repos_merge_first)
   return 0
 }
 

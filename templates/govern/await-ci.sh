@@ -3,10 +3,10 @@
 # Prints ONE outcome token; the exit code encodes whether the CI state is VERIFIED:
 #   green   (exit 0) — every check passed.
 #   red     (exit 0) — at least one check failing/cancelled.
-#   refused (exit 0) — every failing check is an Actions job GitHub refused before it ran (zero
+#   refused (exit 0): every failing check is an Actions job GitHub refused before it ran (zero
 #                      steps, no log: billing, a spending limit). An account problem, not a code
 #                      failure; the caller parks naming it instead of reading it as red.
-#   pending (exit 0) — checks still running after GOVERN_CI_MAX_TRIES polls. A check whose bucket
+#   pending (exit 0): checks still running after GOVERN_CI_MAX_TRIES polls. A check whose bucket
 #                      says pending while its check run carries a conclusion and a completed_at
 #                      counts as finished with that conclusion (govern::ci_state).
 #   none    (exit 0) — VERIFIED checkless: `gh pr checks` was empty for
@@ -99,6 +99,6 @@ while :; do
 
   tries=$((tries+1))
   if [[ "$tries" -ge "$MAX" ]]; then echo "pending"; exit 0; fi
-  govern::log "CI pending on $REPO#$PR — sleeping ${INTERVAL}s (try $tries/$MAX)"
+  govern::log "CI pending on $REPO#$PR: sleeping ${INTERVAL}s (try $tries/$MAX)"
   sleep "$INTERVAL"
 done

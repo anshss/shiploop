@@ -1709,24 +1709,6 @@ govern::report_prs_json() { # [report-file | -] -> JSON array
   return 0
 }
 
-# Open PRs for ticket $1 when its report names none: one branch query per configured repo, on the
-# head branch ship.sh pushes for the ticket that names the worktree (the dispatch record's primary,
-# so a group member finds the group's PR). Prints "repo<TAB>number<TAB>url" lines.
-govern::record_open_prs() { # <N>
-  local n="$1" primary rec repo num state url _m _b
-  rec="$(govern::ticket_record "$n" 2>/dev/null || true)"
-  primary="$(jq -r '.primary // empty' <<<"${rec:-null}" 2>/dev/null || true)"
-  [[ "$primary" =~ ^[0-9]+$ ]] || primary="$n"
-  while IFS= read -r repo; do
-    [[ -n "$repo" ]] || continue
-    while IFS=$'\t' read -r num state url _m _b; do
-      [[ -n "$num" && "$state" == "OPEN" ]] || continue
-      printf '%s\t%s\t%s\n' "$repo" "$num" "$url"
-    done < <(govern::branch_prs "$repo" "$(govern::ticket_branch "$primary" "$repo")" 2>/dev/null || true)
-  done < <(govern::_repos_merge_first)
-  return 0
-}
-
 # the deduped, allowlisted-first PR set for ticket $1: the worker-reported PR(s) in the report JSON
 # $2 (govern::report_prs), or, when the report names none, the open PRs on the ticket's own head
 # branch (govern::record_open_prs). Emitted in merge-then-human-merge order so an allowlisted repo
@@ -1941,7 +1923,7 @@ govern::is_harness_repo() { # repo -> 0/1
   return 1
 }
 
-# Verify a reported PR against a harness/meta-repo slug DIRECTLY via govern::pr_view — bypassing the
+# Verify a reported PR against a harness/meta-repo slug DIRECTLY via govern::pr_view, bypassing the
 # sub-repo-name allowlist scan entirely (that scan is what drops it). Prints
 # "repo<TAB>number<TAB>url" and returns 0 only if $1 matches a known harness slug AND gh confirms the
 # PR is still OPEN there; returns 1 (prints nothing) otherwise.

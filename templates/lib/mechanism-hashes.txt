@@ -111,10 +111,10 @@ b7fb20de32efadfd97f5f663ff2fd0b53d3d0d87963a9b3976c294d98ad72fd6  githooks/prepa
 
 # -- govern/await-ci.sh --
 167b6feb582ba993ffbda015561d2e24874aac8e3da9e7e427a4ae90b27907c0  govern/await-ci.sh
-2748413f13678755db87b961e775281fa656df037a60eccae4f0892d5c9a89b6  govern/await-ci.sh
 a0f6371d98f4baa4e33daac039112c70f5f5830d8e953d6037c4e6df7abbffd4  govern/await-ci.sh
 e083baec358c861c6c3c4df2b0187597766d529c924fbfe12f3d231207265ff0  govern/await-ci.sh
 e5544a321b8545d59d6f487de6632cceaaa6dba0ca507753c4dcc3deb3526a2d  govern/await-ci.sh
+efc18bc8aaf0669c65d4f93a1867c7feb10348271285e256319b813870472f57  govern/await-ci.sh
 fbf55cee40f678ae463344bbde263ab1616ffa603fb78c1d3f4fa6a941b239be  govern/await-ci.sh
 
 # -- govern/ci-log.sh --
@@ -266,7 +266,6 @@ f4e0f10a6ca736e309648480f02ab600ae974c7b581fed62a28fb77f72b0aeea  govern/lesson-
 06dcb6dd48d3f339a9c36162b1051e5a1581479a4ac818a1833f4d14339de7eb  govern/lib/common.sh
 0745632402dc451032c5bd79646feffbd066eb8f46eda3f5247e7719835790cf  govern/lib/common.sh
 0764878f656d627052bdcdd0f452fb701972e215a294e8cb5d7d29dce87ae971  govern/lib/common.sh
-0cc69f498aa1870d6ac39b5dc274142c4a31c2f9079efeff900258d054567aec  govern/lib/common.sh
 10761b1157c024474dcd153381c29693579a0589f557244858dc3b3fd3859475  govern/lib/common.sh
 141d58104a69301f638ac3c111efb0423c22d81b7dce22460219075d8645bb25  govern/lib/common.sh
 1a231a58f3600de33571084ffbd0b2537c0463d235127f959cbaa18118243e12  govern/lib/common.sh
@@ -298,6 +297,7 @@ f4e0f10a6ca736e309648480f02ab600ae974c7b581fed62a28fb77f72b0aeea  govern/lesson-
 4ec682890a5fc283bb4adfd53188f895fa5424d39936dbb47bc7c7db08074f7b  govern/lib/common.sh
 4fedbd7ee2ffdd3fc53968a81f5f357ca0941b44ab1402cd24cba200f5ee54df  govern/lib/common.sh
 52f40ed5c7f058665cc6eefa62cea50c2d40fbb1d91251cc0b4484ae880ca222  govern/lib/common.sh
+536bc455c818a50d4e4d7ed8977a5d5f7d2549b445e0836159d820073de27d69  govern/lib/common.sh
 5e95172bbef78c7874b303f5cfadaa8215bb80003255f38132edcf73b030f212  govern/lib/common.sh
 5ef2f4be96315bb477391df707b694c5977e0f735bd0f3c4126f1bf5c606e282  govern/lib/common.sh
 604d9e352148ffa324d905c06b0c316fadb8803792f83f445aa4442dbedc7a71  govern/lib/common.sh
@@ -388,7 +388,7 @@ f884cbaaa3cdcfe39e784ca28ab85c5d9d33bf8f101daadc1fd3695acfdb3884  govern/lib/com
 fc1b62d7f6ad48ed0b889fdec8fe06ef05af04d22995a8e16f8b974804505636  govern/lib/common.sh
 
 # -- govern/lib/facts.sh --
-682e41144254fbf0989ba55c5b218fc2d22e694c775da3e6c68c836d5b8ced89  govern/lib/facts.sh
+69a3bc79409e4d5873ae7e58fa457cd6bce8970a01240f713dfcdf25cca88450  govern/lib/facts.sh
 
 # -- govern/lib/landed.sh --
 0a44276606bf668cddba96dc6f65047013c61e040ad12f24a95ed25ee64aa85c  govern/lib/landed.sh
@@ -396,7 +396,7 @@ fc1b62d7f6ad48ed0b889fdec8fe06ef05af04d22995a8e16f8b974804505636  govern/lib/com
 b65e362eaafe88ebbf2294f9c9f9b81b24463ebe5a6666ca164084f2fa247d1d  govern/lib/landed.sh
 
 # -- govern/lib/lock.sh --
-e77a92ad1f8853563452718d3b254e4d6b3d38d94a547519f76d8e9dc852f115  govern/lib/lock.sh
+8887348adeeff61d7621149f631679efb4ec5f2320a2aea748bcaaa5d3a4778d  govern/lib/lock.sh
 
 # -- govern/lib/plan.sh --
 041c4f83e20379855897aaf50b76a77a1dbfae7446b8c62c1595f5178fc00d61  govern/lib/plan.sh
@@ -432,11 +432,11 @@ fc53d935e558c3a203a481d7311ab81a6780b673cf4ec96f514500215ce7563a  govern/lint-ti
 414693d9b37e8daaa775ad70403ce2f1ea918df7639afb18bc2780ea98dff381  govern/merge-pr.sh
 4b159018135baa50082398edda41dcf6d97af90a42e1f614de01b9a34044b503  govern/merge-pr.sh
 4e0349b8b7749c3b53136fb31aa4a3ae83ce8fae8c82e5c2a6a66d47db468bb9  govern/merge-pr.sh
+566922f08ed9339b86cc1f7741aa51ba22f0bbd12de019ba3324c1c0cd92f10c  govern/merge-pr.sh
 67a95a341dcc34b6a3c69c186e7c6d1978d19b505fa3413f348101ee223a1ca1  govern/merge-pr.sh
 9125c1536fb1c7d5aad5736679247f22fe355acf14d8caecdc57b48970d7f8b0  govern/merge-pr.sh
 9c81e58262b76665bd58802b16ac4ed2e17d965082248652ceaa2a96a4547ad1  govern/merge-pr.sh
 9c8909b0b035366376f47eaba087bab35dd18f191220d3a9e2c3cbc8efcb2ca4  govern/merge-pr.sh
-a61e34ac6e3a4644988b6d80885c3cde063fc1bb7b0aa5440f83545b17ed639c  govern/merge-pr.sh
 d4e9d1e084abb2917751782a7233aae46f7ceeabfd8166848e25f7d2498b0fbe  govern/merge-pr.sh
 d898fd37679ee4476a6ebde445a17aa1ea3dd0f82a464e6b16a96e6ce44fc251  govern/merge-pr.sh
 f25ff7d1dbdf577e91db929b872899e5fd0378db41aff3b53b0e6b1d79c75242  govern/merge-pr.sh
@@ -807,7 +807,6 @@ a97f2c50c09fc6db8ccfbcacc40143767996c1debd4651b4617f3836f872b5b6  worktree/lib/b
 e5747bce185bb48dfbdc7ebf380a7b9b2b79ff5b34b0c4baab3a17ebd3a12e17  worktree/lib/base-ref.sh
 
 # -- worktree/lib/registry.sh --
-069fbcab4484e6ef8582c814e41f05d45c119d520ee303e329448e7d0234cbc5  worktree/lib/registry.sh
 1fc64dc66ca6617fa05c965c827cc6b7f01341e1e9e63edb5844cf86a0c8b324  worktree/lib/registry.sh
 1fe30be8a92e7d7f8d52b828b5ddb481e590762c8533d78ed13afff2efae5de7  worktree/lib/registry.sh
 35c6a9d741591bba2b2ab3d21c94dc0e49617933dd37714b829458699bc59ee3  worktree/lib/registry.sh
@@ -815,6 +814,7 @@ e5747bce185bb48dfbdc7ebf380a7b9b2b79ff5b34b0c4baab3a17ebd3a12e17  worktree/lib/b
 51eded5df5a7689aec0e8f018c17e542f3f307f97a366702b08cce167839bc9f  worktree/lib/registry.sh
 5b7f53fa0856155e6159983fdbdf78904cca844748ef62436ed04be32c85e977  worktree/lib/registry.sh
 5cbac8eae540d6feb52a678b8f48234152624717f9cbdde6a67eeadff311ad00  worktree/lib/registry.sh
+5e0efe45e396df50e43362a5003fd735ade0192418a517b457867be9d88ae94e  worktree/lib/registry.sh
 63918a209fac8f297899ff3c4e11f3ba26e3fb72d9c92e6dba5077c2493c9e02  worktree/lib/registry.sh
 747ac2c7bf3c81f401e3e65fab974807167903c7dc4be3355735c0e67dc810cb  worktree/lib/registry.sh
 8e57ba61c24ec8543ca180d30969f25931b48f6e64d05c90f10a0f42d65243ca  worktree/lib/registry.sh

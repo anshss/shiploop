@@ -15,12 +15,12 @@
 #   wt_registry_alloc_and_register NAME PATH   — atomic alloc + add (wrap in with_lock);
 #                                                self-heals a STALE entry (registered path gone)
 #                                                but refuses a LIVE name collision; prints slot
-#   wt_registry_remove NAME                    — drop slot entry by name (and any ticket record
+#   wt_registry_remove NAME                    ; drop slot entry by name (and any ticket record
 #                                                naming it), print its slot
-#   wt_registry_ticket_put JSON                — store a ticket's dispatch record (wrap in with_lock)
-#   wt_registry_ticket_get N                   — print ticket N's record, exit 1 if none
-#   wt_registry_ticket_set_prs N JSON          — set the record's PR list (wrap in with_lock)
-#   wt_registry_tickets_for NAME               — ticket numbers whose record names worktree NAME
+#   wt_registry_ticket_put JSON                ; store a ticket's dispatch record (wrap in with_lock)
+#   wt_registry_ticket_get N                   ; print ticket N's record, exit 1 if none
+#   wt_registry_ticket_set_prs N JSON          ; set the record's PR list (wrap in with_lock)
+#   wt_registry_tickets_for NAME               ; ticket numbers whose record names worktree NAME
 #   wt_registry_path_for NAME                  — print path of named slot, exit 1 if missing
 #   wt_registry_slot_for NAME                  — print slot number of named slot, exit 1 if missing
 #   wt_registry_find_orphans                  ; print slot/name/path of entries whose path is

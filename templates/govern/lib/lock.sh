@@ -11,12 +11,12 @@
 # can run > default stale window: worker + await-ci + CI-fix re-dispatch + conflict-resolve).
 # Only when the recorded holder pid is DEAD (crashed driver) or the pid file is missing do
 # we fall back to the mtime stale window as a backstop.
-# Portable mtime in epoch seconds. ONE hardened copy — the `stat -c %Y || stat -f %m` idiom was
+# Portable mtime in epoch seconds. ONE hardened copy: the `stat -c %Y || stat -f %m` idiom was
 # open-coded in three places, one of which had neither guard below.
 #
 # GNU stat first (Linux, CI), then BSD stat (macOS). Order matters, and BOTH guards are
 # load-bearing: on GNU stat, `stat -f %m file` treats `-f` as --file-system and prints multi-line
-# "File: …" noise on STDOUT while exiting non-zero — so a BSD-first order would "succeed" with
+# "File: …" noise on STDOUT while exiting non-zero, so a BSD-first order would "succeed" with
 # garbage on Linux, and even in this order a partial stdout can leak through and be concatenated
 # with the fallback's numeric output, poisoning any arithmetic downstream. Hence: strip non-digits,
 # and default to 0 rather than returning empty (an empty value turns `$(( now - m ))` into a syntax

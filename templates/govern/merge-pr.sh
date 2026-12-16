@@ -15,12 +15,12 @@
 #       open. A human can still merge via gh/web — the guard is scoped to THIS auto-merge path only.
 #   6 — refused: GOVERN_AUTONOMY is observe/pr-only (trust ladder) — the governor opens PRs but
 #       does not auto-merge in this mode. NOT a failure: the PR is left open for a human by design.
-#   7 — refused: stale PR head. The PR's head commit is not the head of the dispatch record's branch
+#   7: refused, stale PR head. The PR's head commit is not the head of the dispatch record's branch
 #       in the worker's worktree: the worker committed after it last pushed, so merging would land
 #       the PR without that work. Re-ship from the worktree, then re-run.
-#   8 — refused: wrong base. The PR targets a branch other than the dispatch record's base (or, when
+#   8: refused, wrong base. The PR targets a branch other than the dispatch record's base (or, when
 #       the record names none, the sub-repo's default branch); merging would land it elsewhere.
-#   9 — refused: CI was refused for an account reason (await-ci 'refused': the failing jobs ran zero
+#   9: refused, CI was refused for an account reason (await-ci 'refused': the failing jobs ran zero
 #       steps and left no log, e.g. billing or a spending limit). Not a code failure.
 # Exit 4 also covers a base or head that cannot be read back from GitHub: unverifiable never merges.
 # GOVERN_ECHO=1 prints instead of running. GOVERN_SKIP_CI=1 skips the green check — pass it
@@ -97,9 +97,9 @@ _want_base=""
 set +e; _got_base="$(govern::pr_base_is "$REPO" "$PR" "$_want_base")"; _brc=$?; set -e
 case "$_brc" in
   0) : ;;
-  1) govern::log "refusing to merge $REPO#$PR — wrong-base: it targets '$_got_base', expected '$_want_base'."
+  1) govern::log "refusing to merge $REPO#$PR: wrong-base: it targets '$_got_base', expected '$_want_base'."
      exit 8 ;;
-  *) govern::log "not merging $REPO#$PR — its base branch could not be read from GitHub (PR state UNVERIFIABLE)."
+  *) govern::log "not merging $REPO#$PR: its base branch could not be read from GitHub (PR state UNVERIFIABLE)."
      exit 4 ;;
 esac
 
@@ -117,9 +117,9 @@ if [[ -n "$_want_head" ]]; then
   set +e; _got_head="$(govern::pr_head_is "$REPO" "$PR" "$_want_head")"; _hrc=$?; set -e
   case "$_hrc" in
     0) : ;;
-    1) govern::log "refusing to merge $REPO#$PR — stale-pr-head: the PR head is ${_got_head:0:12} but the worker's branch '$_wt_branch' in $_wt_path/$REPO is at ${_want_head:0:12}. Re-ship from that worktree (govern:ship), then re-run."
+    1) govern::log "refusing to merge $REPO#$PR: stale-pr-head: the PR head is ${_got_head:0:12} but the worker's branch '$_wt_branch' in $_wt_path/$REPO is at ${_want_head:0:12}. Re-ship from that worktree (govern:ship), then re-run."
        exit 7 ;;
-    *) govern::log "not merging $REPO#$PR — its head commit could not be read from GitHub (PR state UNVERIFIABLE)."
+    *) govern::log "not merging $REPO#$PR: its head commit could not be read from GitHub (PR state UNVERIFIABLE)."
        exit 4 ;;
   esac
 elif [[ -n "$TICKET" ]]; then
