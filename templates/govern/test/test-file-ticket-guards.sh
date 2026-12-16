@@ -66,8 +66,9 @@ assert_eq "$(grep -cE "^## #$n1[[:space:]]" "$T/queue/tickets.md")" "1" "the fil
 
 # 5. Duplicate scan over the LIVE queue file (existing behavior, kept as a control).
 n5="$(printf 'Where: x\nObserved: the release wrapper is stuck again\nDone when: z\n' \
-  | GOVERN_WS_ROOT="$T" bash "$FILE_TICKET" "severity strip case again" Low)"
-assert_contains "$(block_of "$n5" "$T/queue/tickets.md")" "possible duplicate of #$n1" "a live-queue title overlap still flags (control)"
+  | GOVERN_WS_ROOT="$T" bash "$FILE_TICKET" "severity strip case again" Low 2>"$T/err5")"
+assert_contains "$(cat "$T/err5")" "possible duplicate of #$n1" "a live-queue title overlap still flags (control)"
+assert_not_contains "$(block_of "$n5" "$T/queue/tickets.md")" "possible duplicate" "the advisory goes to the filer, not into the ticket"
 
 # 6. Ledger duplicate scan: a git history holding `docs(tickets): file #900 — <title>` flags a
 #    similarly-titled new ticket as `previously-filed #900`, even though the block is deleted.
@@ -84,39 +85,38 @@ git -C "$L" add -A && git -C "$L" commit -qm "docs(tickets): resolve #900 (none)
 led_out="$(printf 'Where: x\nObserved: the release wrapper is stuck again\nDone when: z\n' \
   | GOVERN_WS_ROOT="$L" bash "$FILE_TICKET" "publish failed on v0.5.4 wrapper stuck" Low 2>&1)"
 assert_contains "$led_out" "previously-filed #900" "a deleted ticket's ledger commit still flags a duplicate"
-assert_contains "$(cat "$L/queue/tickets.md")" "possible duplicate of previously-filed #900" "the body marker names the ledger hit"
+assert_contains "$led_out" "possible duplicate of previously-filed #900" "the filer's advisory names the ledger hit"
+assert_not_contains "$(cat "$L/queue/tickets.md")" "possible duplicate" "the ledger advisory is not written into the queue"
 
 # 7. Negative control: an unrelated title over the same ledger files with NO marker.
 unrelated="$(printf 'Where: x\nObserved: totally different area\nDone when: z\n' \
   | GOVERN_WS_ROOT="$L" bash "$FILE_TICKET" "unrelated layout regression in a panel" Low 2>&1)"
 assert_not_contains "$unrelated" "possible duplicate" "an unrelated title files clean over the same ledger"
 
-# 8. Bullet de-normalization: a body filed with `- **Proposed solution:**` stores the canonical
-#    line-anchored form, so govern::ticket_proposal reads it back (before this, the marker was
-#    invisible and the proposal gate refused a fully specified ticket). A bullet list item WITHOUT
-#    the field-marker colon placement is untouched.
+# 8. A bullet-prefixed field marker is a field as written: the body is stored unchanged (no
+#    de-bulleting) and govern::ticket_proposal reads `* **Proposed solution:**` back, because every
+#    reader goes through the one field rule in lib/tickets.sh. Prose bullets stay bullets.
 source "$DIR/../lib/common.sh"
 n8="$(printf '%s\n' \
   '- Where: x' \
-  '* **Proposed solution:** De-bullet the marker at file time.' \
+  '* **Proposed solution:** Read the bulleted marker as a field.' \
   '- **a bold list item with no colon stays** a list item' \
-  | GOVERN_WS_ROOT="$L" bash "$FILE_TICKET" "bullet-prefixed field markers normalize at file time" Low)"
+  | GOVERN_WS_ROOT="$L" bash "$FILE_TICKET" "bullet-prefixed field markers read as fields" Low 2>"$T/err8")"
 blk8="$(block_of "$n8" "$L/queue/tickets.md")"
-assert_contains "$blk8" "**Proposed solution:** De-bullet the marker at file time." "the de-bulleted marker is stored (the filer appends its own placeholder proposal too, so counts are >= 1)"
-bullets_left="$(printf '%s\n' "$blk8" | grep -cE "$GOVERN_FIELD_MARKER_BULLET_RE" || true)"
-assert_eq "$bullets_left" "0" "no bullet-prefixed field marker survives in the stored block"
+assert_contains "$blk8" "* **Proposed solution:** Read the bulleted marker as a field." "the bulleted marker is stored as written"
+assert_not_contains "$blk8" "(advisor: fill in before dispatch" "the bulleted proposal counts as the body's own (no placeholder beside it)"
+assert_not_contains "$(cat "$T/err8")" "de-bullet" "nothing is de-bulleted"
 plain_item="$(printf '%s\n' "$blk8" | grep -cE '^- \*\*a bold list item with no colon stays\*\* a list item' || true)"
-assert_eq "$plain_item" "1" "a bold list item without the colon placement is NOT de-bulleted"
+assert_eq "$plain_item" "1" "a bold list item without the colon placement stays a list item"
 prose_bullet="$(printf '%s\n' "$blk8" | grep -cE '^- Where: x' || true)"
 assert_eq "$prose_bullet" "1" "a plain prose bullet stays a bullet"
 prop8="$(govern::ticket_proposal "$n8" "$L/queue/tickets.md")"
-assert_contains "$prop8" "De-bullet the marker at file time." "the de-bulleted proposal reads back through govern::ticket_proposal"
+assert_eq "$prop8" "Read the bulleted marker as a field." "the bulleted proposal reads back through govern::ticket_proposal"
 sev8="$(printf '%s\n' "$blk8" | grep -cE '^[[:space:]]*(-[[:space:]]+)?\*\*Severity' || true)"
 assert_eq "$sev8" "1" "exactly one Severity field survives (the emitter's)"
 
-# 8b. A bold label on a PROSE bullet is content, never de-bulleted. The proposal reader ends its
-#     capture at the next line-anchored bold label, so de-bulleting an evidence list inside a
-#     proposal would silently truncate the proposal to its first line.
+# 8b. A bold label on a PROSE bullet is content, not a field: it is outside the field vocabulary,
+#     so it never ends the field above it, and an evidence list inside a proposal stays part of it.
 n8b="$(printf '%s\n' \
   '**Proposed solution:** Narrow the check.' \
   '- **Live sitemap:** 2242 entries, none null.' \
@@ -128,15 +128,7 @@ prose8b="$(grep -cE '^- \*\*(Live sitemap|Spend hazard):\*\*' <<<"$blk8b" || tru
 assert_eq "$prose8b" "2" "bold-label prose bullets are stored as bullets"
 prop8b="$(govern::ticket_proposal "$n8b" "$L/queue/tickets.md")"
 assert_contains "$prop8b" "- **Spend hazard:** a create is not free." "the proposal reads back whole, its prose bullets included"
-
-# 9. Negative control for 8: no de-bullet log on a body with no bullet-prefixed field marker.
-stderr9="$(printf 'Where: x\nObserved: plain body\nDone when: z\n' \
-  | GOVERN_WS_ROOT="$L" bash "$FILE_TICKET" "no bullet fields control" Low 2>&1 >/dev/null)"
-if grep -q "de-bulleted" <<<"$stderr9"; then
-  echo "FAIL - de-bullet log fired on a body with no bullet-prefixed field marker"; ASSERT_FAILS=$((ASSERT_FAILS+1))
-else
-  echo "ok   - no de-bullet log on a clean body"
-fi
+assert_not_contains "$prop8b" "Precision" "the next column-0 bold label ends the proposal"
 
 # 10. An unknown leading --flag is REJECTED, never consumed as the title: non-zero exit, nothing
 #     appended, and the error names the positional usage and the near-misses (--title/--body-file).

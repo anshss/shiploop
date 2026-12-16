@@ -1761,15 +1761,17 @@ govern::_block_first_seen_iso() { # <N> [tickets-file]
   TZ=UTC git -C "$top" log --date=iso-strict-local --format=%cd -S"$(govern::ticket_heading_pickaxe "$n")" -- "$rel" 2>/dev/null | tail -1
 }
 
-# govern::_block_names_pr: does a queue block EXPLICITLY name PR <num> (a `Fix-PR:` field, a
-# `**PR:**`/`**PRs:**` field, or a literal `PR #<num>` mention). The block's own `#N` heading and
-# incidental body text never count, so only a deliberate reference the block author wrote can
-# vouch for a PR outside the recency window.
+# govern::_block_names_pr: does a queue block EXPLICITLY name PR <num> (a `Fix-PR:`, `**PR:**` or
+# `**PRs:**` field, or a literal `PR #<num>` mention). The block's own `#N` heading and incidental
+# body text never count, so only a deliberate reference the block author wrote can vouch for a PR
+# outside the recency window.
 govern::_block_names_pr() { # <block> <num>
-  local block="$1" num="$2" tail_re='([^0-9]|$)'
+  local block="$1" num="$2" tail_re='([^0-9]|$)' l v
   [[ -n "$block" && -n "$num" ]] || return 1
-  grep -qE "Fix-PR:.*#${num}${tail_re}" <<<"$block" && return 0
-  grep -qE "\*\*PRs?\*\*:.*#${num}${tail_re}" <<<"$block" && return 0
+  for l in Fix-PR PR PRs; do
+    v="$(govern::block_field "$l" full <<<"$block")"
+    [[ -n "$v" ]] && grep -qE "#${num}${tail_re}" <<<"$v" && return 0
+  done
   grep -qE "PR #${num}${tail_re}" <<<"$block" && return 0
   return 1
 }

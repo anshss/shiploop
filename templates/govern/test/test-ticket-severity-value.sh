@@ -13,12 +13,13 @@ set +e   # rc-expecting calls below (duplicate_severity_fields returns 1 on a hi
 
 # A prose or backticked mention of the field marker is NOT a field (a LINE STARTING with the bare
 # marker is one — the anchor matches the line, not the markdown).
-if [[ '`**Severity:**`' =~ $GOVERN_SEVERITY_FIELD_RE ]]; then
+SEV_RE="$(govern::ticket_label_re Severity)"
+if [[ '`**Severity:**`' =~ $SEV_RE ]]; then
   echo "FAIL - backticked field mention matched the anchored regex"; ASSERT_FAILS=$((ASSERT_FAILS+1))
 else
   echo "ok   - backticked mention does not match the anchored regex"
 fi
-if printf '%s\n' "prose mentions **Severity:** mid-line" | grep -E "$GOVERN_SEVERITY_FIELD_RE" -q; then
+if grep -qE "$SEV_RE" <<< "prose mentions **Severity:** mid-line"; then
   echo "FAIL - mid-line mention matched the LINE-ANCHORED regex"; ASSERT_FAILS=$((ASSERT_FAILS+1))
 else
   echo "ok   - mid-line mention does not match the anchored regex"

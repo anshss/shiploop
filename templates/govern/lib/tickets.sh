@@ -27,7 +27,7 @@
 # The field vocabulary: labels that also count written plain or bulleted, and that end the value of
 # the field above them in any of those shapes. Any other label ends a value only as a column-0 bold
 # label (`**Fix:**`), so a bold label on a prose bullet inside a proposal stays part of the proposal.
-GOVERN_TICKET_FIELD_LABELS='Severity|Where|Files|Depends on|Observed|Fix direction|Proposed solution|Done when|Pre-approvals|Ref|Externalize'
+GOVERN_TICKET_FIELD_LABELS='Severity|Where|Files|Depends on|Observed|Fix direction|Proposed solution|Done when|Pre-approvals|Ref|Externalize|PR|PRs|Fix-PR'
 
 # Regex pieces, bracketed (`[*]`, never `\*`) so the same strings work in `[[ =~ ]]`, grep -E and
 # awk (passed through ENVIRON, which applies no escape processing).
