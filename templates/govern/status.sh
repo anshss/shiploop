@@ -101,25 +101,35 @@ status_workers() { # prints the section; nothing when there is nothing to say
   return 0
 }
 
-# PR state for the branch of the worker's ticket worktree (<WORKTREE_BASE>/t<N>): one `gh` call per
-# sub-repo with a checked-out branch, bounded, silent when gh or the worktree is missing.
+# PR state for the worker's ticket: the PRs its dispatch record holds (copied from the report at
+# resolve), else, for each sub-repo its worktree checks out, the PRs on the head branch ship.sh pushes
+# for the ticket. Every read goes through lib/facts.sh, bounded; silent when gh or the record is missing.
 status_worker_pr() { # <worker name, worker-<N>>
-  local num wt r br slug line
+  local num rec wt primary r slug br line pnum pstate
   [[ "${GOVERN_STATUS_PR:-1}" != "0" ]] || return 0
   command -v gh >/dev/null 2>&1 || return 0
   num="$(printf '%s' "$1" | sed -n -E 's/^worker-([0-9]+).*$/\1/p')"
   [[ -n "$num" ]] || return 0
-  wt="${WORKTREE_BASE:-}/t$num"
-  [[ -d "$wt" ]] || return 0
+  rec="$(govern::ticket_record "$num" 2>/dev/null || true)"
+  [[ -n "$rec" ]] || return 0
+  if [[ "$(jq '(.prs // []) | length' <<<"$rec" 2>/dev/null || echo 0)" -gt 0 ]]; then
+    while IFS=$'\t' read -r r pnum; do
+      [[ -n "$r" && -n "$pnum" ]] || continue
+      pstate="$(govern::pr_state "$r" "$pnum" 2>/dev/null || true)"
+      printf '    PR: %s#%s %s\n' "$r" "$pnum" "${pstate:-?}"
+    done < <(jq -r '.prs[] | "\(.repo)\t\(.number)"' <<<"$rec" 2>/dev/null || true)
+    return 0
+  fi
+  wt="$(jq -r '.path // ""' <<<"$rec" 2>/dev/null || true)"
+  primary="$(jq -r '.primary // empty' <<<"$rec" 2>/dev/null || true)"
+  [[ "$primary" =~ ^[0-9]+$ ]] || primary="$num"
+  [[ -n "$wt" && -d "$wt" ]] || return 0
   for r in "${REPOS[@]}"; do
     [[ -d "$wt/$r" ]] || continue
-    br="$(git -C "$wt/$r" branch --show-current 2>/dev/null || true)"
-    [[ -n "$br" && "$br" != "main" ]] || continue
-    slug="$(govern::repo_slug "$r" 2>/dev/null || true)"
-    [[ -n "$slug" ]] || continue
-    line="$(govern::run_bounded 8 gh pr list --repo "$slug" --head "$br" --state all --json number,state \
-      --jq '.[0] | "\(.number) \(.state)"' 2>/dev/null || true)"
-    [[ -n "$line" && "$line" != "null" ]] && printf '    PR: %s#%s\n' "$r" "$line"
+    br="$(govern::ticket_branch "$primary" "$r" 2>/dev/null || true)"
+    [[ -n "$br" ]] || continue
+    line="$(govern::branch_prs "$r" "$br" 2>/dev/null | sed -n '1p' || true)"
+    [[ -n "$line" ]] && printf '    PR: %s#%s %s\n' "$r" "$(cut -f1 <<<"$line")" "$(cut -f2 <<<"$line")"
   done
   return 0
 }

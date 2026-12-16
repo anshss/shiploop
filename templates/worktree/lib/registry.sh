@@ -15,7 +15,12 @@
 #   wt_registry_alloc_and_register NAME PATH   — atomic alloc + add (wrap in with_lock);
 #                                                self-heals a STALE entry (registered path gone)
 #                                                but refuses a LIVE name collision; prints slot
-#   wt_registry_remove NAME                    — drop slot entry by name, print its slot
+#   wt_registry_remove NAME                    — drop slot entry by name (and any ticket record
+#                                                naming it), print its slot
+#   wt_registry_ticket_put JSON                — store a ticket's dispatch record (wrap in with_lock)
+#   wt_registry_ticket_get N                   — print ticket N's record, exit 1 if none
+#   wt_registry_ticket_set_prs N JSON          — set the record's PR list (wrap in with_lock)
+#   wt_registry_tickets_for NAME               — ticket numbers whose record names worktree NAME
 #   wt_registry_path_for NAME                  — print path of named slot, exit 1 if missing
 #   wt_registry_slot_for NAME                  — print slot number of named slot, exit 1 if missing
 #   wt_registry_find_orphans                  ; print slot/name/path of entries whose path is
@@ -231,10 +236,81 @@ wt_registry_remove() {
   if [ -z "$slot" ] || [ "$slot" = "null" ]; then
     return 1
   fi
-  reg=$(printf '%s' "$reg" | jq --arg slot "$slot" \
-    'del(.slots[$slot]) | .nextSlot = (([.slots | keys[] | tonumber] | max) + 1)')
+  # A ticket record pointing at the removed worktree goes with it: nothing it links to exists any more.
+  reg=$(printf '%s' "$reg" | jq --arg slot "$slot" --arg n "$name" \
+    'del(.slots[$slot]) | .nextSlot = (([.slots | keys[] | tonumber] | max) + 1)
+     | if (.tickets // null) != null then .tickets |= with_entries(select(.value.worktree != $n)) else . end')
   wt_registry_write "$reg"
   echo "$slot"
+}
+
+# ── ticket records ──────────────────────────────────────────────────────────────────────────────
+# One record per dispatched ticket under the registry's top-level `tickets` map, keyed by the ticket
+# number: {ticket, primary, worktree, path, branch, base, prs, createdAt}. dispatch-packet.sh writes
+# it when it creates the worktree; worktree is the registry slot name and path its directory, branch
+# the local branch each sub-repo checkout carries, base the branch the worktree was cut from (empty:
+# each sub-repo's default branch), primary the ticket whose number names a group's worktree and
+# branches. prs is filled by govern:resolve from the worker's report, the one owner of the PR link.
+# Every reader goes through these helpers; the record is removed with its worktree.
+
+wt_registry_ticket_put() { # <record-json>; wrap in wt_registry_with_lock
+  local rec="$1" reg n
+  n=$(printf '%s' "$rec" | jq -r '.ticket // empty | tostring' 2>/dev/null)
+  case "$n" in ''|*[!0-9]*) echo "wt_registry_ticket_put: record has no numeric .ticket" >&2; return 1 ;; esac
+  reg=$(wt_registry_read)
+  reg=$(printf '%s' "$reg" | jq --arg n "$n" --argjson rec "$rec" '.tickets = ((.tickets // {}) + {($n): $rec})') || return 1
+  wt_registry_write "$reg"
+}
+
+wt_registry_ticket_set_prs() { # <N> <prs-json-array>; wrap in wt_registry_with_lock
+  local n="$1" prs="$2" reg
+  reg=$(wt_registry_read)
+  printf '%s' "$reg" | jq -e --arg n "$n" '(.tickets // {})[$n] != null' >/dev/null 2>&1 || return 1
+  reg=$(printf '%s' "$reg" | jq --arg n "$n" --argjson prs "$prs" '.tickets[$n].prs = $prs') || return 1
+  wt_registry_write "$reg"
+}
+
+# Print ticket N's record as compact JSON; rc 1 when there is none. A workspace dispatched before
+# records existed holds the same link as a stamp file per ticket under governor/dispatch-worktrees/;
+# the first lookup that misses converts every stamp into a record and removes the directory, so a
+# worktree in flight keeps its link and nothing reads the stamps again.
+wt_registry_ticket_get() { # <N>
+  local n="$1" rec
+  rec=$(wt_registry_read | jq -c --arg n "$n" '(.tickets // {})[$n] // empty' 2>/dev/null)
+  if [ -z "$rec" ] && [ -d "$WT_ROOT/governor/dispatch-worktrees" ]; then
+    wt_registry_with_lock _wt_registry_convert_stamps >/dev/null 2>&1 || true
+    rec=$(wt_registry_read | jq -c --arg n "$n" '(.tickets // {})[$n] // empty' 2>/dev/null)
+  fi
+  [ -n "$rec" ] || return 1
+  printf '%s\n' "$rec"
+}
+
+_wt_registry_convert_stamps() { # inside wt_registry_with_lock
+  local dir="$WT_ROOT/governor/dispatch-worktrees" f n name path now reg
+  [ -d "$dir" ] || return 0
+  now=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+  reg=$(wt_registry_read)
+  for f in "$dir"/*; do
+    [ -f "$f" ] || continue
+    n=$(basename "$f")
+    case "$n" in ''|*[!0-9]*) continue ;; esac
+    name=$(tr -d '[:space:]' < "$f" 2>/dev/null)
+    [ -n "$name" ] || continue
+    path=$(printf '%s' "$reg" | jq -r --arg w "$name" '.slots[] | select(.name == $w) | .path' | sed -n '1p')
+    [ -n "$path" ] && [ "$path" != "null" ] || continue
+    reg=$(printf '%s' "$reg" | jq --arg n "$n" --arg w "$name" --arg p "$path" --arg now "$now" '
+      if ((.tickets // {})[$n] // null) != null then .
+      else .tickets = ((.tickets // {}) + {($n): {ticket: ($n | tonumber), primary: ($n | tonumber),
+        worktree: $w, path: $p, branch: $w, base: "", prs: [], createdAt: $now}}) end')
+  done
+  wt_registry_write "$reg" || return 1
+  rm -rf "$dir"
+  return 0
+}
+
+wt_registry_tickets_for() { # <worktree-name> -> ticket numbers, one per line
+  wt_registry_read | jq -r --arg w "$1" '(.tickets // {}) | to_entries[] | select(.value.worktree == $w) | .key' 2>/dev/null
+  return 0
 }
 
 wt_registry_path_for() {

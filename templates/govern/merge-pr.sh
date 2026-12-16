@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Merge a PR IF its repo is auto-mergeable AND CI is green (or VERIFIED checkless). Usage:
-# merge-pr.sh <repo> <pr>. Exit codes:
+# merge-pr.sh <repo> <pr> [<ticket>]. With a ticket, its dispatch record (worktree/lib/registry.sh)
+# supplies the expected base and the worker's branch head. Exit codes:
 #   0 — merged (or already MERGED: an idempotent re-run books as success, logged;
 #       or, under GOVERN_ECHO=1, would-merge printed).
 #   2: refused, human-merge repo (not on the allowlist; a different account merges).
@@ -14,6 +15,14 @@
 #       open. A human can still merge via gh/web — the guard is scoped to THIS auto-merge path only.
 #   6 — refused: GOVERN_AUTONOMY is observe/pr-only (trust ladder) — the governor opens PRs but
 #       does not auto-merge in this mode. NOT a failure: the PR is left open for a human by design.
+#   7 — refused: stale PR head. The PR's head commit is not the head of the dispatch record's branch
+#       in the worker's worktree: the worker committed after it last pushed, so merging would land
+#       the PR without that work. Re-ship from the worktree, then re-run.
+#   8 — refused: wrong base. The PR targets a branch other than the dispatch record's base (or, when
+#       the record names none, the sub-repo's default branch); merging would land it elsewhere.
+#   9 — refused: CI was refused for an account reason (await-ci 'refused': the failing jobs ran zero
+#       steps and left no log, e.g. billing or a spending limit). Not a code failure.
+# Exit 4 also covers a base or head that cannot be read back from GitHub: unverifiable never merges.
 # GOVERN_ECHO=1 prints instead of running. GOVERN_SKIP_CI=1 skips the green check — pass it
 # from a caller (resolve-ticket.sh) that JUST confirmed green itself, to avoid a redundant CI poll.
 set -euo pipefail
@@ -21,7 +30,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 source "$DIR/lib/common.sh"
 
-REPO="${1:?repo required}"; PR="${2:?pr number required}"
+REPO="${1:?repo required}"; PR="${2:?pr number required}"; TICKET="${3:-}"
 
 # Trust-ladder gate (GOVERN_AUTONOMY) — the OUTERMOST, fail-closed check. Only `auto` (or an
 # absent/empty knob, for a workspace.sh predating the ladder — backward compat) lets the governor
@@ -42,10 +51,52 @@ fi
 # earlier attempt must BOOK the resolution, not die at `gh pr merge` ("PR is already merged")
 # and strand the ticket queued with its merge already spent. A lookup failure here degrades to
 # the empty string, i.e. "not known merged" — the CI/guard gates below stay fail-closed.
-_state="$(gh pr view "$PR" --repo "$(govern::repo_slug "$REPO")" --json state -q '.state' 2>/dev/null || true)"
+_state="$(govern::pr_state "$REPO" "$PR" 2>/dev/null || true)"
 if [[ "$_state" == "MERGED" ]]; then
   govern::log "$REPO#$PR is already merged — nothing to merge (idempotent re-run)."
   exit 0
+fi
+
+# The ticket's dispatch record, when there is one: the base its worktree was cut from and the
+# worker's own checkout of this repo, whose branch head is what the PR must carry.
+_rec=""
+[[ -n "$TICKET" ]] && _rec="$(govern::ticket_record "$TICKET" 2>/dev/null || true)"
+
+# Base: the record's base, else the sub-repo's default branch. A PR reused from an earlier push can
+# target any branch, and merging it there lands the work somewhere no one deploys from.
+_want_base=""
+[[ -n "$_rec" ]] && _want_base="$(jq -r '.base // ""' <<<"$_rec" 2>/dev/null || true)"
+[[ -n "$_want_base" ]] || _want_base="$(govern::subrepo_default_branch "$(govern::repo_localdir "$REPO")")"
+set +e; _got_base="$(govern::pr_base_is "$REPO" "$PR" "$_want_base")"; _brc=$?; set -e
+case "$_brc" in
+  0) : ;;
+  1) govern::log "refusing to merge $REPO#$PR — wrong-base: it targets '$_got_base', expected '$_want_base'."
+     exit 8 ;;
+  *) govern::log "not merging $REPO#$PR — its base branch could not be read from GitHub (PR state UNVERIFIABLE)."
+     exit 4 ;;
+esac
+
+# Head: the head of the record's branch in the worker's checkout of this repo. No record, or no such
+# checkout (a resolve re-run after teardown), leaves nothing to compare against, and says so.
+_want_head=""
+if [[ -n "$_rec" ]]; then
+  _wt_path="$(jq -r '.path // ""' <<<"$_rec" 2>/dev/null || true)"
+  _wt_branch="$(jq -r '.branch // ""' <<<"$_rec" 2>/dev/null || true)"
+  if [[ -n "$_wt_path" && -n "$_wt_branch" && -e "$_wt_path/$REPO/.git" ]]; then
+    _want_head="$(git -C "$_wt_path/$REPO" rev-parse -q --verify "refs/heads/$_wt_branch" 2>/dev/null || true)"
+  fi
+fi
+if [[ -n "$_want_head" ]]; then
+  set +e; _got_head="$(govern::pr_head_is "$REPO" "$PR" "$_want_head")"; _hrc=$?; set -e
+  case "$_hrc" in
+    0) : ;;
+    1) govern::log "refusing to merge $REPO#$PR — stale-pr-head: the PR head is ${_got_head:0:12} but the worker's branch '$_wt_branch' in $_wt_path/$REPO is at ${_want_head:0:12}. Re-ship from that worktree (govern:ship), then re-run."
+       exit 7 ;;
+    *) govern::log "not merging $REPO#$PR — its head commit could not be read from GitHub (PR state UNVERIFIABLE)."
+       exit 4 ;;
+  esac
+elif [[ -n "$TICKET" ]]; then
+  govern::log "$REPO#$PR: no worker checkout of $REPO on record for #$TICKET; the PR head is not compared against a worktree."
 fi
 
 if [[ "${GOVERN_SKIP_CI:-0}" != "1" ]]; then
@@ -58,6 +109,7 @@ if [[ "${GOVERN_SKIP_CI:-0}" != "1" ]]; then
   if [[ "$state" != "green" && "$state" != "none" ]]; then
     govern::log "not merging $REPO#$PR — CI is '$state' (not green/verified-none)."
     [[ "$state" == "error" ]] && exit 4   # UNVERIFIABLE → caller parks (ci-state-unverifiable)
+    [[ "$state" == "refused" ]] && exit 9 # account-side refusal → caller parks naming it
     exit 3
   fi
 fi

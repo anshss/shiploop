@@ -1678,82 +1678,12 @@ govern::pr_automerge_allowed() { # <repo> <pr> -> [reason on stdout on block]; r
   return 0
 }
 
-# Find an already-open PR for ticket $1. The standard head is "ticket-<N>" (worktree:new), but a
-# worker may have named its branch e.g. "fix/ticket-<N>-..." — so we match an exact
-# "ticket-<N>" head FIRST, then fall back to ANY open-PR head CONTAINING "ticket-<N>" at a digit
-# boundary (so "ticket-12" never matches "ticket-120"). Prints "repo number url" if found — lets a
-# re-run resume instead of opening a duplicate PR, AND lets a same-run worker that opened a PR but
-# returned a bad report still be adopted as resolved instead of recorded "failed".
-govern::find_pr() {
-  local n="$1" repo j row nb
-  command -v gh >/dev/null 2>&1 || return 1
-  # A public repo's head is the neutral `sl-<hex>` (deterministic from N); recompute it once and match
-  # it alongside the classic `ticket-<N>` head so mixed-visibility workspaces resolve either scheme.
-  nb="$(govern::neutral_branch "$n" 2>/dev/null || true)"
-  # Search the whole merge UNIVERSE (GOVERN_MERGE_REPOS) plus the human-merge repos,
-  # NOT just $REPOS — so a PR on a cross-owner repo that is in the allowlist but not
-  # a sub-repo (e.g. the meta-repo itself / a skill-template repo) is still found.
-  # repo_slug resolves each name to its owner/repo (honoring cross-owner overrides).
-  for repo in $GOVERN_MERGE_REPOS $GOVERN_HUMAN_MERGE_REPOS; do
-    j="$(gh pr list --repo "$(govern::repo_slug "$repo")" --state open --json number,url,headRefName 2>/dev/null || echo '[]')"
-    row="$(jq -c --arg n "$n" --arg nb "$nb" '
-      ( [ .[] | select(.headRefName == ("ticket-" + $n)) ][0] )
-      // ( [ .[] | select($nb != "" and .headRefName == $nb) ][0] )
-      // ( [ .[] | select(.headRefName | test("(^|[^0-9])ticket-" + $n + "([^0-9]|$)")) ][0] )
-      // empty' <<<"$j" 2>/dev/null || true)"
-    if [[ -n "$row" ]]; then
-      printf '%s %s %s\n' "$repo" "$(jq -r '.number' <<<"$row")" "$(jq -r '.url // ""' <<<"$row")"
-      return 0
-    fi
-  done
-  # the sub-repo allowlist above never includes the meta-repo/harness remote itself, so a
-  # HARNESS-scope ticket's PR (pushed to the meta-repo's own origin, or to
-  # GOVERN_UPSTREAM_HARNESS_REPO) was invisible here — this feeds BOTH the pre-spawn resume check
-  # (the old loop's "found existing PR, resuming" check) and the same-dispatch adoption net, so a
-  # crashed-and-resumed (or malformed-report) harness worker got silently re-spawned or recorded
-  # failed despite a clean, already-open PR. Fall back to the harness slug(s) directly.
-  local slug
-  while IFS= read -r slug; do
-    [[ -n "$slug" ]] || continue
-    j="$(gh pr list --repo "$slug" --state open --json number,url,headRefName 2>/dev/null || echo '[]')"
-    row="$(jq -c --arg n "$n" --arg nb "$nb" '
-      ( [ .[] | select(.headRefName == ("ticket-" + $n)) ][0] )
-      // ( [ .[] | select($nb != "" and .headRefName == $nb) ][0] )
-      // ( [ .[] | select(.headRefName | test("(^|[^0-9])ticket-" + $n + "([^0-9]|$)")) ][0] )
-      // empty' <<<"$j" 2>/dev/null || true)"
-    if [[ -n "$row" ]]; then
-      printf '%s %s %s\n' "${slug##*/}" "$(jq -r '.number' <<<"$row")" "$(jq -r '.url // ""' <<<"$row")"
-      return 0
-    fi
-  done < <(govern::harness_repo_slugs 2>/dev/null)
-  return 1
-}
-
 # Merge-first repo order (auto-merge repos before human-merge), so a multi-repo ticket's live allowlisted repo
 # always merges before any human-merge sibling (anti-pattern #5-safe). Emits the full merge UNIVERSE
 # (GOVERN_MERGE_REPOS may include cross-owner repos outside $REPOS) then the derived human-merge repos.
 govern::_repos_merge_first() {
   local r
   for r in $GOVERN_MERGE_REPOS $GOVERN_HUMAN_MERGE_REPOS; do printf '%s\n' "$r"; done
-}
-
-# like find_pr, but enumerate EVERY open PR whose head matches ticket-<N> across ALL repos
-# (merge + human-merge), not just the first. A worker for a multi-repo ticket may open N PRs; find_pr
-# returned only the first repo's, so the siblings were orphaned unmerged. Prints one
-# "repo<TAB>number<TAB>url" line per matching open PR, in merge-then-human-merge order (allowlisted-first,
-# anti-pattern #5-safe). Empty if none.
-govern::find_all_prs() {
-  local n="$1" repo j rows nb
-  command -v gh >/dev/null 2>&1 || return 0
-  nb="$(govern::neutral_branch "$n" 2>/dev/null || true)"
-  while IFS= read -r repo; do
-    [[ -n "$repo" ]] || continue
-    j="$(gh pr list --repo "$(govern::repo_slug "$repo")" --state open --json number,url,headRefName 2>/dev/null || echo '[]')"
-    rows="$(jq -r --arg n "$n" --arg nb "$nb" --arg repo "$repo" '
-      [ .[] | select(.headRefName == ("ticket-" + $n) or ($nb != "" and .headRefName == $nb) or (.headRefName | test("(^|[^0-9])ticket-" + $n + "([^0-9]|$)"))) ]
-      | .[] | "\($repo)\t\(.number)\t\(.url // "")"' <<<"$j" 2>/dev/null || true)"
-    [[ -n "$rows" ]] && printf '%s\n' "$rows"
-  done < <(govern::_repos_merge_first)
 }
 
 # the PR list of a worker report, read in ONE place: `.pr` (the first PR) followed by `.prs[]`,
@@ -1773,19 +1703,41 @@ govern::report_prs() {
   return 0
 }
 
-# the FULL, deduped, allowlisted-first PR set for ticket $1: the worker-reported PR(s) in the
-# report JSON $2 (read through govern::report_prs) UNION every open ticket-<N>
-# head discovered across all repos. Deduped by repo#number (first occurrence wins, preserving its
-# url) and emitted in merge-then-human-merge order so an allowlisted repo always merges before any
-# human-merge sibling (anti-pattern #5). Prints "repo<TAB>number<TAB>url" lines; empty if the ticket
-# has no PR at all.
+# The same list as one JSON array, for a caller that stores it (resolve copies it into the record).
+govern::report_prs_json() { # [report-file | -] -> JSON array
+  govern::report_prs "${1:--}" | jq -sc '.' 2>/dev/null || printf '[]'
+  return 0
+}
+
+# Open PRs for ticket $1 when its report names none: one branch query per configured repo, on the
+# head branch ship.sh pushes for the ticket that names the worktree (the dispatch record's primary,
+# so a group member finds the group's PR). Prints "repo<TAB>number<TAB>url" lines.
+govern::record_open_prs() { # <N>
+  local n="$1" primary rec repo num state url _m _b
+  rec="$(govern::ticket_record "$n" 2>/dev/null || true)"
+  primary="$(jq -r '.primary // empty' <<<"${rec:-null}" 2>/dev/null || true)"
+  [[ "$primary" =~ ^[0-9]+$ ]] || primary="$n"
+  while IFS= read -r repo; do
+    [[ -n "$repo" ]] || continue
+    while IFS=$'\t' read -r num state url _m _b; do
+      [[ -n "$num" && "$state" == "OPEN" ]] || continue
+      printf '%s\t%s\t%s\n' "$repo" "$num" "$url"
+    done < <(govern::branch_prs "$repo" "$(govern::ticket_branch "$primary" "$repo")" 2>/dev/null || true)
+  done < <(govern::_repos_merge_first)
+  return 0
+}
+
+# the deduped, allowlisted-first PR set for ticket $1: the worker-reported PR(s) in the report JSON
+# $2 (govern::report_prs), or, when the report names none, the open PRs on the ticket's own head
+# branch (govern::record_open_prs). Emitted in merge-then-human-merge order so an allowlisted repo
+# always merges before any human-merge sibling (anti-pattern #5). Prints "repo<TAB>number<TAB>url"
+# lines; empty if the ticket has no PR at all.
 govern::collect_ticket_prs() {
-  local n="$1" report="$2" reported discovered all repo
-  reported="$(govern::report_prs - <<<"$report" | jq -r '
+  local n="$1" report="$2" all repo
+  all="$(govern::report_prs - <<<"$report" | jq -r '
     select((.repo // "") != "" and ((.number // "") | tostring | length > 0))
     | "\(.repo)\t\(.number)\t\(.url // "")"' 2>/dev/null || true)"
-  discovered="$(govern::find_all_prs "$n" 2>/dev/null || true)"
-  all="$(printf '%s\n%s\n' "$reported" "$discovered" | awk -F'\t' 'NF>=2 && !seen[$1"#"$2]++')"
+  [[ -n "$all" ]] || all="$(govern::record_open_prs "$n")"
   [[ -n "$all" ]] || return 0
   while IFS= read -r repo; do
     [[ -n "$repo" ]] || continue
@@ -1797,8 +1749,7 @@ govern::collect_ticket_prs() {
   # "FULL" set this function promises, even though it was sitting right there in `all`. That silent
   # drop is what let a clean worker resolve (status:"resolved", a real open harness PR) fall through
   # with no PR recognized downstream. Re-scan `all` for any row matching a known harness slug and
-  # emit it too, re-verified still-open via `gh pr view` (harness rows skip the normal
-  # find_all_prs/gh-list re-confirmation `discovered` gets, so verify them here instead of trusting
+  # emit it too, re-verified still-open via govern::pr_state (verify them here instead of trusting
   # the worker's JSON blind).
   local known_repos
   known_repos="$(govern::_repos_merge_first)"
@@ -1841,9 +1792,9 @@ govern::resolve_pr_repo() { # <pr-number> -> "repo url"
     [[ -n "$repo" ]] || continue
     slug="$(govern::repo_slug "$repo" 2>/dev/null || true)"
     [[ -n "$slug" ]] || continue
-    j="$(gh pr view "$num" --repo "$slug" --json state,url 2>/dev/null || true)"
+    j="$(govern::pr_view "$slug" "$num" 2>/dev/null || true)"
     [[ -n "$j" ]] || continue
-    state="$(jq -r '.state // ""' <<<"$j" 2>/dev/null || true)"
+    state="$(jq -r "$GOVERN_PR_STATE_JQ" <<<"$j" 2>/dev/null || true)"
     if [[ "$state" == "OPEN" ]]; then
       url="$(jq -r '.url // ""' <<<"$j" 2>/dev/null || true)"
       printf '%s %s\n' "$repo" "$url"
@@ -1852,9 +1803,9 @@ govern::resolve_pr_repo() { # <pr-number> -> "repo url"
   done <<< "$candidates"
   while IFS= read -r slug; do
     [[ -n "$slug" ]] || continue
-    j="$(gh pr view "$num" --repo "$slug" --json state,url 2>/dev/null || true)"
+    j="$(govern::pr_view "$slug" "$num" 2>/dev/null || true)"
     [[ -n "$j" ]] || continue
-    state="$(jq -r '.state // ""' <<<"$j" 2>/dev/null || true)"
+    state="$(jq -r "$GOVERN_PR_STATE_JQ" <<<"$j" 2>/dev/null || true)"
     if [[ "$state" == "OPEN" ]]; then
       url="$(jq -r '.url // ""' <<<"$j" 2>/dev/null || true)"
       printf '%s %s\n' "${slug##*/}" "$url"
@@ -1990,12 +1941,12 @@ govern::is_harness_repo() { # repo -> 0/1
   return 1
 }
 
-# Verify a reported PR against a harness/meta-repo slug DIRECTLY via `gh pr view` — bypassing the
+# Verify a reported PR against a harness/meta-repo slug DIRECTLY via govern::pr_view — bypassing the
 # sub-repo-name allowlist scan entirely (that scan is what drops it). Prints
 # "repo<TAB>number<TAB>url" and returns 0 only if $1 matches a known harness slug AND gh confirms the
 # PR is still OPEN there; returns 1 (prints nothing) otherwise.
 govern::harness_pr_verify() { # repo number -> "repo\tnumber\turl"
-  local repo="$1" num="$2" slug matched="" state url
+  local repo="$1" num="$2" slug matched="" state url v
   command -v gh >/dev/null 2>&1 || return 1
   [[ -n "$repo" && -n "$num" ]] || return 1
   while IFS= read -r slug; do
@@ -2003,9 +1954,10 @@ govern::harness_pr_verify() { # repo number -> "repo\tnumber\turl"
     case "$slug" in "$repo"|*"/$repo") matched="$slug"; break ;; esac
   done < <(govern::harness_repo_slugs)
   [[ -n "$matched" ]] || return 1
-  state="$(gh pr view "$num" --repo "$matched" --json state -q '.state' 2>/dev/null || true)"
+  v="$(govern::pr_view "$matched" "$num" 2>/dev/null)" || return 1
+  state="$(jq -r "$GOVERN_PR_STATE_JQ" <<<"$v" 2>/dev/null || true)"
   [[ "$state" == "OPEN" ]] || return 1
-  url="$(gh pr view "$num" --repo "$matched" --json url -q '.url' 2>/dev/null || true)"
+  url="$(jq -r '.url // ""' <<<"$v" 2>/dev/null || true)"
   printf '%s\t%s\t%s\n' "$repo" "$num" "$url"
 }
 
@@ -2450,9 +2402,9 @@ govern::_block_names_pr() { # <block> <num>
 
 # govern::ticket_merged_pr — the mirror probe: a PR for ticket N already MERGED on origin while
 # its queue block is still open (the PR was merged from OUTSIDE govern:resolve, so no bookkeeping
-# ever deleted the block). Discovers PRs by head branch (`ticket-<N>`, plus the neutral `sl-<hex>`
-# scheme govern::ticket_branch computes for public repos), then confirms each discovered ref with
-# one `gh pr view --json state`. A discovered MERGED ref is trusted only past a generation guard:
+# ever deleted the block). Reads every PR on the ticket's head branches (`ticket-<N>`, plus the
+# neutral `sl-<hex>` scheme govern::ticket_branch computes for public repos) through
+# govern::branch_prs, whose state is squash-aware. A discovered MERGED ref is trusted only past a generation guard:
 # a branch name is reusable across a queue renumbering, so a ref whose merge PREDATES the block
 # heading's first commit in the queue file's history cannot be this ticket's work and is ignored,
 # unless the block itself names the ref explicitly (govern::_block_names_pr). A ref with no merge
@@ -2461,7 +2413,7 @@ govern::_block_names_pr() { # <block> <num>
 # probe is inconclusive (no gh, gh/network error): fail-open, so an environment that cannot
 # verify never blocks a dispatch.
 govern::ticket_merged_pr() { # <N> [tickets-file]
-  local n="$1" tf="${2:-$TICKETS_FILE}" repo slug nb seen="" seen_prs="" key num url mat state
+  local n="$1" tf="${2:-$TICKETS_FILE}" repo slug nb seen="" seen_prs="" key num url mat state _base
   local first_seen="" block="" grounded=0
   command -v gh >/dev/null 2>&1 || return 0
   nb="$(govern::neutral_branch "$n" 2>/dev/null || true)"
@@ -2473,12 +2425,11 @@ govern::ticket_merged_pr() { # <N> [tickets-file]
       [[ -n "$b" ]] || continue
       [[ "$b" == "$seen" ]] && continue
       seen="$b"
-      while IFS=$'\t' read -r num url mat; do
+      while IFS=$'\t' read -r num state url mat _base; do
         [[ -n "$num" ]] || continue
         key="$repo#$num"
         [[ "$seen_prs" == *"$key"* ]] && continue
         seen_prs+="$key "
-        state="$(gh pr view "$num" --repo "$slug" --json state --jq '.state' 2>/dev/null || true)"
         [[ "$state" == "MERGED" ]] || continue
         # Ground the generation guard lazily: the git-log walk and the block extract run once,
         # and only when a MERGED ref actually needs judging.
@@ -2495,8 +2446,7 @@ govern::ticket_merged_pr() { # <N> [tickets-file]
           [[ "$mat" < "$first_seen" ]] && continue
         fi
         printf '%s#%s %s\n' "$repo" "$num" "$url"
-      done < <(gh pr list --repo "$slug" --state merged --head "$b" --limit 3 --json number,url,mergedAt \
-               --jq '.[] | "\(.number)\t\(.url // "")\t\(.mergedAt // "")"' 2>/dev/null || true)
+      done < <(govern::branch_prs "$slug" "$b" 2>/dev/null || true)
     done
   done < <(govern::_repos_merge_first)
   return 0

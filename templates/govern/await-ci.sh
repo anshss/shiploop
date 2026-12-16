@@ -3,7 +3,12 @@
 # Prints ONE outcome token; the exit code encodes whether the CI state is VERIFIED:
 #   green   (exit 0) — every check passed.
 #   red     (exit 0) — at least one check failing/cancelled.
-#   pending (exit 0) — checks still running after GOVERN_CI_MAX_TRIES polls.
+#   refused (exit 0) — every failing check is an Actions job GitHub refused before it ran (zero
+#                      steps, no log: billing, a spending limit). An account problem, not a code
+#                      failure; the caller parks naming it instead of reading it as red.
+#   pending (exit 0) — checks still running after GOVERN_CI_MAX_TRIES polls. A check whose bucket
+#                      says pending while its check run carries a conclusion and a completed_at
+#                      counts as finished with that conclusion (govern::ci_state).
 #   none    (exit 0) — VERIFIED checkless: `gh pr checks` was empty for
 #                      GOVERN_CI_NONE_CONSEC consecutive polls AND a SECOND independent
 #                      signal (`gh pr view --json statusCheckRollup`) also came back
@@ -34,22 +39,6 @@ NONE_CONSEC="${GOVERN_CI_NONE_CONSEC:-2}"   # consecutive empties required befor
 ERR_MAX="${GOVERN_CI_ERR_MAX:-3}"           # consecutive gh errors before concluding 'error'
 EXIT_ERROR=3
 
-# Query a PR's check buckets. On success sets REPLY to the JSON array and returns 0.
-# On ANY gh failure to yield parseable JSON, returns 1 (a REAL error) — deliberately NOT
-# conflated with a genuinely-empty '[]', which is the whole point of this fail-closed rewrite.
-fetch_checks() {
-  local out
-  set +e; out="$(gh pr checks "$PR" --repo "$SLUG" --json bucket 2>/dev/null)"; set -e
-  if jq -e . >/dev/null 2>&1 <<<"$out"; then REPLY="$out"; return 0; fi
-  # Some gh versions (e.g. 2.65) exit non-zero with EMPTY stdout for a genuinely CHECKLESS PR,
-  # which is NOT a real gh failure. Distinguish it from an outage via the independent
-  # statusCheckRollup signal: a clean empty rollup -> synthesize an empty bucket array so the
-  # caller's none-path verifies and concludes 'none'. A non-empty or unparseable rollup stays a
-  # hard error (fail closed: a true gh outage fails this call too).
-  if [[ "$(verify_checkless)" == "empty" ]]; then REPLY="[]"; return 0; fi
-  return 1
-}
-
 # Second, independent confirmation that a PR is TRULY checkless. Prints:
 #   empty  — statusCheckRollup came back empty with gh clean → verified no checks.
 #   checks — rollup is NON-empty (checks exist but `pr checks` hasn't registered their
@@ -63,9 +52,16 @@ verify_checkless() {
   if [[ "$len" == "0" ]]; then echo empty; else echo checks; fi
 }
 
+# One snapshot per poll comes from govern::ci_state (lib/facts.sh), the single owner of the CI
+# fact. Its 'error' (gh returned no parseable checks) gets one more look here: some gh versions
+# (e.g. 2.65) exit non-zero with EMPTY stdout for a genuinely CHECKLESS PR, which is not a real gh
+# failure, so a clean empty statusCheckRollup turns it into 'empty' and the none-path verifies it.
+# A non-empty or unparseable rollup stays an error (fail closed: a true gh outage fails this too).
 tries=0; none_seen=0; err_seen=0
 while :; do
-  if ! fetch_checks; then
+  snap="$(govern::ci_state "$REPO" "$PR")"
+  if [[ "$snap" == "error" && "$(verify_checkless)" == "empty" ]]; then snap="empty"; fi
+  if [[ "$snap" == "error" ]]; then
     # gh could not return parseable JSON → genuine error, NOT "no checks". Fail closed.
     err_seen=$((err_seen+1)); none_seen=0
     if [[ "$err_seen" -ge "$ERR_MAX" ]]; then
@@ -75,12 +71,8 @@ while :; do
     sleep "$NONE_GRACE"; continue
   fi
   err_seen=0
-  json="$REPLY"
-  total="$(jq 'length' <<<"$json")"
-  fails="$(jq '[.[]|select(.bucket=="fail" or .bucket=="cancel")]|length' <<<"$json")"
-  pend="$(jq '[.[]|select(.bucket=="pending")]|length' <<<"$json")"
 
-  if [[ "$total" -eq 0 ]]; then
+  if [[ "$snap" == "empty" ]]; then
     none_seen=$((none_seen+1))
     if [[ "$none_seen" -ge "$NONE_CONSEC" ]]; then
       # An empty `gh pr checks` alone is NOT sufficient to auto-merge. Confirm with a
@@ -101,11 +93,12 @@ while :; do
     sleep "$NONE_GRACE"; continue
   fi
   none_seen=0
-  if [[ "$fails" -gt 0 ]]; then echo "red"; exit 0; fi
-  if [[ "$pend" -eq 0 ]]; then echo "green"; exit 0; fi
+  case "$snap" in
+    red|refused|green) echo "$snap"; exit 0 ;;
+  esac
 
   tries=$((tries+1))
   if [[ "$tries" -ge "$MAX" ]]; then echo "pending"; exit 0; fi
-  govern::log "CI pending on $REPO#$PR ($pend pending) — sleeping ${INTERVAL}s (try $tries/$MAX)"
+  govern::log "CI pending on $REPO#$PR — sleeping ${INTERVAL}s (try $tries/$MAX)"
   sleep "$INTERVAL"
 done

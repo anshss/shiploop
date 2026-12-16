@@ -142,7 +142,7 @@ if command -v gh >/dev/null 2>&1; then
     rrepo="${rref%%#*}"; rnum="${rref##*#}"
     rslug="$(govern::repo_slug "$rrepo" 2>/dev/null || true)"
     [[ -n "$rslug" ]] || continue
-    rstate="$(govern::run_bounded 10 gh pr view "$rnum" --repo "$rslug" --json state -q .state 2>/dev/null || true)"
+    rstate="$(govern::pr_state "$rslug" "$rnum" 2>/dev/null || true)"
     case "$rstate" in
       MERGED|CLOSED)
         resolved_csv+="$rtk,"
