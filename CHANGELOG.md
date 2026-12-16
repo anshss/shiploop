@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.20.51 - 2026-12-16
+
+### Changed
+
+**One ticket parser: every reader of the queue goes through lib/tickets.sh, and lint uses the same one.**
+
+- `templates/govern/lib/tickets.sh` owns the `tickets.md` format: one heading rule (fence-aware), one field rule (a bold, bulleted or plain `Label:` form for the known field names; a value runs to the next field, rule or heading), one dependency field (`**Depends on:**`), paths (`**Files:**`, then `**Where:**`), numbering, and the dispatch prompt line. Every reader in the govern scripts and hooks calls it, and `lint-tickets.sh` reports what the same parser sees; 85 inline matchers became 0, and a test fails on a new one. The on-disk format does not change.
+- One locked field writer: `npm run govern:ticket-set -- <N> <Label>` (value on stdin) rewrites only that field of that ticket under the bookkeep lock, aborts when the line delta is not the field's own, then commits and pushes the way filing does.
+- A failed push makes `file-ticket.sh` and `ticket-set.sh` exit non-zero and say the change is unpublished; filing prints no number.
+- Numbering is max(highest heading, `.ticket-seq`) + 1; the commit-subject scan is gone, and landing raises `.ticket-seq` before it deletes a block, so a resolved number never comes back.
+- The "possible duplicate" note goes to the filer on stderr and is no longer written into the ticket body. `govern::ticket_precision`, the last reader of the retired `**Precision:**` field, is deleted, and the bullet-prefixed-field lint fault is gone now that readers read a bulleted field.
+
 ## 1.20.50 - 2026-12-16
 
 ### Changed
