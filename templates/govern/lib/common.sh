@@ -28,6 +28,16 @@ source "$WS_ROOT/scripts/lib/workspace.sh"
 # probes for the function before calling it, so absence degrades to today's always-spawn path.
 [[ -f "$GOVERN_LIB_DIR/pregate.sh" ]] && source "$GOVERN_LIB_DIR/pregate.sh"
 
+# The lock primitive (claim, stale reclaim, wait, release), shared with the worktree registry's
+# slot-allocation lock. A missing lock.sh leaves govern::lock_acquire undefined, and every caller
+# refuses to proceed when it cannot take its lock, so the absence fails loudly rather than unlocked.
+[[ -f "$GOVERN_LIB_DIR/lock.sh" ]] && source "$GOVERN_LIB_DIR/lock.sh"
+
+# Facts about PRs, CI, worktrees and tickets, each with one owner (pr_state, ci_state, pr_head_is,
+# pr_base_is, worktree_busy, ticket_worktree, ticket_resolved). The worktree scripts source the
+# same file directly.
+[[ -f "$GOVERN_LIB_DIR/facts.sh" ]] && source "$GOVERN_LIB_DIR/facts.sh"
+
 # Landed-branch check (squash-merge awareness), shared with the worktree reaper. Same
 # existence guard: a workspace scaffolded before this module shipped simply runs without it.
 [[ -f "$GOVERN_LIB_DIR/landed.sh" ]] && source "$GOVERN_LIB_DIR/landed.sh"
@@ -452,91 +462,6 @@ govern::norm_disposition() { # raw -> canonical|""
   esac
 }
 
-# ── concurrency primitives (safe parallel govern drivers on disjoint tickets) ──
-# mkdir is atomic on POSIX, so an empty dir is a portable mutex. The holder pid is recorded
-# INSIDE the lock dir so stale reclaim is PID-liveness-aware: a lock whose holder is still
-# alive is NEVER stolen, even if its mtime clock-ages past the stale window (a genuine ticket
-# can run > default stale window: worker + await-ci + CI-fix re-dispatch + conflict-resolve).
-# Only when the recorded holder pid is DEAD (crashed driver) or the pid file is missing do
-# we fall back to the mtime stale window as a backstop.
-# Portable mtime in epoch seconds. ONE hardened copy — the `stat -c %Y || stat -f %m` idiom was
-# open-coded in three places, one of which had neither guard below.
-#
-# GNU stat first (Linux, CI), then BSD stat (macOS). Order matters, and BOTH guards are
-# load-bearing: on GNU stat, `stat -f %m file` treats `-f` as --file-system and prints multi-line
-# "File: …" noise on STDOUT while exiting non-zero — so a BSD-first order would "succeed" with
-# garbage on Linux, and even in this order a partial stdout can leak through and be concatenated
-# with the fallback's numeric output, poisoning any arithmetic downstream. Hence: strip non-digits,
-# and default to 0 rather than returning empty (an empty value turns `$(( now - m ))` into a syntax
-# error under `set -e`, which aborts the caller with no message).
-govern::mtime() { # <path> -> epoch seconds, or 0 when unavailable
-  local m; m="$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0)"
-  m="${m//[!0-9]/}"; [[ -n "$m" ]] || m=0
-  printf '%s' "$m"
-}
-# An unavailable mtime (govern::mtime prints 0: the lock was released between the caller's failed
-# mkdir and this check, or is unreadable) must read as age 0. "now minus 0" is decades, which would
-# judge a vanished lock stale and let the caller rm -rf a path another actor has just re-created.
-govern::_lock_age() { # lockdir -> seconds since mtime (0 if absent)
-  local m; m="$(govern::mtime "$1")"
-  [[ "$m" -gt 0 ]] || { echo 0; return 0; }
-  echo $(( $(date +%s) - m ))
-}
-# Read the holder pid recorded inside a claim/bookkeep lock dir. Returns "" when absent
-# (a pre-#pid-liveness lock or a partial write from a killed acquire).
-govern::_lock_holder_read() { # lockdir -> pid|""
-  [[ -f "$1/holder" ]] || return 0
-  tr -dc '0-9' < "$1/holder" 2>/dev/null || true
-}
-# Claim a lock: create the dir, then create its `holder` file with noclobber, which the shell opens
-# O_EXCL. mkdir alone is not trusted as the exclusion point: a mkdir that is not itself exclusive
-# (observed with a Rust coreutils mkdir on a CI runner) can exit 0 for two racers on one path, and
-# both would then hold the lock. Exactly one racer can create the holder file, so exactly one wins; a
-# loser leaves the dir alone (the winner owns it) and reports the lock as held. Returns 0 claimed.
-# The holder file is stamped with the pid of the shell that is claiming, never `$$`: `$$` keeps
-# the top-level ancestor's pid even inside a subshell, so a claim taken by a subshell recorded its
-# still-living ancestor and govern::_lock_holder_dead saw the lock as alive for as long as the
-# ancestor ran. The noclobber-create subshell execs sh, so the recorded pid is that of the process
-# which launched it: the claiming shell's own pid, visible even inside a subshell where `$$`
-# cannot see it. `sh` is used rather than `$BASHPID` because bash 3.2, the system bash on macOS,
-# predates BASHPID and this must run on a stock machine. Consume only by redirection: a command
-# substitution would fork its own transient subshell and stamp that pid, which is dead before the
-# claim is ever checked.
-govern::_lock_stamp_holder() { # lockdir
-  ( set -C; exec sh -c 'echo "$PPID"' > "$1/holder" ) 2>/dev/null || return 1
-  return 0
-}
-govern::_lock_claim() { # lockdir
-  mkdir "$1" 2>/dev/null || return 1
-  govern::_lock_stamp_holder "$1" || return 1
-  return 0
-}
-# Is a lock reclaimable? Yes iff no holder pid is recorded (mtime fallback) OR the recorded
-# pid is dead. Callers gate an mtime-stale reclaim on this so a LIVE holder is never stolen.
-govern::_lock_holder_dead() { # lockdir -> 0 (dead / no holder), 1 (alive)
-  local hpid; hpid="$(govern::_lock_holder_read "$1")"
-  [[ -n "$hpid" ]] || return 0
-  kill -0 "$hpid" 2>/dev/null && return 1 || return 0
-}
-# Remove a stale lock. Two waiters that both judged one lock stale must not both remove it: the
-# second rm -rf would delete the fresh lock the first waiter's successor just claimed. So removal is
-# serialized behind a short-lived `<lock>.reclaim` claim (same exclusive primitive), and the
-# dead-holder and age checks are repeated INSIDE it, against whatever the lock is by then. A waiter
-# that cannot take the reclaim claim returns 1 and goes back to its normal retry. A `.reclaim` left
-# by a reclaimer that died is itself removed once its mtime is readable and older than 60s.
-# Returns 0 when this call removed the stale lock.
-govern::_lock_reclaim() { # lockdir stale_s
-  local lock="$1" stale="$2" rl="$1.reclaim" ret=1 m
-  m="$(govern::mtime "$rl")"
-  if [[ "$m" -gt 0 && $(( $(date +%s) - m )) -gt 60 ]]; then rm -rf "$rl" 2>/dev/null || true; fi
-  govern::_lock_claim "$rl" || return 1
-  if govern::_lock_holder_dead "$lock" && [[ "$(govern::_lock_age "$lock")" -gt "$stale" ]]; then
-    rm -rf "$lock" 2>/dev/null || true
-    ret=0
-  fi
-  rm -rf "$rl" 2>/dev/null || true
-  return "$ret"
-}
 # Parse a YYYY-MM-DD date into epoch seconds, portably across BSD (macOS) and GNU date.
 # Prints the epoch on success; returns 1 (prints nothing) on a malformed/empty date.
 govern::date_to_epoch() { # YYYY-MM-DD -> epoch
@@ -548,34 +473,6 @@ govern::date_to_epoch() { # YYYY-MM-DD -> epoch
   # caller's now-capture (slow under load). GNU date already parses to midnight.
   date -j -f "%Y-%m-%d %H:%M:%S" "$d 00:00:00" +%s 2>/dev/null || date -d "$d" +%s 2>/dev/null
 }
-# Blocking acquire: spin up to timeout_s. Returns 0 acquired, 1 timed out. Caller releases.
-# Reclaims a stale lock ONLY when the recorded holder pid is dead (or missing) AND mtime is
-# past the stale window — never steals from a still-alive holder.
-govern::lock_acquire() { # lockdir [timeout_s=60] [stale_s=300]
-  local lock="$1" timeout="${2:-60}" stale="${3:-300}" waited=0
-  mkdir -p "$(dirname "$lock")" 2>/dev/null || true
-  while ! govern::_lock_claim "$lock"; do
-    if govern::_lock_holder_dead "$lock" && [[ "$(govern::_lock_age "$lock")" -gt "$stale" ]]; then
-      govern::_lock_reclaim "$lock" "$stale" && continue
-    fi
-    sleep 1; waited=$((waited+1)); [[ "$waited" -ge "$timeout" ]] && return 1
-  done
-  return 0
-}
-# Non-blocking try: claim once. Returns 0 claimed, 1 held by a live other holder.
-# Default stale raised to worst-case ticket wall-clock so an unheartbeated long ticket doesn't
-# false-trip; the pid-liveness check above the mtime fallback is the LOAD-BEARING invariant here.
-govern::lock_try() { # lockdir [stale_s=18000]
-  local lock="$1" stale="${2:-18000}"
-  mkdir -p "$(dirname "$lock")" 2>/dev/null || true
-  if govern::_lock_claim "$lock"; then return 0; fi
-  if govern::_lock_holder_dead "$lock" && [[ "$(govern::_lock_age "$lock")" -gt "$stale" ]]; then
-    if govern::_lock_reclaim "$lock" "$stale" && govern::_lock_claim "$lock"; then return 0; fi
-  fi
-  return 1
-}
-# Release: rm -rf (not rmdir) because the lock now holds a `holder` file.
-govern::lock_release() { rm -rf "$1" 2>/dev/null || true; }
 
 # ── Process-tree teardown ─────────────────────────────────────
 # Killing a spawned process tree (Stop / SIGTERM) can leave a child process (and any grandchildren
