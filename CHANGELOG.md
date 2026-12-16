@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.20.49 - 2026-12-16
+
+### Changed
+
+**Hooks report facts to the advisor instead of blocking it; only a worker spawning a worker stays a deny.**
+
+- `router-posture-guard.sh` keeps one deny, a worker spawning a worker, decided from the payload. The VERIFY-FILTER deny and its command rewrite, the proposal-gate, dispatch-gate and ticket-route denies are gone. The unwrapped-runner advisory now reads the command word of each pipeline stage, so quoted text, heredoc bodies and `echo`/`printf` payloads never match, `npm run [-s|--prefix <dir>] vf` counts as wrapped, and output already bounded by `tail`/`head`/`grep`/`wc` or redirected to a file is silent. On a worker spawn the hook reuses or cuts a packet whatever the verdict and puts the verdict and packet path in context, without the ticket blocks.
+- `advisor-steer-guard.sh` never denies; it reports how many steers a worker has had this session. `GOVERN_STEER_CAP` is gone.
+- The Stop checkpoint in `ticket-sweep-reminder.sh` blocks only on facts in the session's own transcript (a `tickets.md` write, `file-ticket.sh`, `govern:resolve`, `govern:ship`, `gh pr create`, or a resolved report for a worker this session spawned whose ticket is still open), once per fact, judged by a state key and by the transcript itself so a resumed session does not repeat it. Lint faults and validation notes ride in that block only when present and only for tickets the session touched. Another session's commit or a pull no longer trips it: the shared-workspace fingerprint and `session-snapshot.sh` are deleted.
+- `agent-progress-guard.sh` keeps only the background-wait hold; the STALL/LOOP/ERRORS block, `govern::early_abort_*` and their knobs are deleted.
+- `pre-dispatch-check.sh`: a ticket missing from origin/main and hub-ahead drift are warnings and dispatch proceeds; a verdict the spawn hook recomputes records nothing a second time.
+- `rules-on-touch.sh` decides search-only per command segment, so a compound read-only command fires no pack.
+- `govern::is_operator_prompt` (in `lib/common.sh`, for workspace-local routers too) keeps prompt routers silent on task-notification turns. The inline-work warning no longer fires inside subagents. When a model profile's role model is capped by the session model, the child-usage line says so.
+- The seed `tickets.md` has no numbered example ticket; the field list is an HTML comment. The reminder banner names the one dispatch procedure.
+
 ## 1.20.48 - 2026-12-16
 
 ### Changed
