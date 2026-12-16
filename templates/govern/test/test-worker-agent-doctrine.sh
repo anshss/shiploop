@@ -1,7 +1,7 @@
 # Drift guard for the worker (`.claude/agents/worker.md`).
 #
 # worker.md IS the worker doctrine: one file, no companion prompt to read, no second copy to drift
-# (worker-retry.md is generated from it, see test-worker-retry-generated.sh). Cases below pin what a
+# (worker-retry.md is generated from it, see test-retry-agents-generated.sh). Cases below pin what a
 # worker must be told, and fail on the claims that stopped being true: a consult budget that always
 # denied, a prompt file nothing fills in, a packet that no longer carries doctrine.
 #

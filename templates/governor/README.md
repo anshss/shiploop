@@ -345,7 +345,7 @@ the type runs on the profile's model for its role, capped at the session's own m
 - **`worker`** (sonnet): one `## #N` ticket end to end, in its own workspace worktree, stopping at
   PR-open plus the structured JSON report. `worker.md` is the whole worker doctrine, and the dispatch
   packet adds only the per-ticket data. `worker-retry` (the retry on the family's top model) is
-  generated from it by `tools/gen-worker-retry.sh` in the hub, so the two never drift. A worker asks
+  generated from it by `tools/gen-retry-agents.sh` in the hub, so the two never drift. A worker asks
   the advisor a question with a plain `SendMessage` and stops until the reply arrives.
 - **`lookup`** (haiku): a single-fact question, where something is defined, what a value is, which
   file imports what. Contract: answer only the question asked, max 15 lines, cite `file:line`, never
