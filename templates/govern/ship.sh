@@ -100,8 +100,8 @@ authoritative_tickets_file() {
 ticket_heading() { # N -> heading text, "" (exit 0) when the ticket isn't in the authoritative queue
   local n="$1" file
   file="$(authoritative_tickets_file)"
-  grep -m1 -E "^##[[:space:]]+#$n([^0-9]|\$)" "$file" 2>/dev/null \
-    | sed -E "s/^##[[:space:]]+#${n}[[:space:]]*(—|-|,)?[[:space:]]*//" || true
+  govern::ticket_title "$n" "$file"
+  return 0
 }
 # A ticket number must never survive into a git commit message (unlike a PR, a pushed commit can't
 # be edited after the fact), so strip every named ticket's "#N" out of caller-supplied --title/--body

@@ -227,11 +227,9 @@ in parallel. A bare `<N>` with no comma and no other args gets the single-line v
 Every existing gate still runs once per named ticket (a `skip`/`refuse` drops that member out of its
 batch, never the rest), then the plan is checked mechanically: no two members in a dependency
 relation share a batch (either direction), every member resolves to the same sub-repo, batch size is
-at most `GOVERN_GROUP_MAX` (default 6), and a batch with NO measured path shared across any pair of
-its members (an "unrelated" tiny batch) may only carry `stated`-precision members naming 1-2 measured
-files each. A member failing a check is dropped and named with its reason; the mechanical checks
-never try to confirm "same code area" for a batch that DOES share a path, that judgment is the
-advisor's, trusted. The final `plan:` line names exactly what survived, per batch.
+at most `GOVERN_GROUP_MAX` (default 6). A member failing a check is dropped and named with its
+reason; the mechanical checks never try to confirm "same code area", that judgment is the advisor's,
+trusted. The final `plan:` line names exactly what survived, per batch.
 
 `dispatch-packet.sh <N>[,<N>...]` then creates the worktree (same code path as `worktree:new`) and
 writes `<worktree>/.dispatch-packet.md`: every named ticket's block verbatim, recorded gotchas for

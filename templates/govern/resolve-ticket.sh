@@ -712,7 +712,7 @@ fi
 #    be visible where the advisor reads, not only in a log line). Group reports carry lessonPatch
 #    once (the primary ticket's landing call), so this runs exactly once per resolve, keyed on $N. ──
 if [[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" == "true" ]]; then
-  _lesson_title="$(grep -m1 -E "^##[[:space:]]+#$N([^0-9]|\$)" "$TICKETS_FILE" 2>/dev/null     | sed -E "s/^##[[:space:]]+#$N[[:space:]]*(—|-)?[[:space:]]*//" || true)"
+  _lesson_title="$(govern::ticket_title "$N" "$TICKETS_FILE")"
   if ! printf '%s' "$report" | "$DIR/lesson-route.sh" "$N" ${_lesson_title:+--title "$_lesson_title"}; then
     echo "resolve-ticket #$N: LESSON ROUTING FAILED (nothing landed; the queue block and booking are unaffected). The refusal is printed above: fix the report's lessonPatch and re-run resolve with --no-merge, or apply the lesson by hand." >&2
   fi

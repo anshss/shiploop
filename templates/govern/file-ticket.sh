@@ -36,6 +36,8 @@
 # git repo (tests / offline), in which case the append is left on disk like the legacy path.
 # Exit 12: in commit mode, queue/tickets.md already has uncommitted changes this script did not make
 # (govern::queue_foreign_changes; GOVERN_QUEUE_FOREIGN_GUARD=0 disables the check). Nothing is appended.
+# Exit 10: the push to origin/main failed after its retries. The ticket is committed on local main
+# but UNPUBLISHED, no number is printed, and stderr says how to reconcile.
 #
 # NOTHING in this script may exit silently: an ERR trap names the failing line and cause, and one
 # EXIT trap reports any exit that filed nothing (forcing it non-zero) — a silent no-op is not
@@ -78,44 +80,26 @@ title="${1:?ticket title required (arg 1)}"
 sev="${2:-Medium}"
 body="$(cat)"
 [[ -n "${body//[[:space:]]/}" ]] || govern::die "ticket body required on stdin"
-# Field markers are line-anchored: every extractor that reads one (govern::ticket_proposal,
-# the severity regex) anchors on line start, so a
-# bullet-prefixed marker (`- **Proposed solution:**`) was invisible to all of them, and a
-# fully-specified ticket read back as "no proposed solution" through the pre-dispatch gate. The
-# extractors stay STRICT; the filer normalizes instead: strip the bullet, keep the marker, so the
-# stored file is always in the canonical form the extractors see. Only labels a strict reader
-# consumes are normalized (GOVERN_STRICT_FIELD_LABELS): a prose bullet with a bold label stays a
-# bullet. lint-tickets.sh backstops the stored file against hand-edits and older filers
-# (govern::bullet_prefixed_fields).
-_ft_has_bullet_field=0
-while IFS= read -r _ft_line || [[ -n "$_ft_line" ]]; do
-  [[ "$_ft_line" =~ $GOVERN_FIELD_MARKER_BULLET_RE ]] && { _ft_has_bullet_field=1; break; }
-done <<< "$body"
-if [[ "$_ft_has_bullet_field" -eq 1 ]]; then
-  govern::log "file-ticket: de-bulleted bullet-prefixed field marker(s) to the canonical line-anchored form"
-  body="$(printf '%s\n' "$body" | awk -v re="$GOVERN_FIELD_MARKER_BULLET_RE" '
-    $0 ~ re { sub(/^[[:space:]]*[-*][[:space:]]+/, "") }
-    { print }
-  ')"
-fi
 # The emitter owns the `**Severity:**` field (it is arg 2 here), so strip any copy the caller also
 # put in the body: callers routinely open a body with `**Severity:** High — <rationale>`; that
 # shipped a SECOND field on open tickets, and whatever renders the ticket reads the FIRST, so the
 # second is invisible dead text that can disagree with it. Any rationale is preserved as prose:
-# only the marker is dropped, never the sentence after it. Line-anchored via
-# GOVERN_SEVERITY_FIELD_RE, so a backticked or mid-sentence mention of the field is untouched.
+# only the marker is dropped, never the sentence after it. Line-anchored via the module's field rule
+# (govern::ticket_label_re), so a backticked or mid-sentence mention of the field is untouched.
 # Detection runs in pure bash (line-by-line `[[ =~ ]]`), never a body piped into a quiet-mode grep:
 # such a consumer exits at its first match, and on a body past the pipe buffer that SIGPIPEs the
 # still-writing producer under `set -o pipefail` — silently skipping the strip on precisely the
 # large bodies most likely to carry the field. The awk pipes below are unaffected: awk never exits
 # before EOF here, so it can't close the pipe on its producer.
+_ft_sev_re="$(govern::ticket_label_re Severity)"
 _ft_has_sev_field=0
 while IFS= read -r _ft_line || [[ -n "$_ft_line" ]]; do
-  [[ "$_ft_line" =~ $GOVERN_SEVERITY_FIELD_RE ]] && { _ft_has_sev_field=1; break; }
+  [[ "$_ft_line" =~ $_ft_sev_re ]] && { _ft_has_sev_field=1; break; }
 done <<< "$body"
 if [[ "$_ft_has_sev_field" -eq 1 ]]; then
   govern::log "file-ticket: body carried its own \`**Severity:**\` field — the emitter writes that field, so the marker is stripped and any rationale kept as prose"
-  body="$(printf '%s\n' "$body" | awk -v re="$GOVERN_SEVERITY_FIELD_RE" '
+  body="$(printf '%s\n' "$body" | _GV_RE="$_ft_sev_re" awk '
+    BEGIN { re = ENVIRON["_GV_RE"] }
     $0 ~ re {
       sub(re, "")                                    # drop the field marker
       sub(/^[[:space:]]*/, "")
@@ -135,7 +119,7 @@ fi
 # Filing is not specifying: the advisor fills this in AT DISPATCH TIME, after reading the ticket,
 # never at filing time — so every newly filed ticket carries the placeholder, not a guess. The
 # sentinel text ("(advisor: fill in before dispatch") is what govern::ticket_proposal
-# (lib/common.sh) recognises as "still unfilled," so an untouched placeholder reads as NO proposal
+# (lib/tickets.sh) recognises as "still unfilled," so an untouched placeholder reads as NO proposal
 # to the pre-dispatch gate rather than as one.
 #
 # A body that already carries its own `**Proposed solution` field gets NO proposal placeholder:
@@ -144,9 +128,9 @@ fi
 # unfilled placeholder reads as absent there, so the duplicate would turn a gate-passing body into
 # a ticket the gate refuses at dispatch. Detection reuses the pure-bash line scan of the Severity
 # strip above (never a body piped into a quiet-mode grep: the consumer's early exit SIGPIPEs the
-# producer on exactly the large bodies most likely to carry the field), and the header regex is the
-# same one govern::ticket_proposal matches, so what files as "has its own" is what the gate reads.
-_ft_proposed_re='^\*\*Proposed solution[^A-Za-z]'
+# producer on exactly the large bodies most likely to carry the field), and the label regex is the
+# module's own, so what files as "has its own" is what the gate reads.
+_ft_proposed_re="$(govern::ticket_label_re 'Proposed solution')"
 _ft_has_prop=0
 while IFS= read -r _ft_line || [[ -n "$_ft_line" ]]; do
   [[ "$_ft_line" =~ $_ft_proposed_re ]] && _ft_has_prop=1
@@ -169,7 +153,7 @@ BK_LOCK="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
 # any exit, zero or not, as a failed filing and says so.
 govern::_ft_verify_appended() { # $1 = allocated number
   local n="$1" heads
-  heads="$(grep -cE "^## #$n[[:space:]]" "$TICKETS_FILE" 2>/dev/null || true)"
+  heads="$(govern::ticket_heading_count "$n" "$TICKETS_FILE")"
   [[ "$heads" == "1" ]] || govern::die "file-ticket: append verification FAILED — $TICKETS_FILE holds $heads headings matching '## #$n' (expected exactly 1). NOTHING was filed under that number."
   ft_filed="$n"
   govern::log "file-ticket: filed #$n — '$title' [$sev], $(printf '%s\n' "$body" | wc -l | tr -d ' ') body lines appended to $TICKETS_FILE"
@@ -224,13 +208,12 @@ fi
 # allocator to skip re-acquiring it), then append the block.
 n="$(GOVERN_BOOKKEEP_LOCK_HELD=1 govern::next_ticket_number "$TICKETS_FILE")"
 
-# Cheap word-overlap duplicate flag — NEVER blocks filing, purely advisory. Confirmed gap: zero
-# dedup existed before this (only collision-safe numbering + a heading-collision lint), which is
-# exactly how two tickets got filed for the identical root cause before, needing a manual supervisor
-# merge. Tokenize the new title and every existing `## #N — Title` heading
-# (lowercase, non-alnum stripped, short/stopword tokens dropped); if over half the new title's
-# words already appear in one existing heading, prepend a `⚠ possible duplicate of #M` marker to
-# the body — read-only against TICKETS_FILE, no lock/append semantics touched.
+# Cheap word-overlap duplicate flag: NEVER blocks filing, purely advisory, and printed to the filer
+# rather than written into the ticket (a marker in the body outlives the question it raised and
+# reads as part of the ticket to every later reader). Tokenize the new title and every existing
+# ticket title (lowercase, non-alnum stripped, short/stopword tokens dropped); if over half the new
+# title's words already appear in one existing title, the filer is told which. Read-only against
+# TICKETS_FILE, no lock/append semantics touched.
 govern::_dup_title_words() { # title -> sorted unique lowercase words, len>2, common stopwords dropped
   printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '\n' \
     | awk 'length($0)>2 && !/^(the|and|for|with|from|this|that|into|onto|over|your|have|does|when|only|ever|never|both)$/' \
@@ -253,23 +236,9 @@ govern::_dup_scan() { # $1 = label prefix (""|"parked "|"previously-filed "), $2
   done <<< "$stream"
   return 0
 }
-govern::_dup_headings() { # $1 = queue file -> "<num>\t<title>" stream
-  grep -E '^##[[:space:]]+#[0-9]+[[:space:]]*[—-]' "$1" 2>/dev/null \
-    | sed -E 's/^##[[:space:]]+#([0-9]+)[[:space:]]*[—-][[:space:]]*/\1\t/' || true
-}
-# Path overlap: the same file named in the new ticket's Where line and an open ticket's Where line
+# Path overlap: the same file named in the new ticket's Where field and an open ticket's Where field
 # is a duplicate signal even when the titles share no words. A path is a token with a slash and a
 # file extension; echoes "#M (both name <path>)" on the first open ticket sharing one.
-govern::_dup_where_blocks() { # stdin: text -> "<num>\t<Where field joined on spaces>" per ticket (num 0 before any heading)
-  awk 'BEGIN { num=0; inw=0 }
-    function flush() { if (inw) { print num "\t" blk; inw=0 } }
-    /^##[[:space:]]+#[0-9]+/ { flush(); match($0, /#[0-9]+/); num=substr($0, RSTART+1, RLENGTH-1); next }
-    /^##[[:space:]]/ || /^---[[:space:]]*$/ { flush(); next }
-    /^[[:space:]]*(\*\*)?Where:/ { flush(); inw=1; blk=$0; next }
-    inw && (/^[[:space:]]*\*\*[^*]+:\*\*/ || /^[A-Z][A-Za-z -]{0,30}:/) { flush(); next }
-    inw { blk = blk " " $0 }
-    END { flush() }'
-}
 govern::_dup_paths_in() { # stdin: text -> sorted unique paths
   grep -oE '[A-Za-z0-9_.~@-]+(/[A-Za-z0-9_.@~-]+)+\.[A-Za-z0-9]+' | sort -u || true
 }
@@ -280,16 +249,16 @@ govern::_dup_path_scan() { # $1 = queue file, $2 = the new ticket's paths
     [[ -n "$hnum" ]] || continue
     shared="$(comm -12 <(printf '%s\n' "$2") <(printf '%s\n' "$wline" | govern::_dup_paths_in) | sed -n 1p)"
     if [[ -n "$shared" ]]; then printf '#%s (both name %s)' "$hnum" "$shared"; return 0; fi
-  done <<< "$(govern::_dup_where_blocks < "$1")"
+  done <<< "$(govern::ticket_field_values Where "$1")"
   return 0
 }
 dup_of=""
 new_words="$(govern::_dup_title_words "$title")"
 new_count="$(printf '%s\n' "$new_words" | grep -c . || true)"
 if [[ "$new_count" -gt 0 ]]; then
-  [[ -f "$TICKETS_FILE" ]] && dup_of="$(govern::_dup_scan '' "$(govern::_dup_headings "$TICKETS_FILE")")"
+  [[ -f "$TICKETS_FILE" ]] && dup_of="$(govern::_dup_scan '' "$(govern::ticket_titles "$TICKETS_FILE")")"
   [[ -z "$dup_of" && -f "$TICKETS_PARKED_FILE" ]] \
-    && dup_of="$(govern::_dup_scan 'parked ' "$(govern::_dup_headings "$TICKETS_PARKED_FILE")")"
+    && dup_of="$(govern::_dup_scan 'parked ' "$(govern::ticket_titles "$TICKETS_PARKED_FILE")")"
   if [[ -z "$dup_of" ]] && git -C "$commit_dir" rev-parse --git-dir >/dev/null 2>&1; then
     # Closed-ticket ledger, for free: every ticket ever filed left a commit subject behind, and
     # numbers are monotonic so a hit is unambiguous even though the block itself was deleted.
@@ -301,23 +270,24 @@ if [[ "$new_count" -gt 0 ]]; then
   fi
 fi
 if [[ -z "$dup_of" && -f "$TICKETS_FILE" ]]; then
-  dup_of="$(govern::_dup_path_scan "$TICKETS_FILE" "$(printf '%s\n' "$body" | govern::_dup_where_blocks | cut -f2- | govern::_dup_paths_in)")"
+  dup_of="$(govern::_dup_path_scan "$TICKETS_FILE" "$(govern::block_field Where full <<<"$body" | govern::_dup_paths_in)")"
 fi
+dup_note=""
 if [[ -n "$dup_of" ]]; then
-  govern::log "file-ticket: new ticket #$n overlaps existing $dup_of — flagging as a possible duplicate (still filing)"
-  body="⚠ possible duplicate of $dup_of — read that entry before working this one, and merge into it rather than working both. A \`parked\`/\`previously-filed\` hit is NOT in the live queue: look in the parked tickets file, or \`git log -S'## #N' -- <tickets-file>\` for a ticket already resolved and deleted.
-
-$body"
+  dup_note="file-ticket: #$n looks like a possible duplicate of $dup_of (filed anyway). Read that entry, and merge one into the other rather than working both. A \`parked\`/\`previously-filed\` hit is NOT in the live queue: look in the parked tickets file, or \`git log -S'## #N' -- <tickets-file>\` for a ticket already resolved and deleted."
 fi
 
 printf '\n## #%s — %s\n\n**Severity:** %s\n%s\n%s\n---\n' "$n" "$title" "$sev" "$body" "$proposal_block" >> "$TICKETS_FILE"
 govern::_ft_verify_appended "$n"
+[[ -z "$dup_note" ]] || printf '%s\n' "$dup_note" >&2
 
 # Commit tickets.md + .ticket-seq and CAS-push to origin/main with rebase-retry, so the filed ticket
 # can never be left uncommitted (and thus clobbered by a concurrent land-resolution.sh run). Mirrors
-# land-resolution.sh's step-4/5. pathspec-scoped commit — never sweeps up unrelated staged changes. Guarded + non-fatal:
-# no-op outside a git repo (tests/offline; append stays on disk), commits locally but skips the push
-# under GOVERN_NO_PUSH=1 / no origin.
+# land-resolution.sh's step-4/5. pathspec-scoped commit — never sweeps up unrelated staged changes.
+# No-op outside a git repo (tests/offline; append stays on disk), commits locally but skips the push
+# under GOVERN_NO_PUSH=1 / no origin. A push that still fails after the retries exits 10 and prints no
+# number: the ticket is committed locally but origin/main does not carry it, so a dispatch (which
+# re-verifies against origin/main) would read it as missing.
 if git -C "$commit_dir" rev-parse --git-dir >/dev/null 2>&1; then
   ( cd "$commit_dir"
     git add -- "$(basename "$TICKETS_FILE")" >/dev/null 2>&1 || true
@@ -334,20 +304,20 @@ if git -C "$commit_dir" rev-parse --git-dir >/dev/null 2>&1; then
       # pushed), rebase our append-only commit onto the new origin/main and retry — a LOOP, not a
       # single try, so two+ racers can't exhaust one retry and leave our append unpushed. The append
       # is at end-of-file and the seq bump is monotonic, so the rebase replays cleanly. NEVER
-      # force-push; exhausting all retries logs one clear reconcile message.
+      # force-push.
       pushed=0
       for _attempt in 1 2 3 4 5; do
         if git push origin HEAD:main >/dev/null 2>&1; then pushed=1; break; fi
         git pull --rebase origin main >/dev/null 2>&1 || { git rebase --abort >/dev/null 2>&1 || true; break; }
       done
       if [[ "$pushed" != "1" ]]; then
-        govern::log "file-ticket #$n: push to origin/main failed after 5 rebase-retries — local main now ahead/diverged; reconcile ('git pull --rebase origin main && git push'). The ticket IS committed locally, so it is not lost."
+        printf '[govern ERROR] file-ticket: #%s is UNPUBLISHED: committed on local main, but the push to origin/main failed after 5 rebase-retries, so origin/main does not carry it and a dispatch reads it as missing. Reconcile (git pull --rebase origin main && git push) before using the number.\n' "$n" >&2
+        exit 10
       fi
-    fi )
+    fi ) || exit $?
 fi
 
-# Report a stored-file fault (duplicate heading, second Severity, bullet-prefixed field, number above
-# the seq file) the moment it is written, so it is read at the filing and not at the end of a session.
+# Report a stored-file fault (duplicate heading, second Severity, number above the seq file) the moment it is written, so it is read at the filing and not at the end of a session.
 if [[ -x "$DIR/lint-tickets.sh" ]]; then
   lint_faults="$("$DIR/lint-tickets.sh" "$TICKETS_FILE" 2>/dev/null | tr '\n' ';' || true)"
   [[ -z "$lint_faults" ]] || govern::log "file-ticket: tickets.md lint faults: ${lint_faults%;}"

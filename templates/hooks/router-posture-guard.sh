@@ -322,16 +322,17 @@ if [ "$tool_name" = "Agent" ]; then
   # Item-shaped NAME/DESCRIPTION: a short slug carrying its own ticket reference (t1004,
   # ticket-955, w973, t920-fix). Anchored to the WHOLE field; `{2,}` floors t/w names at two digits.
   item_shape_re='^(t[0-9]{2,}|w[0-9]{2,}|ticket-?[0-9]+)(-[a-zA-Z0-9-]+)?$'
-  # The dispatch-packet contract clause, verbatim at the START of the prompt: "Resolve #12, #14."
-  contract_re='^[Rr]esolve #[0-9]+(, #[0-9]+)*\.'
+  # The ticket format's module owns the dispatch prompt line ("Resolve #12, #14. Read your packet
+  # at ..."): this spawn hook is the one reader of it, through govern::prompt_tickets.
+  tickets_lib="$SELF_ROOT/scripts/govern/lib/tickets.sh"
+  [ -f "$tickets_lib" ] || tickets_lib="$SELF_ROOT/govern/lib/tickets.sh"
+  # shellcheck source=/dev/null
+  [ -f "$tickets_lib" ] && source "$tickets_lib" 2>/dev/null
   resolve_tnum() { # -> ticket number(s) this Agent call is about, one per line, "" if none
-    local t contract
-    contract="$(grep -oE "$contract_re" <<< "$probe" 2>/dev/null | sed -n '1p' || true)"
-    if [ -n "$contract" ]; then
-      grep -oE '#[0-9]+' <<< "$contract" | tr -d '#'
-      return
+    local t=""
+    if declare -F govern::prompt_tickets >/dev/null 2>&1; then
+      t="$(govern::prompt_tickets "$probe" 2>/dev/null || true)"
     fi
-    t="$(grep -oE '#[0-9]+' <<< "$probe_lc_noPR" 2>/dev/null | sed -n '1p' | tr -d '#' || true)"
     if [ -z "$t" ]; then
       t="$(grep -oEi '^(t|w|ticket-?)[0-9]+' <<< "$agent_name"$'\n'"$agent_desc" 2>/dev/null \
              | grep -oE '[0-9]+' | sed -n '1p' || true)"
@@ -380,13 +381,13 @@ if [ "$tool_name" = "Agent" ]; then
             done <<< "$(printf '%s' "$dp_picker" | tr '|' '\n')"
           fi
         fi
-        dp_packet="$(printf '%s' "$agent_prompt" | grep -oE '[^[:space:]]*\.dispatch-packet\.md' | sed -n '1p' || true)"
+        dp_packet="$(govern::prompt_packet "$agent_prompt" 2>/dev/null || true)"
         dp_fresh=0
         if [ -n "$dp_packet" ] && [ -f "$dp_packet" ]; then
           dp_fresh=1
-          dp_head="$(sed -n -E 's/^# Dispatch packet for (.*)$/\1/p' "$dp_packet" | sed -n '1p')"
+          dp_pnums=" $(govern::packet_tickets "$dp_packet" 2>/dev/null | tr '\n' ' ')"
           for dp_n in $dp_nums; do
-            case ", ${dp_head}," in *", #${dp_n},"*) ;; *) dp_fresh=0 ;; esac
+            case "$dp_pnums" in *" ${dp_n} "*) ;; *) dp_fresh=0 ;; esac
           done
           dp_created="$(sed -n -E '1s/^<!-- GOVERN:PACKET-CREATED ([0-9]+) -->$/\1/p' "$dp_packet")"
           [ -n "$dp_created" ] || dp_created="$(stat -c %Y "$dp_packet" 2>/dev/null || stat -f %m "$dp_packet" 2>/dev/null || echo 0)"
@@ -444,7 +445,8 @@ ${dp_verdict}"
   ticket_block_exists() { # <N> -> rc 0 if "## #<N>" heads a block in tickets_file
     local n="$1"
     [ -n "$n" ] && [ -f "$tickets_file" ] || return 1
-    grep -qE "^##[[:space:]]+#${n}([^0-9]|\$)" "$tickets_file" 2>/dev/null
+    declare -F govern::ticket_exists >/dev/null 2>&1 || return 1
+    govern::ticket_exists "$n" "$tickets_file"
   }
   # Word boundaries exclude `/` `.` `-` `_` on purpose: `queue/tickets.md`, `ticket-<N>` and
   # `GOVERN_MAX_TICKETS` are identifiers being cited, not tickets being dispatched.

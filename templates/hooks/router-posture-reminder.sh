@@ -90,9 +90,10 @@ ticket_clause='Ticket work the operator asked for goes to a worker, one per tick
 
 # --- best-effort proposal lookup: extract the prompt via python3 (handles embedded
 #     quotes and newlines the sed `get()` helper above can't -- same reason
-#     router-posture-guard.sh parses its own payload with python3), find a ticket
-#     number that ISN'T a "PR #NNN" reference (a PR number is never a ticket
-#     reference), and check govern::ticket_proposal for it via the shared CLI wrapper. ---
+#     router-posture-guard.sh parses its own payload with python3), take its ticket number from
+#     lib/tickets.sh (govern::spawn_tickets: the packet's `## Ticket #N` headings when the prompt
+#     names a packet, else the prompt line, never a "PR #NNN" reference), and check
+#     govern::ticket_proposal for it via the shared CLI wrapper. ---
 if command -v python3 >/dev/null 2>&1; then
   prompt="$(printf '%s' "$payload" | python3 -c '
 import sys, json
@@ -102,17 +103,19 @@ except Exception:
     sys.exit(0)
 print(d.get("prompt") or "")
 ' 2>/dev/null)"
-  if [ -n "$prompt" ]; then
-    prompt_lc="$(printf '%s' "$prompt" | tr '[:upper:]' '[:lower:]')"
-    pr_ref_re='(^|[^[:alnum:]])(pr|pull[[:space:]]+request)[[:space:]]*#[0-9]+'
-    prompt_lc_noPR="$(printf '%s' "$prompt_lc" | sed -E "s/$pr_ref_re/ /g")"
-    tnum="$(printf '%s' "$prompt_lc_noPR" | grep -oE '#[0-9]+' 2>/dev/null | sed -n '1p' | tr -d '#' || true)"
+  # Dual-layout resolve (same as ticket-sweep-reminder.sh beside this file):
+  # scaffolded workspace has hooks at <root>/scripts/, govern at
+  # <root>/scripts/govern/; the hub template repo has hooks at templates/hooks/,
+  # govern at templates/govern/ (one level up, not under scripts/).
+  SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  tickets_lib="$SELF_ROOT/scripts/govern/lib/tickets.sh"
+  [ -f "$tickets_lib" ] || tickets_lib="$SELF_ROOT/govern/lib/tickets.sh"
+  tnum=""
+  if [ -n "$prompt" ] && [ -f "$tickets_lib" ]; then
+    # shellcheck source=/dev/null
+    source "$tickets_lib" 2>/dev/null
+    tnum="$(govern::spawn_tickets "$prompt" 2>/dev/null | sed -n '1p' || true)"
     if [ -n "$tnum" ]; then
-      # Dual-layout resolve (same as ticket-sweep-reminder.sh beside this file):
-      # scaffolded workspace has hooks at <root>/scripts/, govern at
-      # <root>/scripts/govern/; the hub template repo has hooks at templates/hooks/,
-      # govern at templates/govern/ (one level up, not under scripts/).
-      SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
       prop_sh="$SELF_ROOT/scripts/govern/ticket-proposal.sh"
       [ -f "$prop_sh" ] || prop_sh="$SELF_ROOT/govern/ticket-proposal.sh"
       source "$SELF_ROOT/scripts/lib/workspace.sh" 2>/dev/null \
@@ -124,7 +127,7 @@ print(d.get("prompt") or "")
       tickets_file="$tickets_root/queue/tickets.md"
       if [ -f "$prop_sh" ] && [ -n "$tickets_root" ] && [ -f "$tickets_file" ]; then
         prop_out="$(bash "$prop_sh" "$tnum" "$tickets_file" 2>/dev/null || true)"
-        if [ -z "$prop_out" ] && grep -qE "^##[[:space:]]+#${tnum}([^0-9]|\$)" "$tickets_file" 2>/dev/null; then
+        if [ -z "$prop_out" ] && govern::ticket_exists "$tnum" "$tickets_file"; then
           ticket_clause="#${tnum} has no \`**Proposed solution:**\` yet."
         fi
       fi

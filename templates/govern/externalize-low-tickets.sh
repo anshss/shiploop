@@ -196,8 +196,8 @@ has_internal_refs() { # text -> 0 if it contains a foreign #N or a commit hash
   grep -qE '#[0-9]+|commit `?[0-9a-f]{7}|`[0-9a-f]{7,40}`' <<< "$1"
 }
 
-# All `## #N` ticket numbers currently in a file, one per line.
-block_ids() { grep -oE '^## #[0-9]+' "$1" 2>/dev/null | grep -oE '[0-9]+'; }
+# All ticket numbers currently in a file, one per line.
+block_ids() { govern::ticket_numbers "$1"; }
 
 # ════════════════════════════════════════════════════════════════════════════
 # STAGE — move eligible candidates into the review queue, then file/refresh the ONE questionnaire.
@@ -207,7 +207,7 @@ do_stage() {
   while IFS= read -r N; do [[ -n "$N" ]] && cands+=("$N"); done < <(govern::externalize_candidates "$TICKETS_FILE")
 
   for N in "${cands[@]+"${cands[@]}"}"; do
-    grep -qE "^## #$N([^0-9]|\$)" "$TICKETS_FILE" || continue
+    govern::ticket_exists "$N" "$TICKETS_FILE" || continue
     if [[ "$DRY" -eq 1 ]]; then
       govern::log "[dry] would STAGE #$N -> $EXTERNALIZE_REVIEW_FILE (out of tickets.md)"
       moved=$((moved+1)); continue
@@ -237,11 +237,10 @@ do_stage() {
     return 0
   fi
   # Build the ticket list "#N — Title" for the question body.
-  local listing anchor h
+  local listing anchor
   anchor="${staged[0]}"
   listing="$(for sn in "${staged[@]}"; do
-    h="$(grep -m1 -E "^## #$sn([^0-9]|\$)" "$EXTERNALIZE_REVIEW_FILE" || true)"
-    printf '#%s — %s; ' "$sn" "${h#*— }"
+    printf '#%s — %s; ' "$sn" "$(govern::ticket_title "$sn" "$EXTERNALIZE_REVIEW_FILE")"
   done)"
   if [[ "$DRY" -eq 1 ]]; then
     govern::log "[dry] would file ONE externalize-review escalation listing ${#staged[@]} staged ticket(s): $listing"
@@ -269,15 +268,17 @@ do_approve() {
     return 0
   fi
   for N in "${ids[@]}"; do
-    local heading title body
-    heading="$(grep -m1 -E "^## #$N([^0-9]|\$)" "$EXTERNALIZE_REVIEW_FILE" || true)"
-    [[ -n "$heading" ]] || continue
-    title="${heading#*— }"
-    body="$(awk -v n="$N" '
-      $0 ~ ("^## #" n "([^0-9]|$)") { grab=1; next }
-      grab && /^---[[:space:]]*$/ { exit }
-      grab { print }
-    ' "$EXTERNALIZE_REVIEW_FILE" | grep -v '^\*\*Ref:\*\*' | grep -v '^\*\*Externalize:\*\*')"
+    local title body
+    govern::ticket_exists "$N" "$EXTERNALIZE_REVIEW_FILE" || continue
+    title="$(govern::ticket_title "$N" "$EXTERNALIZE_REVIEW_FILE")"
+    # The issue body: the block after its heading, up to its first `---` rule, without the internal
+    # Ref and Externalize fields.
+    body="$(govern::ticket_block "$N" "$EXTERNALIZE_REVIEW_FILE" | govern::tickets_scan - | awk -F'\t' "$_GOVERN_TICKET_RAW_AWK"'
+      $2 == "H" { next }
+      $2 == "R" { done = 1 }
+      done { next }
+      ($2 == "F" || $2 == "V") && ($3 == "Ref" || $3 == "Externalize") { next }
+      { print raw() }')"
 
     # Partial-failure heal: the issue was filed on a prior run but its block never left the queue.
     if already_externalized "$N"; then
@@ -346,7 +347,7 @@ do_move_back() {
   [[ -n "$ids" ]] || { govern::log "externalization move-back: no ids given — nothing to do"; return 0; }
   for N in $ids; do
     [[ "$N" =~ ^[0-9]+$ ]] || continue
-    grep -qE "^## #$N([^0-9]|\$)" "$EXTERNALIZE_REVIEW_FILE" 2>/dev/null || { govern::log "externalization move-back: #$N not in the review queue — skip"; continue; }
+    govern::ticket_exists "$N" "$EXTERNALIZE_REVIEW_FILE" || { govern::log "externalization move-back: #$N not in the review queue — skip"; continue; }
     if [[ "$DRY" -eq 1 ]]; then
       govern::log "[dry] move-back: would return #$N to tickets.md + stamp **Externalize:** never"
       moved=$((moved+1)); continue
@@ -354,11 +355,13 @@ do_move_back() {
     block="$(govern::ticket_block "$N" "$EXTERNALIZE_REVIEW_FILE")"
     [[ -n "$block" ]] || continue
     # Append to tickets.md with `**Externalize:** never` inserted as the first field after the heading
-    # (skip if the block somehow already carries the flag), so externalize_candidates never re-stages it.
+    # (skip if the block already carries an Externalize field), so externalize_candidates never
+    # re-stages it.
+    local has_flag=0
+    [[ -n "$(govern::block_field Externalize <<<"$block")" ]] && has_flag=1
     { printf '\n'
-      printf '%s\n' "$block" | awk '
-        NR==1 { print; next }
-        NR==2 && !done && $0 !~ /^\*\*Externalize:\*\*/ { print "**Externalize:** never  <!-- operator move-back: do not externalize -->"; done=1 }
+      printf '%s\n' "$block" | awk -v has="$has_flag" '
+        NR==1 { print; if (!has) print "**Externalize:** never  <!-- operator move-back: do not externalize -->"; next }
         { print }'
     } >> "$TICKETS_FILE"
     govern::ticket_block_delete "$N" "$EXTERNALIZE_REVIEW_FILE"

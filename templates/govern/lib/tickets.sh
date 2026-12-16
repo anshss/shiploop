@@ -239,6 +239,26 @@ govern::ticket_fields() { # [file|-]
   return 0
 }
 
+# One field across the whole file as "<N><TAB><value lines joined on spaces>", for every ticket
+# carrying it (its first occurrence).
+govern::ticket_field_values() { # <label> [file|-]
+  local label="$1" f="${2:-${TICKETS_FILE:-}}"
+  govern::tickets_scan "$f" | awk -F'\t' -v L="$label" '
+    function flush() { if (cur != "") print cur "\t" val; cur = "" }
+    $2 == "H" { flush(); done = 0; next }
+    $2 == "F" && $3 == L && $1 != "" && !done { flush(); cur = $1; val = $4; done = 1; next }
+    $2 == "V" && cur != "" && $3 == L { if ($4 ~ /[^[:space:]]/) val = (val ~ /[^[:space:]]/) ? val " " $4 : $4; next }
+    { flush() }
+    END { flush() }'
+  return 0
+}
+
+govern::ticket_heading_count() { # <N> [file|-] -> how many `## #N` headings the file holds
+  local n="$1" f="${2:-${TICKETS_FILE:-}}"
+  govern::ticket_numbers "$f" | awk -v n="$n" '$1 == n { c++ } END { print c + 0 }'
+  return 0
+}
+
 # The path tokens a ticket names: its `**Files:**` value, then its `**Where:**` value, each token
 # backticked or bare. A path token contains a `/` and is a literal: no glob or brace, no shell
 # variable, no URL, no `..`, not absolute. `./`, trailing punctuation, a trailing `/` and a `:line`
@@ -569,7 +589,7 @@ govern::ticket_set_field() { # <N> <label> [file] < value
   value="$(cat)"
   value="$(printf '%s\n' "$value" | awk '{ buf[++n] = $0 } END { while (n > 0 && buf[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print buf[i] }')"
   [[ -n "${value//[[:space:]]/}" ]] || { printf 'ticket-set: empty value on stdin; nothing written\n' >&2; return 1; }
-  heads="$(govern::ticket_numbers "$f" | awk -v n="$n" '$1 == n { c++ } END { print c + 0 }')"
+  heads="$(govern::ticket_heading_count "$n" "$f")"
   [[ "$heads" == "1" ]] || { printf 'ticket-set: #%s is headed %s times in %s; nothing written\n' "$n" "$heads" "$f" >&2; return 1; }
   tmp="$(mktemp "$(dirname "$f")/.ticket-set.XXXXXX")"
   vfile="$(mktemp)"

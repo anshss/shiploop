@@ -1,23 +1,22 @@
 #!/usr/bin/env bash
-# Lint tickets.md for duplicate `## #N` headings. A duplicate means two filings collided on
-# one number — exactly the failure collision-safe numbering (govern::next_ticket_number) prevents
-# at the source; this is the cheap backstop that CATCHES one that still slipped through (a
-# hand-edit, a pre-helper filing, an unserialized append). ALSO fails on a ticket block carrying
-# two `**Severity:**` fields (whatever renders the ticket reads the FIRST; a second copy is
-# invisible dead text that can disagree with it), and on a bullet-prefixed field marker
-# (`- **Proposed solution:**`, a label in GOVERN_STRICT_FIELD_LABELS; a bold label on a prose
-# bullet is content, not a field), which is invisible to the strict line-anchored extractors, since
-# file-ticket.sh de-bullets at file time and anything still stored arrived by hand-edit or an
-# older filer. Each fault's stdout lines are TAGGED `HEADING #N ×count` / `SEVERITY #N ×count` /
-# `FIELD #N line <n>: ...` so the Stop hook routes them to the right remedy.
-# Prints the offending numbers to stderr and exits 1 if any duplicate exists; silent + exit 0
-# when clean. Wire into the Stop hook (scripts/hooks/ticket-sweep-reminder).
+# Lint tickets.md through the same parser every reader uses (lib/tickets.sh), so what this reports
+# is what dispatch, the packet, the gates and externalize see: a lint and a reader can never
+# disagree about where a ticket starts or what a field holds.
 #
-# ALSO runs a NON-BLOCKING warning pass: prose dependency phrases ("depends on #N", "blocked
-# by #N") that lack a canonical bold `**Depends on:**` marker — a
-# prose-only edge the pre-spawn dependency gate can't see (prose phrasing has slipped past it
-# undetected before). Warnings go to stderr and NEVER change the exit code; only a duplicate
-# heading fails the lint.
+# FAILS (exit 1) on three independent faults, each TAGGED on its stdout lines so the Stop hook
+# routes them to the right remedy:
+#   HEADING #N ×count   two tickets headed with one number: two filings collided (a hand-edit, an
+#                       unserialized append). govern::next_ticket_number prevents it at the source.
+#   SEVERITY #N ×count  a ticket carrying two `**Severity:**` fields: whatever renders the ticket
+#                       reads the FIRST, so the second is dead text that can disagree with it.
+#   SEQ #N              a heading numbered above governor/.ticket-seq: a filing that bypassed the
+#                       allocator (file-ticket.sh), which reads and bumps the seq for every filing.
+# Human headers go to stderr; silent + exit 0 when clean. Wired into the Stop hook
+# (scripts/hooks/ticket-sweep-reminder.sh) and run by file-ticket.sh after every filing.
+#
+# ALSO runs NON-BLOCKING warning passes (stderr, exit code untouched): a prose dependency phrase
+# ("depends on #N", "blocked by #N") in a ticket with no `**Depends on:**` field, which the
+# dependency gate cannot see; and a dependency on a number with no heading.
 #
 # Usage: scripts/govern/lint-tickets.sh [tickets-file]   (defaults to the root tickets.md)
 set -euo pipefail
@@ -30,7 +29,7 @@ file="${1:-$TICKETS_FILE}"
 if warns="$(govern::prose_dep_warnings "$file")" && [[ -n "$warns" ]]; then
   printf 'WARN: prose dependency phrase without a **Depends on:** marker in %s:\n' "$file" >&2
   printf '%s\n' "$warns" | sed 's/^/  - /' >&2
-  printf '  → canonicalize to a bold **Depends on:** marker so the dependency gate sees it.\n' >&2
+  printf '  → add a `**Depends on:**` field so the dependency gate sees it.\n' >&2
 fi
 
 # ── Non-blocking pass: a dependency on a ticket that no longer exists. Advisory only, like the
@@ -44,12 +43,6 @@ if dangling="$(govern::dangling_dep_refs "$file")" && [[ -n "$dangling" ]]; then
   printf '  → the blocker is resolved or was never filed. Re-check and update the ticket, do not just delete the ref.\n' >&2
 fi
 
-# Three INDEPENDENT faults fail this lint, and each is TAGGED on its stdout lines (`HEADING #N
-# ×count`, `SEVERITY #N ×count` or `FIELD #N line <n>: ...`) so the Stop hook can route them
-# separately instead of reporting
-# every non-zero exit as a heading collision (whose remedy — renumbering — silently corrupts a live
-# ticket's `**Ref:**`/`depends on #N` pointers if followed for the WRONG fault). An untagged line
-# (a future check) surfaces verbatim as "read the lint's own output".
 rc=0
 if dups="$(govern::duplicate_ticket_headings "$file")"; then
   :
@@ -65,34 +58,14 @@ else
   printf '%s\n' "$sevdups" | sed 's/^/SEVERITY /'
   rc=1
 fi
-if bulletfields="$(govern::bullet_prefixed_fields "$file")"; then
-  :
-else
-  printf 'Bullet-prefixed field marker(s) in %s (invisible to the line-anchored extractors): strip the leading bullet so the line starts with the bold marker:\n' "$file" >&2
-  printf '%s\n' "$bulletfields" | sed 's/^/FIELD /'
+# A heading numbered above governor/.ticket-seq is a hand-minted filing. Skipped when the seq file is
+# absent: with no high-water mark on disk the allocator derives everything from the file.
+seq_over="$(govern::tickets_above_seq "$file" "$GOVERNOR_DIR/.ticket-seq")"
+if [[ -n "$seq_over" ]]; then
+  printf 'Ticket heading(s) numbered above the allocator high-water mark (%s) in %s — a hand-minted filing that bypassed file-ticket.sh:\n' "$(govern::ticket_seq_read "$GOVERNOR_DIR/.ticket-seq")" "$file" >&2
+  printf '%s\n' "$seq_over" | sed 's/^/SEQ #/'
+  printf '  → renumber the block(s) through allocator conventions (file-ticket.sh prints the next safe number), then set the seq file to the live max.\n' >&2
   rc=1
-fi
-# A heading numbered ABOVE governor/.ticket-seq is a hand-minted filing: the allocator (file-ticket.sh)
-# reads/bumps the seq file under the bookkeeping lock for every filing, so nothing it allocated can land
-# above it. Skipped when the seq file is absent: with no high-water mark on disk the allocator derives
-# everything from the file, so "above seq" is meaningless. Headings inside ``` fences are ignored (a
-# quoted heading is evidence, not a filing), same as the duplicate-heading pass.
-if [[ -f "$GOVERNOR_DIR/.ticket-seq" ]]; then
-  seq_val="$(tr -dc '0-9' < "$GOVERNOR_DIR/.ticket-seq" 2>/dev/null)"
-  seq_val="${seq_val:-0}"
-  seq_over="$(awk -v seq="$seq_val" '
-    /^```/ { infence = !infence; next }
-    !infence && $0 ~ /^##[[:space:]]+#[0-9]+/ {
-      n = $0; sub(/^##[[:space:]]+#/, "", n); sub(/[^0-9].*$/, "", n)
-      if (n + 0 > seq + 0) print n + 0
-    }
-  ' "$file" | sort -nu || true)"
-  if [[ -n "$seq_over" ]]; then
-    printf 'Ticket heading(s) numbered above the allocator high-water mark (%s) in %s — a hand-minted filing that bypassed file-ticket.sh:\n' "$seq_val" "$file" >&2
-    printf '%s\n' "$seq_over" | sed 's/^/SEQ #/'
-    printf '  → renumber the block(s) through allocator conventions (file-ticket.sh prints the next safe number), then set the seq file to the live max.\n' >&2
-    rc=1
-  fi
 fi
 if [[ "$rc" -eq 0 ]]; then
   exit 0

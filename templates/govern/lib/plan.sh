@@ -18,20 +18,10 @@
 # existing govern:: helpers, never cached in a map.
 set -uo pipefail
 
-# Backticked tokens in a ticket's own **Where:** paragraph only -- the same "trust the author's own
-# backticks" rule govern::overlap_nudge applies to a NAMED ticket, so a vague prose mention
-# elsewhere in the ticket never drags an unrelated composition decision along.
-_pdc_where_paths() { # N -> path-like tokens, one per line
-  local n="$1"
-  govern::ticket_block "$n" "$TICKETS_FILE" \
-    | awk '/^\*\*Where:\*\*/{grab=1} grab{print} grab && /^[[:space:]]*$/{exit}' \
-    | grep -oE '`[^`]+`' | tr -d '`' || true
-  return 0
-}
-# Every measured path a ticket names (**Files:** + **Where:**), deduped, one per line.
+# Every path a ticket names (govern::ticket_paths: **Files:**, then **Where:**), so a vague prose
+# mention elsewhere in the ticket never drags an unrelated composition decision along.
 _pdc_measured_paths() { # N -> paths
-  local n="$1"
-  { govern::ticket_paths "$n" "$TICKETS_FILE"; _pdc_where_paths "$n"; } | awk 'NF && !seen[$0]++'
+  govern::ticket_paths "$1" "$TICKETS_FILE"
   return 0
 }
 # The single sub-repo short name a ticket's measured paths resolve to; "" if none, OR if its paths

@@ -41,6 +41,7 @@ self-correcting and does not clear the bar, **delete it rather than demote it**.
 | `npm run worktree` | Worktree dispatcher (`new` / `rm` / `status` / `exec`) |
 | *(say "work on 42 51")* | `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` gates it and cuts the packet, a `worker` subagent runs it |
 | `npm run govern:trim` | Evidence-based CLAUDE.md trim: auto-move provably dead or duplicate blocks, propose the rest |
+| `npm run govern:ticket-set -- <N> <Label>` | Set one field of one ticket (value on stdin), locked, committed and pushed |
 | `npm run govern:externalize` | File open Low-severity tickets as public issues (no-op until opted in) |
 | `npm run govern:validations` | Run the governor validation suite |
 
@@ -252,11 +253,13 @@ Both traps are silent: the script keeps running and produces wrong state rather 
 
 ### `worklist`: editing `queue/tickets.md`
 
-Work items only, one `## #N` each, scoped to this workspace's sub-repos and the harness. When editing
-ONE ticket, bound its region by the `## #N` heading FIRST: anchors like `**Done when:**` repeat across
-tickets, so a bare index-of can slice backwards and a scripted replace then rewrites the whole file
-(in the fleet this pack came from, that turned 1.9k lines into a 305MB blob GitHub refused). Verify
-the line count after any scripted edit, before committing. Consolidate by default: a worker picks up one ticket and opens one PR, so two tickets that would resolve in a
+Work items only, one `## #N` each, scoped to this workspace's sub-repos and the harness. Edit a
+ticket's field with `npm run govern:ticket-set -- <N> <Label>` (the value on stdin), never by hand or
+by a scripted replace: anchors like `**Done when:**` repeat across tickets, so a bare index-of can
+slice backwards and a scripted replace then rewrites the whole file (in the fleet this pack came
+from, that turned 1.9k lines into a 305MB blob GitHub refused), and an unlocked edit races a filing or
+a resolve. The writer takes the bookkeep lock, rewrites only that field of that ticket, aborts when
+the line delta is not the field's own, and commits and pushes. Consolidate by default: a worker picks up one ticket and opens one PR, so two tickets that would resolve in a
 single PR cost a full extra dispatch (a fresh context, a fresh branch, a fresh CI run) to produce the
 same diff. See "Why filing happens at a checkpoint, not mid-discussion" above.
 

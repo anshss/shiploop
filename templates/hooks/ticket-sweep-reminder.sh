@@ -12,8 +12,8 @@
 #     worker for and that is still headed `## #N` in queue/tickets.md
 #
 # The block text is those facts, one line each. When a block fires, three more lines ride in it
-# only if present: tickets.md lint faults (duplicate heading, second Severity, bullet-prefixed field,
-# number above the seq file), a validation-shaped ticket removed this session with no record under
+# only if present: tickets.md lint faults (duplicate heading, second Severity, number above the seq
+# file), a validation-shaped ticket removed this session with no record under
 # .claude/shiploop/validation/, and a ticket this session touched that is out of scope or lacks its
 # validation record. They never block alone.
 #
@@ -73,10 +73,26 @@ keyfile="$_sstate/ticket-sweep-reported"
 [ -f "$keyfile" ] || : > "$keyfile" 2>/dev/null || true
 
 # One python3 pass over the transcript. Prints `FACT<TAB>key<TAB>text` for each fact not yet
-# reported, then `TOUCHED<TAB>N` for each ticket this session touched.
-scan="$(python3 - "$transcript_path" "$MAIN" "$keyfile" <<'PY' 2>/dev/null
-import json, os, re, sys
-transcript, main, keyfile = sys.argv[1:4]
+# reported, then `TOUCHED<TAB>N` for each ticket this session touched. Ticket numbers come from the
+# ticket format's own module (lib/tickets.sh): the numbers a worker spawn names (its packet's
+# `## Ticket #N` headings, else its prompt line), the headings an edit wrote, whether a ticket is
+# still headed.
+tickets_lib="$SELF_ROOT/scripts/govern/lib/tickets.sh"
+[ -f "$tickets_lib" ] || tickets_lib="$SELF_ROOT/govern/lib/tickets.sh"
+scan="$(python3 - "$transcript_path" "$MAIN" "$keyfile" "$tickets_lib" <<'PY' 2>/dev/null
+import json, os, re, subprocess, sys
+transcript, main, keyfile, tickets_lib = sys.argv[1:5]
+
+def module(fn, *args, stdin=None):
+    """Run one lib/tickets.sh function; (stdout, rc). ("", 1) when the module is unavailable."""
+    if not os.path.isfile(tickets_lib):
+        return "", 1
+    try:
+        r = subprocess.run(["bash", "-c", 'source "$0" && "$@"', tickets_lib, fn] + list(args),
+                           input=stdin, capture_output=True, text=True, timeout=20)
+        return r.stdout, r.returncode
+    except Exception:
+        return "", 1
 
 def strip_noise(cmd):
     out, tag = [], None
@@ -134,9 +150,12 @@ with open(transcript, errors="ignore") as fh:
                 fp = str(inp.get("file_path") or "")
                 if fp.endswith("queue/tickets.md"):
                     facts["edited"] = "edited queue/tickets.md"
-                    blob = json.dumps(inp)
-                    for m in re.finditer(r"##\s+#(\d+)", blob):
-                        touched.add(m.group(1))
+                    texts = [str(inp.get(k) or "") for k in ("content", "new_string", "old_string")]
+                    for e in inp.get("edits") or []:
+                        if isinstance(e, dict):
+                            texts += [str(e.get("new_string") or ""), str(e.get("old_string") or "")]
+                    out, _ = module("govern::ticket_numbers", "-", stdin="\n".join(texts) + "\n")
+                    touched.update(out.split())
             elif name == "Bash":
                 cmd = strip_noise(str(inp.get("command") or ""))
                 for rx, key, text in CMD_FACTS:
@@ -145,27 +164,21 @@ with open(transcript, errors="ignore") as fh:
                 for m in re.finditer(r"(?:govern:(?:resolve|ship|dispatch|pre-dispatch)|resolve-ticket\.sh)\s+(?:--\s+)?((?:\d+[, ]*)+)", cmd):
                     touched.update(re.findall(r"\d+", m.group(1)))
             elif name == "Agent" and str(inp.get("subagent_type")) in ("worker", "worker-retry"):
-                prompt = str(inp.get("prompt") or "")
-                m = re.match(r"\s*(?:Model:\s*\S+\s+)?[Rr]esolve ((?:#\d+[, ]*)+)", prompt)
-                if m:
-                    spawned.update(re.findall(r"\d+", m.group(1)))
+                out, _ = module("govern::spawn_tickets", str(inp.get("prompt") or ""))
+                spawned.update(out.split())
                 mm = re.match(r"^worker-(\d+)", str(inp.get("name") or ""))
                 if mm:
                     spawned.add(mm.group(1))
 touched |= spawned
 
-tickets = ""
-try:
-    tickets = open(os.path.join(main, "queue", "tickets.md"), errors="ignore").read()
-except Exception:
-    pass
+tickets_file = os.path.join(main, "queue", "tickets.md")
 for n in sorted(spawned, key=int):
     rep = os.path.join(main, "governor", "reports", n + ".json")
     try:
         status = json.load(open(rep)).get("status")
     except Exception:
         continue
-    if status == "resolved" and re.search(r"^##\s+#%s(?!\d)" % n, tickets, re.M):
+    if status == "resolved" and module("govern::ticket_exists", n, tickets_file)[1] == 0:
         facts["worker:" + n] = "#%s: worker reported resolved (governor/reports/%s.json) but #%s is still headed in queue/tickets.md; `npm run govern:resolve -- %s` lands it" % (n, n, n, n)
 
 reported = set(l.strip() for l in open(keyfile, errors="ignore")) if os.path.exists(keyfile) else set()
@@ -190,7 +203,7 @@ reason=""
 [ -z "$worker_lines" ] || reason="${reason:+$reason
 }${worker_lines}"
 
-# --- lint faults: duplicate heading, second Severity, bullet-prefixed field, number above the seq ---
+# --- lint faults: duplicate heading, second Severity, number above the seq ---
 lint="$SELF_ROOT/scripts/govern/lint-tickets.sh"
 [ -x "$lint" ] || lint="$SELF_ROOT/govern/lint-tickets.sh"
 if [ -x "$lint" ] && dups="$("$lint" "$MAIN/queue/tickets.md" 2>/dev/null)" ; then :; elif [ -n "${dups:-}" ]; then
@@ -220,9 +233,9 @@ if [ "${GOVERN_VALIDATION_GATE:-1}" != "0" ] && [ -f "$MAIN/queue/tickets.md" ];
     base_tmp="$(mktemp)"
     printf '%s\n' "$base_content" > "$base_tmp"
     trap 'rm -f "$base_tmp"' EXIT
-    base_ns="$(grep -oE '^##[[:space:]]+#[0-9]+' "$base_tmp" 2>/dev/null | grep -oE '[0-9]+' || true)"
+    base_ns="$(govern::ticket_numbers "$base_tmp" || true)"
     for n in $base_ns; do
-      grep -qE "^##[[:space:]]+#${n}([^0-9]|\$)" "$MAIN/queue/tickets.md" 2>/dev/null && continue
+      govern::ticket_exists "$n" "$MAIN/queue/tickets.md" && continue
       block="$(govern::ticket_block "$n" "$base_tmp" 2>/dev/null || true)"
       govern::is_validation_ticket_strict "$block" || continue
       compgen -G "$MAIN/.claude/shiploop/validation/ticket-$n-"'*.md' >/dev/null 2>&1 && continue

@@ -6,7 +6,7 @@
 # ticket. It creates the worktree through the SAME code path as `worktree:new` (passing --adopt, so
 # a re-run of this same dispatch reuses the worktree instead of erroring on "path already exists"),
 # then writes <worktree>/.dispatch-packet.md: every named ticket's block verbatim (Proposed solution
-# and Precision included -- it IS the ticket, read straight out of queue/tickets.md, so an
+# included -- it IS the ticket, read straight out of queue/tickets.md, so an
 # investigator's findings folded into the proposal ride along automatically), the recorded-gotchas
 # block for every path the tickets name, the worktree path, every touched sub-repo's own CLAUDE.md
 # path, and governor/preferences.md in full (an "## Operator rules" section) once an answered
@@ -14,11 +14,11 @@
 # per-ticket data and operator rules only; the doctrine lives in .claude/agents/worker.md.
 #
 # Prints two lines on stdout (three when a family model was named, see below): the packet path, then
-# the one-line dispatch prompt in the contract form router-posture-guard.sh also parses:
+# the one-line dispatch prompt (govern::dispatch_prompt, lib/tickets.sh, which owns its wording):
 #   Resolve #12, #14. Read your packet at <worktree path>/.dispatch-packet.md first and follow it.
 #   Resolve #12. Read your packet at <worktree path>/.dispatch-packet.md first and follow it.
-# The `#N` stays in the prompt because the PROPOSAL GATE reads the ticket number out of it
-# (resolve_tnum) -- that gate is unchanged by this script.
+# The spawn hook (router-posture-guard.sh) reads the ticket numbers back out of that line through
+# govern::prompt_tickets; every other hook reads them from this packet's `## Ticket #N` headings.
 #
 # The model is chosen once, here, and carried by the printed prompt, not by the packet. Which
 # prompt line that is depends on the model profile:
@@ -114,17 +114,9 @@ for _t in "${TICKET_NUMS[@]}"; do
   wt_registry_with_lock wt_registry_ticket_put "$_rec" || govern::die "could not write the dispatch record for #$_t"
 done
 
-# ── 2. gather every member's measured paths ─────────────────────────────────────────────────────
-# Backticked tokens in the ticket's own **Where:** paragraph -- the same "narrow, trust the
-# author's own backticks" rule govern::overlap_nudge applies to a NAMED ticket's own paths, so a
-# vague prose mention elsewhere in the ticket never drags an unrelated hazard lookup along.
-ticket_where_paths() { # N -> one path-like token per line
-  local n="$1"
-  govern::ticket_block "$n" "$TICKETS_FILE" \
-    | awk '/^\*\*Where:\*\*/{grab=1} grab{print} grab && /^[[:space:]]*$/{exit}' \
-    | grep -oE '`[^`]+`' | tr -d '`' || true
-  return 0
-}
+# ── 2. gather every member's paths ───────────────────────────────────────────────────────────────
+# govern::ticket_paths: the ticket's **Files:**, then its **Where:**, so a vague prose mention
+# elsewhere in the ticket never drags an unrelated hazard lookup along.
 
 ALL_PATHS=""
 TOUCHED_REPOS=""
@@ -145,7 +137,7 @@ $_p"
           ;;
       esac
     done
-  done < <(govern::ticket_paths "$_n" "$TICKETS_FILE"; ticket_where_paths "$_n")
+  done < <(govern::ticket_paths "$_n" "$TICKETS_FILE")
 done
 ALL_PATHS="$(printf '%s\n' "$ALL_PATHS" | awk 'NF && !seen[$0]++')"
 
@@ -196,10 +188,7 @@ PACKET="$WORKTREE_PATH/.dispatch-packet.md"
 
 govern::log "wrote packet: $PACKET"
 
-# ── 4. the one-line dispatch prompt (the form router-posture-guard.sh parses) ──────────────────────────
-_refs="#${TICKET_NUMS[0]}"
-for ((_ti = 1; _ti < ${#TICKET_NUMS[@]}; _ti++)); do _refs+=", #${TICKET_NUMS[_ti]}"; done
-
+# ── 4. the one-line dispatch prompt ──────────────────────────────────────────────────────────────
 printf '%s\n' "$PACKET"
 [[ -z "$MODEL_ID" ]] || printf 'Model: %s\n' "$MODEL_ID"
-printf 'Resolve %s. Read your packet at %s first and follow it.\n' "$_refs" "$PACKET"
+govern::dispatch_prompt "$PACKET" "${TICKET_NUMS[@]}"
