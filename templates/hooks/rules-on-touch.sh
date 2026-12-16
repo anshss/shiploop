@@ -141,7 +141,11 @@ add_pack() { matched="${matched}${matched:+|}$1"; }
 # Optional workspace-local pack extension (see the header). Sourced before the
 # triggers so its functions are in scope; a broken local file must never take
 # the built-in packs down with it.
-LOCAL_PACKS="${GOVERN_RULES_LOCAL:-$(dirname "${BASH_SOURCE[0]}")/rules-on-touch.local.sh}"
+# The local file sits beside the workspace's copy of this hook (<root>/scripts/); served from the
+# plugin, it is looked up in the workspace the runner names.
+_rot_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[ -f "$_rot_dir/lib/workspace.sh" ] || [ -z "${GOVERN_WS_ROOT:-}" ] || _rot_dir="$GOVERN_WS_ROOT/scripts"
+LOCAL_PACKS="${GOVERN_RULES_LOCAL:-$_rot_dir/rules-on-touch.local.sh}"
 # shellcheck disable=SC1090
 [ -f "$LOCAL_PACKS" ] && { . "$LOCAL_PACKS" 2>/dev/null || true; }
 

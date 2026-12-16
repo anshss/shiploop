@@ -103,6 +103,8 @@ fi
 FILE="${1:-}"
 if [ -z "$FILE" ]; then
   SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)" || exit 0
+  # A workspace copy sits in <root>/scripts/; served from the plugin, the runner names the workspace.
+  [ -f "$SELF_ROOT/scripts/lib/workspace.sh" ] || SELF_ROOT="${GOVERN_WS_ROOT:-$SELF_ROOT}"
   FILE="$SELF_ROOT/learnings.md"
 fi
 [ -f "$FILE" ] || exit 0

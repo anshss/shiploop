@@ -14,16 +14,27 @@
 set -uo pipefail
 
 SELF_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=../lib/workspace.sh
-source "$SELF_ROOT/scripts/lib/workspace.sh" 2>/dev/null || source "$SELF_ROOT/lib/workspace.sh" 2>/dev/null || true
+# The workspace: SELF_ROOT for a workspace copy (<root>/scripts/<hook>.sh), else GOVERN_WS_ROOT,
+# which the runner exports when the plugin serves this hook from its templates/.
+HOOK_WS="$SELF_ROOT"; [ -f "$HOOK_WS/scripts/lib/workspace.sh" ] || HOOK_WS="${GOVERN_WS_ROOT:-$HOOK_WS}"
+# shellcheck source=../lib/workspace-lib.sh
+# Workspace config plus its helpers (workspace-lib.sh, beside the mechanism files); a hub checkout
+# with no workspace around it reads the template config.
+if [ -f "$HOOK_WS/scripts/lib/workspace.sh" ]; then
+  source "$SELF_ROOT/scripts/lib/workspace-lib.sh" "$HOOK_WS" 2>/dev/null \
+    || source "$SELF_ROOT/lib/workspace-lib.sh" "$HOOK_WS" 2>/dev/null \
+    || source "$HOOK_WS/scripts/lib/workspace.sh" 2>/dev/null || true
+else
+  source "$SELF_ROOT/lib/workspace.sh" 2>/dev/null || true
+fi
 
 # Resolve the MAIN checkout even when invoked from a worktree. git-common-dir
 # points at the primary worktree's .git (relative from the main checkout root,
 # absolute from a linked worktree).
-COMMON=$(git -C "$SELF_ROOT" rev-parse --git-common-dir 2>/dev/null) || exit 0
+COMMON=$(git -C "$HOOK_WS" rev-parse --git-common-dir 2>/dev/null) || exit 0
 case "$COMMON" in
   /*) ;;                          # already absolute
-  *) COMMON="$SELF_ROOT/$COMMON" ;;
+  *) COMMON="$HOOK_WS/$COMMON" ;;
 esac
 MAIN_CHECKOUT=$(cd "$(dirname "$COMMON")" && pwd 2>/dev/null) || exit 0
 

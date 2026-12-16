@@ -10,7 +10,8 @@
 
 # A worker is any of the worker types: `worker` for a first attempt, `worker-retry` for the one
 # retry on the family's top model. Same doctrine, same body, two names.
-is_worker_type() { case "$1" in worker|worker-retry) return 0 ;; *) return 1 ;; esac; }
+# The plugin serves the agents as shiploop:<name>; a workspace's own copies keep the bare name.
+is_worker_type() { case "$1" in worker|worker-retry|shiploop:worker|shiploop:worker-retry) return 0 ;; *) return 1 ;; esac; }
 #
 # Where the report comes from, first hit wins:
 #   1. a SubagentHandback tool call in the child's transcript: its input.message;

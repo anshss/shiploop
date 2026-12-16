@@ -93,8 +93,9 @@ counter="$_sstate/advisor-steer-count"
 
 # --- record a worker dispatch's address ---------------------------------------------------------
 if [ "$tool_name" = "Agent" ]; then
-  # worker-retry is the same worker dispatched again for its one retry; the count covers both.
-  case "$subagent_type" in worker|worker-retry)
+  # worker-retry is the same worker dispatched again for its one retry; the count covers both. The
+  # plugin serves both as shiploop:<name>; a workspace's own copies keep the bare name.
+  case "$subagent_type" in worker|worker-retry|shiploop:worker|shiploop:worker-retry)
     if [ -n "$agent_name" ]; then
       printf '%s\n' "$(printf '%s' "$agent_name" | tr '[:upper:]' '[:lower:]')" >> "$registry" 2>/dev/null || true
     else
