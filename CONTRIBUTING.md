@@ -107,7 +107,7 @@ Every Claude session on a machine runs the same plugin monitor and hook scripts,
 
 ### Never treat `mkdir`'s exit status as a lock
 
-Some coreutils builds (observed: uutils on ubuntu-26.04 runners) let two racing `mkdir` calls both succeed, so a bare `mkdir lockdir` claims nothing. Claim through the existing helpers: `govern::_lock_claim` (`templates/govern/lib/common.sh`) and `wt_lock_claim` (`templates/worktree/lib/registry.sh`). Each follows `mkdir` with an `O_EXCL` noclobber create of a holder file. A new lock uses one of them or the same idiom.
+Some coreutils builds (observed: uutils on ubuntu-26.04 runners) let two racing `mkdir` calls both succeed, so a bare `mkdir lockdir` claims nothing. Claim through the one lock primitive, `templates/govern/lib/lock.sh` (`govern::lock_acquire` / `govern::lock_try` / `govern::lock_release`; `common.sh` and `worktree/lib/registry.sh` both source it). Its claim follows `mkdir` with an `O_EXCL` noclobber create of a holder file. A new lock uses it, and a caller that cannot take its lock refuses to go on rather than proceeding unlocked.
 
 ## Porting discipline (for changes coming FROM a production fleet)
 
