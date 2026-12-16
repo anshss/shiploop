@@ -147,6 +147,8 @@ removing a sub-repo is a one-file edit there.
 3. **Coordination files commit directly to `main` in the main checkout** (`CLAUDE.md`, `queue/`,
    `learnings.md`, `scripts/`) — never branched or PR'd. Branch work belongs in worktrees.
 4. **PR opened → tear the local stack down.** Zombie dev servers hold ports and serve stale code.
+5. **Never edit the shiploop plugin dir from a workspace session.** A local improvement to a plugin file is an
+   override: copy it to `.shiploop/overrides/<path>` and edit the copy; `/shiploop:push` sends it upstream.
 
 **Six rule packs are delivered JUST-IN-TIME by `scripts/rules-on-touch.sh` (PreToolUse), not resident
 here**: `shell` · `worklist` · `git` · `pr` · `release` · `govern`. They fire when you touch that surface,

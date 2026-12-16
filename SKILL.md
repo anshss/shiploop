@@ -335,3 +335,8 @@ The workspace keeps its data and config, its own copy of `scripts/lib/hub-resolv
 run outside any hook, so they need it to find the plugin), and any overrides. The plugin also serves
 the read-only agents as `shiploop:lookup`, `shiploop:investigator` and `shiploop:investigator-retry`;
 every guard that matches on an agent type accepts the plugin-scoped name beside the bare one.
+
+A workspace session never edits the plugin dir: a local improvement to a plugin file is an override.
+SessionStart deletes one that has become identical to the plugin's file and reports one that shadows a
+newer upstream version or has not been pushed. `/shiploop:push` ports the overrides upstream through a
+porter subagent and opens a human-reviewed PR; it never merges.

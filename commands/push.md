@@ -1,77 +1,93 @@
 ---
-description: Push direction: ports local mechanism-script fixes back to the hub as a reviewed PR. Opposite of /update.
-allowed-tools: Bash, Read
+description: Push direction: sends this workspace's overrides of plugin files to the hub as a reviewed PR. Opposite of /update.
+allowed-tools: Bash, Read, Agent
 ---
 
 # /shiploop:push
 
-**The push direction of the harness-code update channel.** Reconciles the hub against improvements
-you've made locally to mechanism scripts inside THIS workspace. Think of it as `git push` for
-harness code: `sync-port.sh` is the machinery (already generalized in v1.2.0), this command wraps
-it into a one-command action for interactive use.
+**The push direction of the harness-code update channel.** A workspace improves a plugin file by
+writing its own version at `<workspace>/.shiploop/overrides/<path>` (`<path>` is the file's path under
+the plugin's `templates/`: `govern/verify-filter.sh`, `hooks/rules-on-touch.sh`). The overrides dir
+holds exactly the workspace's local changes, so it is `/push`'s whole input: no hash history, no
+sync marker. `/push` genericizes each override, validates the result, and opens a PR against the
+hub for HUMAN review. It is `git push` for harness code.
 
-Companion to `/shiploop:update` (pull). The two commands close the loop on fleet drift.
+Companion to `/shiploop:update` (pull).
+
+## The rule that makes it work
+
+A session in a workspace that is not the hub **never edits the plugin dir** (it is the hub checkout
+and live for every workspace on the machine). A local improvement to a plugin file is written as an
+override: copy the plugin's file to `.shiploop/overrides/<path>` and edit the copy. It runs at once,
+and `/push` sends it upstream.
+
+## Override lifecycle
+
+The SessionStart hook (`check-main-on-main.sh`) reconciles every override against the plugin's file:
+
+- **Identical to the plugin's file** (the plugin shipped the change): the override is deleted.
+- **Differs, and the plugin's file changed since the override was first seen** (it records the
+  plugin's file at `.shiploop/override-base/<path>` the first time it sees the override): reported as
+  `override shadows a newer upstream version`. Merge the upstream change into the override and delete
+  its `override-base` copy, or delete the override.
+- **Differs, upstream unchanged**: reported as `unpushed override`. `/push` ports it.
 
 ## What it does (procedure)
 
-1. **Preconditions:** `GOVERN_UPSTREAM_HARNESS_REPO` set in `workspace.sh`; the workspace scaffolded
-   from v1.2.0 or later (so `scripts/govern/sync-port.sh` is present); a local hub clone reachable.
-2. **Drift detection** via `scripts/govern/sync-templates.sh --check` — mirrored files you've
-   changed vs the last sync marker.
-3. If drift → **invoke `scripts/govern/sync-port.sh`** (the existing porter). It:
-   - Cuts a branch off `origin/main` in the hub clone.
-   - Spawns a headless porter that genericizes your changes (strips your identity strings, adds
-     placeholders like `__META_NAME__`, `__GITHUB_ORG__`).
-   - Validates: `bash -n` on changed shell files + forbidden-identity-strings gate on ADDED lines +
-     scaffold-test-suite baseline diff.
-   - On any gate failure, files an escalation and exits non-zero. NEVER pushes an unvalidated port.
-   - On pass, opens a PR **against the canonical hub** for **HUMAN review** — routing by your access
-     posture (see below): a same-repo PR when you can push to the hub, otherwise a cross-repo PR from
-     your fork (auto-created via `gh repo fork` when you don't already have one).
-4. **Report** the PR URL (if any) and the marker state.
+1. **Preconditions** (Phase 0).
+2. **Dry run** (Phase 1): `sync-port.sh --dry-run` lists the overrides to port, the branch, the PR target.
+3. **Prepare** (Phase 2): `sync-port.sh --prepare` deletes overrides equal to the hub's file, cuts a
+   branch off `origin/main` in the hub clone and writes the porter's instructions to a file.
+4. **Port** (Phase 2): this session spawns the **porter as a subagent** on that file. It genericizes
+   each override into the hub clone's counterpart file (strips identity strings, adds placeholders
+   like `__META_NAME__`, `__GITHUB_ORG__`) and commits on the branch. There is no headless `claude -p`
+   anywhere in the channel.
+5. **Finish** (Phase 2): `sync-port.sh --finish` validates (only the overrides' files changed, `bash -n`
+   on changed shell files, the forbidden-identity-strings gate on ADDED lines, the scaffold suite
+   against its baseline), pushes by your access posture and opens the PR. On any gate failure it
+   files an escalation and exits non-zero. NEVER pushes an unvalidated port.
+6. **Report** (Phase 3) the PR URL.
 
-## The three access postures (push v2 — the contribution funnel)
+## The three access postures (the contribution funnel)
 
 `sync-port.sh` derives where the branch lands and where the PR opens from **git + GitHub**, not from
-workspace config — it reads the templates clone's `origin`, finds the canonical hub as that repo's
+workspace config: it reads the hub clone's `origin`, finds the canonical hub as that repo's
 `parent` (falling back to `origin` itself when there is no parent), and checks your push permission.
 So the PR **always** targets the real canonical hub, never stranding inside your own fork:
 
-| Posture | Your templates clone | What `/push` does |
+| Posture | Your hub clone | What `/push` does |
 |---|---|---|
-| **direct-access** | you can push to `origin`, and `origin` **is** the hub (the maintainer) | push the branch to `origin`, open a **same-repo** PR (bare head). Historical behavior — unchanged. |
+| **direct-access** | you can push to `origin`, and `origin` **is** the hub (the maintainer) | push the branch to `origin`, open a **same-repo** PR (bare head). |
 | **fork** | `origin` is **your fork** of the hub (has a `parent`), you can push to it | push to `origin` (your fork), open a **cross-repo** PR against the hub (`<you>:<branch>`). |
 | **plain-clone** | a clone of the hub with **no push access** (the common adopter) | `gh repo fork --clone=false` creates your fork, the branch is pushed there, and a **cross-repo** PR opens against the hub. No manual fork step needed. |
 
 If GitHub can't resolve the clone's repo (offline, a non-GitHub remote), sync-port **degrades safely**
-to the historical direct-to-origin push — it only takes the fork funnel on an *affirmative* no-push
-signal, never on an unknown one.
+to a direct-to-origin push: it only takes the fork funnel on an *affirmative* no-push signal.
 
 ## Why HUMAN review, never auto-merge
 
-`sync-port.sh` stops at the open PR unless it is told to merge (`--merge`, or
-`GOVERN_SYNC_PORT_NO_MERGE=0`). `/push` runs it with `GOVERN_SYNC_PORT_NO_MERGE=1` explicitly: this
-is an INTERACTIVE command driven by an operator, and the whole point is a human reviews the
-genericized port before it lands on the global skill. Even with merging opted in, the hub's
-three-factor auto-merge guard (own-author + own-branch-pattern + no-forks) would block merging it.
-Both belts, both suspenders.
+`/push` never merges: a human reviews the genericized port before it lands on the plugin every
+workspace runs. There is no merge flag. When the PR merges and the plugin ships it, the override
+equals the plugin's file and the SessionStart reconcile deletes it.
 
 Workspace-specific files (`scripts/lib/workspace.sh`, `package.json`, repo lists, `governor/`
-operator-data files) are intentionally NEVER pushed. `sync-templates.sh` filters them out at the
-git-pathspec level. This command's summary tells the operator so — no surprises.
+operator-data files) are not plugin files, so they can never be overrides and are never pushed.
 
-## Phase 0 — Preconditions
+## Phase 0: Preconditions
 
 ### Must be in a meta-repo workspace
 
-`scripts/lib/workspace.sh` exists AND `scripts/govern/sync-port.sh` + `scripts/govern/sync-templates.sh`
-exist. If either sync script is missing, the workspace was scaffolded before v1.2.0 — instruct the
-operator:
+`scripts/lib/workspace.sh` and `scripts/lib/hub-resolve.sh` exist. If `hub-resolve.sh` is missing the
+workspace predates the plugin-served channel; instruct the operator:
 
 ```
-This workspace is missing scripts/govern/sync-{port,templates}.sh — scaffold predates v1.2.0.
-Run /shiploop:update first to install the sync channel, then re-run /shiploop:push.
+This workspace has no scripts/lib/hub-resolve.sh. Run /shiploop:update first, then re-run /shiploop:push.
 ```
+
+### Overrides must exist
+
+`ls .shiploop/overrides` shows files. If the dir is missing or empty, print `No overrides: nothing to
+push.` and STOP.
 
 ### `GOVERN_UPSTREAM_HARNESS_REPO` must be set
 
@@ -81,7 +97,7 @@ Source `scripts/lib/workspace.sh` (in a subshell) and check. If empty, STOP and 
 GOVERN_UPSTREAM_HARNESS_REPO not set in scripts/lib/workspace.sh — the sync channel is inert.
 
 To enable /shiploop:push:
-  1. Get a local clone of the hub to port INTO. Either is fine (push v2 handles both):
+  1. Get a local clone of the hub to port INTO. Either is fine:
        • a PLAIN clone of https://github.com/anshss/shiploop  — no fork needed; /push auto-forks
          on your behalf if you lack push access, and
        • a clone of YOUR fork of the hub                      — /push opens a cross-repo PR from it.
@@ -94,92 +110,98 @@ To enable /shiploop:push:
 
 ### Local hub clone must be reachable
 
-`sync-port.sh` reads `GOVERN_UPSTREAM_HARNESS_DIR` (or `wsp_repo_localdir` from workspace.sh) to
-locate the templates repo working dir. If the resolved directory isn't a git repo, `sync-port.sh`
-will itself escalate with a clear reason. That's fine — surface its output.
+`sync-port.sh` reads `GOVERN_UPSTREAM_HARNESS_DIR` (or `wsp_repo_localdir`). If the resolved directory
+isn't a git repo it escalates with a clear reason; surface its output.
 
 ### `gh` must be authenticated
 
-`gh auth status` must succeed. `sync-port.sh` calls `gh pr create` and errors out clean if not.
+`gh auth status` must succeed.
 
-## Phase 1 — Dry-run first (recommended by default)
+## Phase 1: Dry run first (default)
 
-Unless the operator passed `--run` or `--yes` in `$ARGUMENTS`, run the dry-run first:
+Unless the operator passed `--run` or `--yes` in `$ARGUMENTS`, run the dry run first:
 
 ```bash
-bash scripts/govern/sync-port.sh --dry-run
+bash scripts/lib/hub-resolve.sh --run govern/sync-port.sh --dry-run
 ```
 
-The dry-run prints the plan: drifted mirrored files, the branch it WOULD cut, the forbidden identity
-strings that will gate the porter, and the templates root. It touches nothing. Print the output and
-ask the operator to confirm before proceeding.
-
-If the dry-run reports no drift (`templates in sync — nothing to port.`), stop. Print:
+It prints the plan and touches nothing. Print the output and ask the operator to confirm. If it
+reports `no overrides ... differ from the hub`, stop with:
 
 ```
 ── /shiploop:push ──
-No drift to port — every mirrored file in this workspace matches the hub through <marker-sha>.
-Nothing to do.
+No override differs from the hub. Nothing to do.
 ```
 
-## Phase 2 — Full run
+## Phase 2: Full run
 
-On operator confirm (or when `--run` was passed), invoke the full porter with `--no-merge`:
+On operator confirm (or when `--run` was passed):
 
-```bash
-GOVERN_SYNC_PORT_NO_MERGE=1 bash scripts/govern/sync-port.sh
-```
+1. Prepare:
 
-`sync-port.sh` handles everything from here:
+   ```bash
+   bash scripts/lib/hub-resolve.sh --run govern/sync-port.sh --prepare
+   ```
 
-- Single-owner lock (`governor/.locks/sync-port`) — if held by another run, exits 0 with a
-  friendly message and no work.
-- Fail-closed EXIT trap that restores the hub-clone worktree to `main` on any error, so a failed
-  port doesn't strand you on a half-baked branch.
-- If the porter escalates or leaks a forbidden identity string, files a NUMBERED escalation in
-  `governor/escalations.md ## Open` (fingerprint-deduped by branch, so repeated failed runs against
-  the same drift produce ONE entry with a `Last-seen` bump).
+   It prints `PORTER_CONTEXT=<path>` and `BRANCH=<name>`. If it printed neither (a PR for these
+   overrides is already open or merged, or nothing differs), surface its line and STOP.
 
-## Phase 3 — Report
+2. Spawn the porter, a subagent (`Agent`, `subagent_type: "general-purpose"`, no `isolation`), with the
+   prompt: `You are the sync-porter. Read <PORTER_CONTEXT path> and follow it exactly.` It edits and
+   commits in the hub clone named there and ends with one JSON object, `{"status":"ported"|"escalated",...}`.
 
-The porter's stdout carries the PR URL on success. Surface it verbatim, then print a compact summary:
+3. On `"ported"`:
+
+   ```bash
+   bash scripts/lib/hub-resolve.sh --run govern/sync-port.sh --finish
+   ```
+
+   On `"escalated"` or anything unparseable:
+
+   ```bash
+   bash scripts/lib/hub-resolve.sh --run govern/sync-port.sh --abandon "<the porter's reason>"
+   ```
+
+`sync-port.sh` handles the rest: a single-owner lock (`governor/.locks/sync-port`, held by another
+run it exits 0 with no work), a fail-closed EXIT trap that restores the hub clone to `main` on any
+error, and a numbered, branch-deduped escalation in `governor/escalations.md ## Open` on any gate
+failure.
+
+## Phase 3: Report
+
+`--finish` prints the PR URL. Surface it verbatim, then:
 
 ```
 ── /shiploop:push ──
-Drifted files:  <N>
-Porter:         ported cleanly · gate PASSED
-PR:             <url>   (opened for HUMAN review — NOT merged)
-Next:           review the PR on GitHub. On approval + merge, the local marker advances the next
-                time /push runs.
-Preserved:      workspace.sh, package.json, repo lists — never pushed.
+Overrides ported:  <N>
+Porter:            ported cleanly · gate PASSED
+PR:                <url>   (opened for HUMAN review — NOT merged)
+Next:              review the PR on GitHub. Once it merges and the plugin ships it, each override
+                   equals the plugin's file and the next session removes it.
 ```
 
-If the porter escalated, surface the escalation reason and its number in `governor/escalations.md`,
-then STOP. The operator inspects and resolves per the standard escalations flow.
+If anything escalated, surface the reason and its number in `governor/escalations.md`, then STOP.
 
 ## Failure modes and what each means
 
 | Symptom | What it means | What to do |
 |---|---|---|
-| `feature off` — `GOVERN_UPSTREAM_HARNESS_REPO` empty | Sync channel is inert | Set the knobs per Phase 0. |
-| `not a git repo` — hub clone missing | `GOVERN_UPSTREAM_HARNESS_DIR` wrong | Point at the actual clone. |
-| `porter did not port cleanly` — status not `ported` | Headless porter escalated | Read the escalation; port by hand if needed. |
-| `FORBIDDEN identity string` — leak in ADDED lines | Porter left workspace identity in a template | Read the leak; retry after fixing the source. |
-| `bash -n' syntax error` — changed template broke | Porter produced a bad shell file | Escalation carries the file list; fix by hand. |
-| `scaffold test` — NEWLY broke a suite test | Port regressed a govern invariant | Read `/tmp/scaffold-ported-*.log`; the port needs work. |
-| `empty diff` / `UNCOMMITTED changes` | Porter half-finished | Escalation carries the strand info; investigate. |
+| `feature off` | `GOVERN_UPSTREAM_HARNESS_REPO` empty | Set the knobs per Phase 0. |
+| `not a git repo` | `GOVERN_UPSTREAM_HARNESS_DIR` wrong | Point at the actual clone. |
+| `porter did not port cleanly` | The porter escalated | Read the escalation; port by hand if needed. |
+| `FORBIDDEN identity string` | Porter left workspace identity in a template | Read the leak; fix the override and retry. |
+| `not one of the overrides` | Porter changed a file beyond the overrides | The PR may carry only the overrides' change. |
+| `'bash -n' syntax error` | Porter produced a bad shell file | The escalation carries the file list. |
+| `scaffold test` | Port regressed a govern invariant | Read the scaffold log under `logs/`; the port needs work. |
+| `committed NOTHING` / `UNCOMMITTED changes` | Porter half-finished | The escalation carries the strand info. |
 
 ## Guarantees
 
-- **Never merges.** `--no-merge` is unconditional in this command.
-- **Reuses sync-port.sh** — no duplicated logic. Same gates, same escalation flow, same lock, same
-  fingerprint dedup as running `sync-port.sh` directly; this command is a wrapper around it, the
-  only other real caller being the test suite.
-- **Workspace files preserved.** `sync-templates.sh` filters out `workspace.sh`, `package.json`,
-  operator-owned governor files.
-- **No side effects on dry-run** — no branch, no PR, no marker change.
+- **Never merges.** There is no merge path.
+- **No headless spawn.** The porter is this session's subagent.
+- **Workspace files preserved.** Only files under `.shiploop/overrides/` are ever read as input.
+- **No side effects on dry-run**: no branch, no PR, no override removed.
 
 ## Pair with the pull direction
 
-`/shiploop:update` is the reverse channel — pull the latest hub templates INTO this
-workspace. Same reachability resolution (`GOVERN_UPSTREAM_HARNESS_DIR` participates).
+`/shiploop:update` is the reverse channel: it pulls the latest hub templates into this workspace.

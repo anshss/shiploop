@@ -46,7 +46,6 @@ govern/test/test-ticket-parts.sh	if printf '%s' "$slice" | grep -q "do the A thi
 govern/test/test-ticket-sweep.sh	if printf '%s' "$out" | grep -q 'evidence summary is MISSING'; then mislabeled=1; else mislabeled=0; fi
 govern/test/test-update-config-converge.sh	if bash -c "source '$WS_TARGET' && echo SOURCED_OK" 2>/tmp/scaf-cfg-source.log | grep -q SOURCED_OK; then
 govern/test/test-valpending-apply-race.sh	echo "== mkdir identity"; type -a mkdir; command mkdir --version 2>&1 | head -2; readlink -f "$(command -v mkdir)" 2>&1 || true
-govern/test/test-worker-agent-doctrine.sh	shared_permission="$(sed -n 's/.*GOVERN_PERMISSION_MODE:-\([a-zA-Z]*\)}.*/\1/p' "$SYNC_PORT" | head -1)"
 govern/test/test-worktree-rm-cwd-kill.sh	lsof -d cwd -Fpn 2>/dev/null | grep -qF "$T/wt/t99" && return 0; sleep 0.1; i=$((i+1)); done; return 1; }
 govern/test/test-wrap-in-place.sh	if find "$T" -maxdepth 1 -name '.wrap-staging.*' -type d 2>/dev/null | grep -q .; then staged=1; break; fi
 govern/test/test-wrap-in-place.sh	[ ! -d "$T/myapp" ] && ! find "$T" -maxdepth 1 -name '.wrap-staging.*' | grep -q . \

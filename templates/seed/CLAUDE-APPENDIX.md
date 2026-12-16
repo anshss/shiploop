@@ -388,6 +388,21 @@ Recognized Disposition tokens (case-insensitive, tolerant of common synonyms and
 
 ---
 
+## Overrides: a local improvement to a plugin file
+
+The plugin dir is the hub checkout, live for every workspace on the machine, so a session in a
+workspace that is not the hub never edits it. To change a plugin file for this workspace, copy it to
+`.shiploop/overrides/<path>` (`<path>` is its path under the plugin's `templates/`) and edit the copy:
+it runs in place of the plugin's file at once, with the plugin's other files served beside it.
+
+SessionStart keeps the overrides honest: one identical to the plugin's file is deleted, one that
+differs while the plugin's file changed since the override was first seen is reported as `override
+shadows a newer upstream version` (merge the upstream change in, then delete
+`.shiploop/override-base/<path>`, or delete the override), and one not yet sent upstream is reported
+as `unpushed override`. `/shiploop:push` genericizes the overrides through a porter subagent and
+opens a PR against the hub for human review; once it merges and the plugin ships it, the override
+equals the plugin's file and removes itself.
+
 ## A product built inside the workspace
 
 A product never writes `queue/tickets.md` from its runtime: it records its own events in its own state, and an operator decides what becomes a ticket and files it with `file-ticket.sh`.

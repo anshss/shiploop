@@ -1,65 +1,46 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────────────────────
-# sync-port.sh — operator-run harness→template porter (fail-closed).
+# sync-port.sh — the machinery behind /shiploop:push (fail-closed).
 #
-# When the live harness drifts from the skill templates (sync-templates.sh
-# reports drift), this driver ports the drift into the templates
-# via a HEADLESS worker, VALIDATES the result, and ONLY THEN opens the skill PR.
-# It merges that PR and advances the sync marker only when asked (--merge or
-# GOVERN_SYNC_PORT_NO_MERGE=0); by default it stops at the open PR for review. On ANY failure or ambiguity it
-# ESCALATES (files a note under governor/escalations.md ## Open) and exits
-# non-zero — it NEVER ships an unvalidated or identity-leaking template change.
-# One run covers detect → port → validate → PR, and with --merge also merge → mark,
-# instead of one "port #N into templates" ticket per drifted file.
+# A workspace's local improvements to the plugin's mechanism files live in
+# <workspace>/.shiploop/overrides/<path>, <path> being the file's path under the plugin's
+# templates/. This script sends them upstream as a reviewed PR against the canonical hub. It is
+# split around the porter, which is a SUBAGENT the /push session spawns (a script cannot spawn
+# one), never a headless process:
 #
-# It reuses (does NOT reinvent): sync-templates.sh (drift), merge-pr.sh
-# (green-or-no-checks merge), lib/common.sh (locks, logging, workspace
-# identity, marker CAS-commit), workspace.sh (REPOS, cross-repo overrides).
+#   sync-port.sh --dry-run    print the plan (the overrides to port, the branch it would cut, the
+#                             PR target, the forbidden identity strings). Touches nothing.
+#   sync-port.sh --prepare    delete overrides that already equal the hub's file, cut a branch off
+#                             origin/main in the hub clone, write the porter's instructions and
+#                             context to <log dir>/porter-context.md and print its path. The
+#                             session then spawns the porter on that file.
+#   sync-port.sh --finish     after the porter committed on that branch: VALIDATE (only the
+#                             overrides' files changed, bash -n, forbidden identity strings on the
+#                             ADDED lines, the scaffold suite against its baseline), push (by the
+#                             access posture), open the PR and print its URL. Never merges.
+#   sync-port.sh --abandon "<reason>"
+#                             the porter escalated or failed: file the escalation, restore the hub
+#                             clone to main, exit non-zero.
 #
-# CONFIGURATION (workspace.sh knobs — EMPTY = whole mechanism no-ops):
-#   GOVERN_UPSTREAM_HARNESS_REPO — short repo name of your fork or the
-#     canonical shiploop (e.g. "shiploop"). This name must
-#     resolve via wsp_repo_slug + wsp_repo_localdir to (owner/repo, local
-#     working dir); the workspace.sh helpers already carry per-repo overrides.
-#   GOVERN_UPSTREAM_HARNESS_DIR — local working dir override for the templates
-#     repo when it lives outside $META_ROOT (usually needed; workspace.sh's
-#     default wsp_repo_localdir places every repo at $META_ROOT/<repo>).
+# On ANY failure or ambiguity it ESCALATES (a note under governor/escalations.md ## Open) and exits
+# non-zero: it NEVER ships an unvalidated or identity-leaking change. An override whose PR merged
+# disappears by itself once the plugin ships the change (it is then identical to the plugin's file).
 #
-# Both empty → sync-port + sync-templates are inert; adopters who don't want to
-# contribute back to the templates repo pay zero cost.
+# CONFIGURATION (workspace.sh knobs — EMPTY = the whole mechanism no-ops):
+#   GOVERN_UPSTREAM_HARNESS_REPO — short repo name of your fork or the canonical shiploop (e.g.
+#     "shiploop"). It must resolve via wsp_repo_slug + wsp_repo_localdir to (owner/repo, local
+#     working dir).
+#   GOVERN_UPSTREAM_HARNESS_DIR — local working dir override for the hub clone when it lives
+#     outside $META_ROOT.
 #
-# Usage:
-#   sync-port.sh --dry-run   # detect + print the plan (drifted files, forbidden
-#                            # strings, what it WOULD do). No branch / porter /
-#                            # PR / merge / marker write.
-#   sync-port.sh             # full run: branch → porter → VALIDATE → push → PR;
-#                            # stops at the open PR for review (no merge, marker held).
-#   sync-port.sh --merge     # the same, then merge the PR and advance the marker.
-#
-# Fail-closed decision points (each → escalate + exit non-zero; NEVER merge):
-#   • porter did not report status:"ported" (escalated / unparseable / timed
-#     out / no commit)
-#   • bash -n fails on any changed template shell file
-#   • the porter's ADDED diff lines contain a FORBIDDEN IDENTITY STRING
-#   • the scaffold test (throwaway workspace from templates/ → template
-#     govern/test/test-*.sh) fails
-#   • push / PR-create / merge fails (marker is NOT advanced)
-# A clean pass advances the marker via a CAS/rebase-safe commit to harness main
-# (safe beside a concurrent governor push).
-#
-# Test seams (env): GOVERN_CLAUDE_BIN (porter binary), GOVERN_SYNC_PORTER_MODEL,
-#   GOVERN_MERGE_CMD, GOVERN_GH_BIN, GOVERN_SCAFFOLD_TEST_CMD (replaces the
-#   real scaffold+test step), GOVERN_TEMPLATE_REPO_DIR (templates repo working
-#   dir), GOVERN_SYNC_PORT_LOCK, GOVERN_SYNC_PORTER_TIMEOUT,
-#   GOVERN_FORBIDDEN_EXTRA (extra distinctive identity tokens; extends),
-#   GOVERN_FORBIDDEN_TOKENS (curated set that REPLACES the derived org/meta/repo
-#   list), GOVERN_FORBIDDEN_MIN_LEN (repo-token length filter, default 4),
-#   GOVERN_NO_PUSH
-#   (marker commit stays local) — plus every sync-templates.sh override
-#   (GOVERN_DIR / GOVERN_TEMPLATE_DIR / GOVERN_SYNC_MARKER / GOVERN_PROMPTS_DIR
-#   / …) passes through.
-# NOT set -e: this script BRANCHES on failures to stay fail-closed; a bare -e
-# would abort before the escalation could be filed.
+# Test seams (env): GOVERN_GH_BIN, GOVERN_SCAFFOLD_TEST_CMD (replaces the real scaffold+test step),
+#   GOVERN_TEMPLATE_REPO_DIR (hub clone working dir), GOVERN_SYNC_PORT_LOCK, GOVERN_SYNC_PORT_LOGDIR,
+#   GOVERN_OVERRIDES_DIR (the overrides dir), GOVERN_FORBIDDEN_EXTRA (extra distinctive identity
+#   tokens; extends), GOVERN_FORBIDDEN_TOKENS (curated set that REPLACES the derived org/meta/repo
+#   list), GOVERN_FORBIDDEN_MIN_LEN (repo-token length filter, default 4), GOVERN_NO_PUSH (no git
+#   push).
+# NOT set -e: this script BRANCHES on failures to stay fail-closed; a bare -e would abort before the
+# escalation could be filed.
 set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -71,31 +52,15 @@ source "$DIR/lib/common.sh"    # govern:: helpers + workspace identity (GITHUB_O
 set +e
 govern::require jq
 govern::require git
+# The override lifecycle helpers live beside the resolver (<root>/lib in the hub, scripts/lib in a workspace).
+for _hr in "$DIR/../lib/hub-resolve.sh" "${SHIPLOOP_PLUGIN_ROOT:+$SHIPLOOP_PLUGIN_ROOT/templates/lib/hub-resolve.sh}"; do
+  [[ -n "$_hr" && -f "$_hr" ]] && { source "$_hr"; break; }
+done
+declare -F shiploop_overrides_reconcile >/dev/null 2>&1 || govern::die "sync-port: hub-resolve.sh with the override helpers not found beside $DIR (run /shiploop:update)"
 
-SYNC_TEMPLATES="$DIR/sync-templates.sh"
-MERGE_CMD="${GOVERN_MERGE_CMD:-$DIR/merge-pr.sh}"
 GH_BIN="${GOVERN_GH_BIN:-gh}"
-CLAUDE_BIN="${GOVERN_CLAUDE_BIN:-claude}"
-# Pinned to opus: porting a mechanism fix across repos is a judgment-heavy job.
-PORTER_MODEL="${GOVERN_SYNC_PORTER_MODEL:-opus}"
-# Under an active model profile the porter runs on a model of the family, never an alias: it
-# defaults to the model of the profile's top role, and GOVERN_SYNC_PORTER_MODEL must name one of the
-# family's PICKER models.
-if [[ -n "$(govern::model_profile_file)" ]]; then
-  if [[ -n "${GOVERN_SYNC_PORTER_MODEL:-}" ]]; then
-    PORTER_MODEL="$(govern::model_profile_picker_entry "$GOVERN_SYNC_PORTER_MODEL")"
-    [[ -n "$PORTER_MODEL" ]] || govern::die "GOVERN_SYNC_PORTER_MODEL='$GOVERN_SYNC_PORTER_MODEL' is not a model of the SHIPLOOP_MODEL_PROFILE=$(govern::model_profile_name) family; name one of: $(govern::model_profile_picker | tr '\n' ' ')"
-  else
-    _ladder="$(govern::model_profile_get TIER_ORDER)"
-    PORTER_MODEL="$(govern::model_profile_get "ROLE_${_ladder%% *}")"
-    [[ -n "$PORTER_MODEL" ]] || govern::die "the SHIPLOOP_MODEL_PROFILE=$(govern::model_profile_name) profile holds no model for its top role (TIER_ORDER '${_ladder}')"
-  fi
-fi
-# The porter is the one dispatch that defaults to the top tier, which makes it the site where an
-# operator raising the knob above the driving session would bite first. Same clamp as every other.
-PORTER_MODEL="$(govern::model_clamp "$PORTER_MODEL")"
 PORTER_PROMPT_FILE="${GOVERN_SYNC_PORTER_PROMPT:-$GOVERNOR_DIR/sync-porter-prompt.md}"
-PORTER_TIMEOUT="${GOVERN_SYNC_PORTER_TIMEOUT:-1800}"
+[[ -f "$PORTER_PROMPT_FILE" ]] || PORTER_PROMPT_FILE="$DIR/../governor/sync-porter-prompt.md"
 LOCK="${GOVERN_SYNC_PORT_LOCK:-$GOVERNOR_DIR/.locks/sync-port}"
 LOG_DIR="${GOVERN_SYNC_PORT_LOGDIR:-$LOG_ROOT/sync-port}"
 
@@ -108,32 +73,27 @@ if [[ -z "$UPSTREAM_REPO" ]]; then
   exit 0
 fi
 
-LIVE_ROOT="$(govern::meta_root)"                       # the harness repo root
-# Local working dir for the templates repo. Priority:
+LIVE_ROOT="$(govern::meta_root)"                       # the workspace root
+OVERRIDES_DIR="${GOVERN_OVERRIDES_DIR:-$LIVE_ROOT/.shiploop/overrides}"
+OVERRIDES_WS="$(dirname "$(dirname "$OVERRIDES_DIR")")"   # the workspace the lifecycle helpers read
+# Local working dir for the hub clone. Priority:
 #   1. GOVERN_TEMPLATE_REPO_DIR (test seam)
 #   2. GOVERN_UPSTREAM_HARNESS_DIR (workspace.sh knob for a checkout outside $META_ROOT)
-#   3. wsp_repo_localdir "$UPSTREAM_REPO" (workspace.sh case-arm override; falls
-#      back to $META_ROOT/<repo> which almost never matches for the templates repo)
+#   3. wsp_repo_localdir "$UPSTREAM_REPO" (workspace.sh case-arm override)
 TEMPLATE_REPO_DIR="${GOVERN_TEMPLATE_REPO_DIR:-${GOVERN_UPSTREAM_HARNESS_DIR:-$(govern::repo_localdir "$UPSTREAM_REPO")}}"
-# The templates ROOT (where templates/ live) — keep consistent with sync-templates.sh's
-# derivation (dirname of GOVERN_TEMPLATE_DIR) so both look at the same tree.
-if [[ -n "${GOVERN_TEMPLATE_DIR:-}" ]]; then TEMPLATES_ROOT="$(dirname "$GOVERN_TEMPLATE_DIR")"
+if [[ -n "${GOVERN_TEMPLATE_DIR:-}" ]]; then TEMPLATES_ROOT="$GOVERN_TEMPLATE_DIR"
 else TEMPLATES_ROOT="$TEMPLATE_REPO_DIR/templates"; fi
 META_SLUG="$(govern::repo_slug "$UPSTREAM_REPO")"
 
-DRY_RUN=0
-# Default: port + validate + open the PR, then STOP before merging, so a human
-# reviews the porter's actual genericization before it lands on the global skill.
-# --merge (or GOVERN_SYNC_PORT_NO_MERGE=0) opts in to merging the PR and advancing
-# the marker; --no-merge (or GOVERN_SYNC_PORT_NO_MERGE=1) is the explicit default.
-NO_MERGE="${GOVERN_SYNC_PORT_NO_MERGE:-1}"
+MODE=""
+ABANDON_REASON=""
 case "${1:-}" in
-  --dry-run) DRY_RUN=1 ;;
-  --no-merge) NO_MERGE=1 ;;
-  --merge) NO_MERGE=0 ;;
-  ""|--run) : ;;
-  -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
-  *) govern::die "unknown arg '$1' (use --dry-run, --merge, --no-merge, or no arg)" ;;
+  --dry-run)  MODE=dry ;;
+  --prepare)  MODE=prepare ;;
+  --finish)   MODE=finish ;;
+  --abandon)  MODE=abandon; ABANDON_REASON="${2:-the porter did not finish}" ;;
+  -h|--help)  sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
+  *) govern::die "unknown arg '${1:-}' (use --dry-run, --prepare, --finish, or --abandon \"<reason>\")" ;;
 esac
 
 # >>> forbidden-token-gate (N3) >>> — keep edits inside this fenced region
@@ -255,7 +215,7 @@ file_sync_escalation() { # reason  branch  files-multiline
     printf -- '- **Files:**'
     if [[ -n "$files" ]]; then printf ' %s' "$(printf '%s' "$files" | tr '\n' ' ')"; fi
     printf '\n'
-    printf -- '- **Question:** Port these into the templates by hand (additive + genericized), merge the branch, then run `sync-templates.sh --mark %s`.\n' "$MARK_TO"
+    printf -- '- **Question:** Port these overrides into the hub by hand (additive + genericized) and merge the branch; the override then equals the plugin file and removes itself.\n'
     printf -- '- **Options:** \n'
     printf -- '- **Answer:** _(operator)_\n'
     printf -- '- **Disposition:** _(operator: do-the-work | defer | mitigated | keep-open)_\n'
@@ -283,42 +243,19 @@ sync_port_restore_templates_main() {
 
 export GOVERN_SUPPRESS_EMIT_PENDING=1
 
-# ── 0. single-owner lock ────────────────────────────────────────────────────
-if ! govern::lock_try "$LOCK"; then
-  govern::log "sync-port: lock $LOCK held by another run — nothing to do."
-  exit 0
-fi
-trap '_syncp_rc=$?; [[ "$_syncp_rc" -ne 0 ]] && sync_port_restore_templates_main; govern::lock_release "$LOCK"' EXIT
+STATE_FILE="$LOG_DIR/port-state"
+mkdir -p "$LOG_DIR"
 
-# ── 1. drift? ───────────────────────────────────────────────────────────────
-# N4: pin the enumeration UPPER BOUND once, first — a single HEAD capture that
-# --check, --files, and the eventual marker advance all key off. Without it,
-# --check / --files / rev-parse each resolve HEAD independently, so a concurrent
-# governor merge landing a mirrored-file commit on live main between enumeration
-# and the marker write is EXCLUDED from the port yet INCLUDED in the marker
-# advance (silent drift loss via race). Passing GOVERN_SYNC_UPPER_BOUND bounds
-# sync-templates' internal "base..HEAD" walks to "base..$MARK_TO".
-MARK_TO="$(git -C "$LIVE_ROOT" rev-parse HEAD 2>/dev/null || echo HEAD)"
-
-drift_out="$(GOVERN_SYNC_UPPER_BOUND="$MARK_TO" "$SYNC_TEMPLATES" --check 2>&1)"; drift_rc=$?
-if [[ "$drift_rc" -eq 0 ]]; then
-  govern::log "sync-port: templates in sync — nothing to port."
-  exit 0
-elif [[ "$drift_rc" -ne 3 ]]; then
-  govern::die "sync-port: sync-templates --check errored (rc=$drift_rc): $(printf '%s' "$drift_out" | sed -n '1,2p')"
+# ── single-owner lock ───────────────────────────────────────────────────────
+if [[ "$MODE" != "dry" ]]; then
+  if ! govern::lock_try "$LOCK"; then
+    govern::log "sync-port: lock $LOCK held by another run — nothing to do."
+    exit 0
+  fi
+  trap '_syncp_rc=$?; [[ "$_syncp_rc" -ne 0 ]] && sync_port_restore_templates_main; govern::lock_release "$LOCK"' EXIT
 fi
 
-DRIFT_FILES=()
-while IFS= read -r _f; do [[ -n "$_f" ]] && DRIFT_FILES+=("$_f"); done \
-  < <(GOVERN_SYNC_UPPER_BOUND="$MARK_TO" "$SYNC_TEMPLATES" --files 2>/dev/null | awk '/\[mirrored\]/{print $2}')
-if [[ "${#DRIFT_FILES[@]}" -eq 0 ]]; then
-  govern::die "sync-port: --check said drift but --files listed none — refusing to act (fail-closed)."
-fi
-NFILES="${#DRIFT_FILES[@]}"
 FREGEX="$(forbidden_regex)"
-MARKER_SHA="$("$SYNC_TEMPLATES" --sha 2>/dev/null || echo unknown)"
-BRANCH="sync-auto-${MARKER_SHA:0:9}-${NFILES}f"
-drift_files_ml="$(printf '%s\n' "${DRIFT_FILES[@]}")"
 
 # ── access posture (push v2 — the contribution funnel) ──────────────────────
 # The templates-repo clone the operator holds can sit in one of three postures:
@@ -348,192 +285,172 @@ fi
 # The repo the PR lands in: a fork's parent, else origin, else (gh un-resolvable) META_SLUG.
 CANONICAL_SLUG="${PARENT_SLUG:-${ORIGIN_SLUG:-$META_SLUG}}"
 
-# N2: advance-the-marker-after-a-human-merge. `/shiploop:push` runs sync-port
-# with NO_MERGE=1 and opens a PR for HUMAN review — but the NO_MERGE path exits
-# BEFORE the marker advance (step 5), so after the human merges nothing moves the
-# marker: the next run sees identical marker+drift, re-cuts the SAME branch, and
-# re-spawns a full porter against a tree that already carries the change (fails
-# the "committed nothing" gate → escalates, forever). Detect it here — a MERGED
-# PR for THIS drift branch → advance the marker + CAS-commit it (mirroring step
-# 5) and exit 0, no porter respawn. Fail-open on any gh error (offline /
-# rate-limit) — never block sync-port on a signal we can't fetch.
-if command -v "$GH_BIN" >/dev/null 2>&1 && [[ "$DRY_RUN" -ne 1 ]]; then
-  _merged_pr="$("$GH_BIN" pr list --repo "$CANONICAL_SLUG" --head "$BRANCH" --state merged --json number --jq '.[0].number' 2>/dev/null || true)"
-  if [[ -n "$_merged_pr" ]]; then
-    govern::log "sync-port: MERGED PR #$_merged_pr on $CANONICAL_SLUG for branch $BRANCH — advancing marker to ${MARK_TO:0:9} (no porter respawn)"
-    if ! "$SYNC_TEMPLATES" --mark "$MARK_TO" >/dev/null 2>&1; then
-      file_sync_escalation "merged PR #$_merged_pr found for $BRANCH but advancing the sync marker failed — run 'sync-templates.sh --mark $MARK_TO' by hand." "$BRANCH" "$drift_files_ml"
-      exit 1
+# port_state_get <KEY>: the value a --prepare run recorded.
+port_state_get() { sed -n "s/^$1=//p" "$STATE_FILE" 2>/dev/null | sed -n '1p'; }
+
+# overrides_digest: a stable key for the set of overrides and their contents, the branch's identity.
+overrides_digest() { # paths on stdin
+  local rel
+  while IFS= read -r rel; do
+    [[ -n "$rel" ]] || continue
+    printf '%s\n' "$rel"; cat "$OVERRIDES_DIR/$rel" 2>/dev/null
+  done | git hash-object --stdin | cut -c1-9
+}
+
+# ── --abandon: the porter escalated or failed ───────────────────────────────
+if [[ "$MODE" == "abandon" ]]; then
+  _br="$(port_state_get BRANCH)"
+  _files="$(sed -n 's/^FILE=//p' "$STATE_FILE" 2>/dev/null)"
+  file_sync_escalation "porter did not port cleanly: $ABANDON_REASON" "$_br" "$_files"
+  exit 1
+fi
+
+# ── --dry-run / --prepare ───────────────────────────────────────────────────
+if [[ "$MODE" == "dry" || "$MODE" == "prepare" ]]; then
+  _apply=""; [[ "$MODE" == "dry" ]] && _apply="--dry"
+  PORT_FILES=(); REMOVED=(); SHADOWED=()
+  while IFS=$'\t' read -r _state _rel; do
+    case "$_state" in
+      removed)  REMOVED+=("$_rel") ;;
+      shadow)   PORT_FILES+=("$_rel"); SHADOWED+=("$_rel") ;;
+      unpushed) PORT_FILES+=("$_rel") ;;
+    esac
+  done < <(shiploop_overrides_reconcile "$OVERRIDES_WS" "$(dirname "$TEMPLATES_ROOT")" $_apply)
+  for _rel in ${REMOVED[@]+"${REMOVED[@]}"}; do govern::log "sync-port: override $_rel equals the hub's file — ${_apply:+would be }removed"; done
+  NFILES="${#PORT_FILES[@]}"
+  if [[ "$NFILES" -eq 0 ]]; then
+    govern::log "sync-port: no overrides to port — nothing to do."
+    echo "sync-port: no overrides in $OVERRIDES_DIR differ from the hub — nothing to port."
+    exit 0
+  fi
+  port_files_ml="$(printf '%s\n' "${PORT_FILES[@]}")"
+  BRANCH="sync-auto-$(printf '%s\n' "${PORT_FILES[@]}" | overrides_digest)-${NFILES}f"
+
+  # A PR already open or merged for this exact set of overrides: do not port it again.
+  if command -v "$GH_BIN" >/dev/null 2>&1 && [[ "$MODE" != "dry" ]]; then
+    _merged_pr="$("$GH_BIN" pr list --repo "$CANONICAL_SLUG" --head "$BRANCH" --state merged --json number --jq '.[0].number' 2>/dev/null || true)"
+    if [[ -n "$_merged_pr" ]]; then
+      echo "sync-port: PR #$_merged_pr on $CANONICAL_SLUG already merged this port; an override disappears once the plugin ships the merged change (/shiploop:update)."
+      exit 0
     fi
-    marker_rel="$(cd "$LIVE_ROOT" && git ls-files --full-name -- '*/.templates-synced-at' 2>/dev/null | sed -n '1p')"
-    [[ -n "$marker_rel" ]] || marker_rel="scripts/govern/.templates-synced-at"
-    govern::commit_meta_to_main "$LIVE_ROOT" "$marker_rel" "chore(govern): advance template-sync marker to ${MARK_TO:0:9} (sync-port merged PR #$_merged_pr)"
-    govern::log "sync-port: marker advanced to ${MARK_TO:0:9} after merged PR #$_merged_pr."
-    echo "sync-port: merged PR #$_merged_pr already landed — marker advanced to ${MARK_TO:0:9} (no porter respawn)"
+    _open_pr="$("$GH_BIN" pr list --repo "$CANONICAL_SLUG" --head "$BRANCH" --state open --json number --jq '.[0].number' 2>/dev/null || true)"
+    if [[ -n "$_open_pr" ]]; then
+      echo "sync-port: PR #$_open_pr on $CANONICAL_SLUG is already open for these overrides — merge or close it, then re-run."
+      exit 0
+    fi
+  fi
+
+  if [[ "$MODE" == "dry" ]]; then
+    echo "sync-port plan (DRY RUN — no branch/PR, no override removed):"
+    echo "  hub clone      : $TEMPLATE_REPO_DIR (origin ${ORIGIN_SLUG:-<gh-unresolved>})"
+    echo "  PR would target: $CANONICAL_SLUG  (canonical hub)"
+    echo "  access posture : $(
+      if [[ -z "$ORIGIN_SLUG" ]]; then echo 'direct (gh un-resolvable — historical push to origin)';
+      elif [[ -n "$PARENT_SLUG" ]]; then
+        case "$VIEWER_PERM" in ADMIN|MAINTAIN|WRITE) echo 'fork (origin is your fork of the hub → cross-repo PR)';;
+          READ|TRIAGE|NONE) echo 'plain-clone (no push → gh repo fork → cross-repo PR)';;
+          *) echo 'direct (permission unknown — historical push to origin)';; esac
+      else
+        case "$VIEWER_PERM" in ADMIN|MAINTAIN|WRITE) echo 'direct (you can push to the canonical hub → same-repo PR)';;
+          READ|TRIAGE|NONE) echo 'plain-clone (no push → gh repo fork → cross-repo PR)';;
+          *) echo 'direct (permission unknown — historical push to origin)';; esac
+      fi)"
+    echo "  branch it WOULD cut  : $BRANCH  (off origin/main)"
+    echo "  overrides to port ($NFILES):"
+    for _rel in "${PORT_FILES[@]}"; do
+      case " ${SHADOWED[*]:-} " in *" $_rel "*) echo "    $_rel  (shadows a newer upstream version)" ;; *) echo "    $_rel" ;; esac
+    done
+    [[ "${#REMOVED[@]}" -gt 0 ]] && { echo "  overrides equal to the hub's file (would be removed):"; printf '    %s\n' "${REMOVED[@]}"; }
+    echo "  FORBIDDEN identity strings (added lines grepped -iwE):"
+    printf '    %s\n' "$(forbidden_tokens | tr '\n' ' ')"
+    echo "  → --prepare cuts the branch and writes the porter's instructions; the session spawns the"
+    echo "    porter; --finish VALIDATES (only these files changed + bash -n + forbidden grep + scaffold"
+    echo "    test) and opens the PR on $CANONICAL_SLUG for human review. Nothing is merged."
     exit 0
   fi
-fi
 
-# skip-if-open-PR: if a prior sync-port left an OPEN PR for THIS drift branch,
-# re-spawning the porter would just fight the existing PR. Skip — the operator
-# merges/closes the open PR, then the next run's drift check sees a fresh
-# marker. Fail-open on a gh error (no network / rate-limit) — never block
-# sync-port on a signal we can't fetch.
-if command -v "$GH_BIN" >/dev/null 2>&1 && [[ "$DRY_RUN" -ne 1 ]]; then
-  _open_pr="$("$GH_BIN" pr list --repo "$CANONICAL_SLUG" --head "$BRANCH" --state open --json number --jq '.[0].number' 2>/dev/null || true)"
-  if [[ -n "$_open_pr" ]]; then
-    govern::log "sync-port: OPEN PR #$_open_pr already exists on $CANONICAL_SLUG for branch $BRANCH — skipping porter respawn (merge/close the PR, then re-run)"
-    exit 0
+  command -v "$GH_BIN" >/dev/null 2>&1 || govern::die "sync-port: '$GH_BIN' not found — cannot open the PR."
+  [[ -d "$TEMPLATE_REPO_DIR/.git" ]] || govern::die "sync-port: $TEMPLATE_REPO_DIR is not a git repo."
+  if [[ -n "$(git -C "$TEMPLATE_REPO_DIR" status --porcelain 2>/dev/null)" ]]; then
+    file_sync_escalation "hub clone working tree is DIRTY — cannot safely cut a clean branch. Commit it first." "" "$port_files_ml"
+    exit 1
   fi
-fi
-
-# ── --dry-run: print the plan, touch nothing ────────────────────────────────
-if [[ "$DRY_RUN" -eq 1 ]]; then
-  echo "sync-port plan (DRY RUN — no branch/porter/PR/merge):"
-  echo "  templates repo : $TEMPLATE_REPO_DIR (origin ${ORIGIN_SLUG:-<gh-unresolved>})"
-  echo "  PR would target: $CANONICAL_SLUG  (canonical hub)"
-  echo "  access posture : $(
-    if [[ -z "$ORIGIN_SLUG" ]]; then echo 'direct (gh un-resolvable — historical push to origin)';
-    elif [[ -n "$PARENT_SLUG" ]]; then
-      case "$VIEWER_PERM" in ADMIN|MAINTAIN|WRITE) echo 'fork (origin is your fork of the hub → cross-repo PR)';;
-        READ|TRIAGE|NONE) echo 'plain-clone (no push → gh repo fork → cross-repo PR)';;
-        *) echo 'direct (permission unknown — historical push to origin)';; esac
-    else
-      case "$VIEWER_PERM" in ADMIN|MAINTAIN|WRITE) echo 'direct (you can push to the canonical hub → same-repo PR)';;
-        READ|TRIAGE|NONE) echo 'plain-clone (no push → gh repo fork → cross-repo PR)';;
-        *) echo 'direct (permission unknown — historical push to origin)';; esac
-    fi)"
-  echo "  templates root : $TEMPLATES_ROOT"
-  echo "  marker synced-through: ${MARKER_SHA:0:9}   →  would advance to ${MARK_TO:0:9}"
-  echo "  branch it WOULD cut  : $BRANCH  (off origin/main)"
-  echo "  drifted mirrored files ($NFILES):"
-  printf '    %s\n' "${DRIFT_FILES[@]}"
-  echo "  FORBIDDEN identity strings (added lines grepped -iwE):"
-  printf '    %s\n' "$(forbidden_tokens | tr '\n' ' ')"
-  echo "  → would spawn the headless porter, VALIDATE (bash -n + forbidden grep + scaffold test),"
-  echo "    then would open a PR on $CANONICAL_SLUG and merge it green-or-no-checks, then advance the marker."
+  if ! git -C "$TEMPLATE_REPO_DIR" fetch -q origin 2>/dev/null; then
+    file_sync_escalation "could not 'git fetch origin' in the hub clone (offline / no origin)." "" "$port_files_ml"
+    exit 1
+  fi
+  if ! git -C "$TEMPLATE_REPO_DIR" checkout -q -B "$BRANCH" origin/main 2>/dev/null; then
+    file_sync_escalation "could not cut branch $BRANCH off origin/main in the hub clone." "$BRANCH" "$port_files_ml"
+    exit 1
+  fi
+  BRANCH_BASE="$(git -C "$TEMPLATE_REPO_DIR" rev-parse HEAD)"
+  [[ -f "$PORTER_PROMPT_FILE" ]] || govern::die "sync-port: porter prompt missing at $PORTER_PROMPT_FILE"
+  pairs=""
+  for _rel in "${PORT_FILES[@]}"; do
+    pairs+="  - $OVERRIDES_DIR/$_rel  →  $TEMPLATES_ROOT/$_rel"$'\n'
+  done
+  {
+    cat "$PORTER_PROMPT_FILE"
+    printf '\n## CONTEXT (filled by sync-port.sh)\n'
+    printf -- '- **Workspace overrides dir:** %s\n' "$OVERRIDES_DIR"
+    printf -- '- **Hub clone (run git here with `git -C`):** %s\n' "$TEMPLATE_REPO_DIR"
+    printf -- '- **Templates root (edit files UNDER here):** %s\n' "$TEMPLATES_ROOT"
+    printf -- '- **The hub clone is already on branch:** %s  (do NOT switch/create branches; do NOT push)\n' "$BRANCH"
+    printf -- '- **Overrides to port (override → template counterpart):**\n%s\n' "$pairs"
+    printf -- '- **FORBIDDEN IDENTITY STRINGS (your ADDED lines must contain NONE of these):**\n  %s\n' "$(forbidden_tokens | tr '\n' ' ')"
+  } > "$LOG_DIR/porter-context.md"
+  { printf 'BRANCH=%s\nBASE=%s\n' "$BRANCH" "$BRANCH_BASE"; printf 'FILE=%s\n' "${PORT_FILES[@]}"; } > "$STATE_FILE"
+  govern::log "sync-port: cut $BRANCH for $NFILES override(s); porter instructions at $LOG_DIR/porter-context.md"
+  echo "sync-port: prepared branch $BRANCH in $TEMPLATE_REPO_DIR for $NFILES override(s)."
+  echo "PORTER_CONTEXT=$LOG_DIR/porter-context.md"
+  echo "BRANCH=$BRANCH"
   exit 0
 fi
 
-# ── FULL RUN ────────────────────────────────────────────────────────────────
-mkdir -p "$LOG_DIR"
+# ── --finish: validate the porter's commits, push, open the PR ──────────────
+[[ -f "$STATE_FILE" ]] || govern::die "sync-port: no --prepare state at $STATE_FILE (run --prepare first)"
+BRANCH="$(port_state_get BRANCH)"; BRANCH_BASE="$(port_state_get BASE)"
+PORT_FILES=()
+while IFS= read -r _f; do [[ -n "$_f" ]] && PORT_FILES+=("$_f"); done < <(sed -n 's/^FILE=//p' "$STATE_FILE")
+NFILES="${#PORT_FILES[@]}"
+port_files_ml="$(printf '%s\n' "${PORT_FILES[@]}")"
+[[ -n "$BRANCH" && -n "$BRANCH_BASE" && "$NFILES" -gt 0 ]] || govern::die "sync-port: $STATE_FILE is incomplete — run --prepare again"
 command -v "$GH_BIN" >/dev/null 2>&1 || govern::die "sync-port: '$GH_BIN' not found — cannot open the PR."
-
 [[ -d "$TEMPLATE_REPO_DIR/.git" ]] || govern::die "sync-port: $TEMPLATE_REPO_DIR is not a git repo."
-if [[ -n "$(git -C "$TEMPLATE_REPO_DIR" status --porcelain 2>/dev/null)" ]]; then
-  file_sync_escalation "templates repo working tree is DIRTY — cannot safely cut a clean branch. Commit/stash it first." "" "$(printf '%s\n' "${DRIFT_FILES[@]}")"
+
+if [[ "$(git -C "$TEMPLATE_REPO_DIR" branch --show-current)" != "$BRANCH" ]]; then
+  file_sync_escalation "the hub clone is not on $BRANCH any more; the porter must commit on the branch --prepare cut." "$BRANCH" "$port_files_ml"
   exit 1
 fi
-
-if ! git -C "$TEMPLATE_REPO_DIR" fetch -q origin 2>/dev/null; then
-  file_sync_escalation "could not 'git fetch origin' in the templates repo (offline / no origin)." "" "$(printf '%s\n' "${DRIFT_FILES[@]}")"
-  exit 1
-fi
-if ! git -C "$TEMPLATE_REPO_DIR" checkout -q -B "$BRANCH" origin/main 2>/dev/null; then
-  file_sync_escalation "could not cut branch $BRANCH off origin/main in the templates repo." "$BRANCH" "$(printf '%s\n' "${DRIFT_FILES[@]}")"
-  exit 1
-fi
-BRANCH_BASE="$(git -C "$TEMPLATE_REPO_DIR" rev-parse HEAD)"
-
-[[ -f "$PORTER_PROMPT_FILE" ]] || govern::die "sync-port: porter prompt missing at $PORTER_PROMPT_FILE"
-pairs=""
-for f in "${DRIFT_FILES[@]}"; do
-  pairs+="  - $f"$'\n'
-done
-prompt="$(cat "$PORTER_PROMPT_FILE")
-
-## CONTEXT (filled by the driver)
-- **Live harness root:** $LIVE_ROOT
-- **Templates root (edit files UNDER here):** $TEMPLATES_ROOT
-- **You are already on branch:** $BRANCH  (do NOT switch/create branches; do NOT push)
-- **Drifted mirrored files (live path → template counterpart):**
-$pairs
-- **FORBIDDEN IDENTITY STRINGS (your ADDED lines must contain NONE of these):**
-  $(forbidden_tokens | tr '\n' ' ')
-"
-report_path="$LOG_DIR/report.json"; rm -f "$report_path"
-jsonl="$LOG_DIR/porter.jsonl"
-
-report=""; status=""; escalation=""; porter_rc=0
-for porter_attempt in 1 2; do
-  govern::log "sync-port: spawning porter (attempt $porter_attempt/2, model=$PORTER_MODEL, timeout=${PORTER_TIMEOUT}s) on $NFILES file(s) → branch $BRANCH"
-  rm -f "$report_path"
-  set -m
-  ( cd "$TEMPLATE_REPO_DIR" && exec env \
-      -u CLAUDE_CODE_ENTRYPOINT -u CLAUDECODE -u CLAUDE_CODE_SSE_PORT \
-      -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CODE_SESSION_ID -u CLAUDE_EFFORT \
-      GOVERN_RUN=1 GOVERN_REPORT_PATH="$report_path" "$CLAUDE_BIN" -p "$prompt" \
-      --output-format stream-json --verbose \
-      --setting-sources "${GOVERN_SETTING_SOURCES:-project,local}" \
-      --permission-mode "${GOVERN_PERMISSION_MODE:-bypassPermissions}" \
-      --model "$PORTER_MODEL" ) >"$jsonl" 2>&1 &
-  cpid=$!
-  set +m
-  wd=""
-  if [[ "$PORTER_TIMEOUT" -gt 0 ]]; then
-    ( sleep "$PORTER_TIMEOUT"
-      kill -0 "$cpid" 2>/dev/null && { govern::log "sync-port: porter exceeded ${PORTER_TIMEOUT}s — killing"; govern::kill_tree "$cpid" 10; } ) >>"$LOG_DIR/watchdog.log" 2>&1 & wd=$!
-  fi
-  wait "$cpid"; porter_rc=$?
-  [[ -n "$wd" ]] && { kill "$wd" 2>/dev/null || true; govern::_kill_tree_walk "$wd" TERM; }
-
-  report=""
-  [[ -s "$report_path" ]] && report="$(govern::extract_report < "$report_path" || true)"
-  if [[ -z "$report" ]]; then
-    rmsg="$(grep '"type":"result"' "$jsonl" 2>/dev/null | tail -1 | jq -r '.result // empty' 2>/dev/null || true)"
-    [[ -n "$rmsg" ]] && report="$(printf '%s' "$rmsg" | govern::extract_report || true)"
-  fi
-  status=""; escalation=""
-  if [[ -n "$report" ]] && printf '%s' "$report" | jq empty >/dev/null 2>&1; then
-    status="$(printf '%s' "$report" | jq -r '.status // ""')"
-    escalation="$(printf '%s' "$report" | jq -r '.escalation // ""')"
-  fi
-
-  if [[ "$status" != "ported" && "$porter_attempt" -eq 1 ]]; then
-    intr="$(govern::interrupted_error_signature "$jsonl" 2>/dev/null || true)"
-    if [[ -n "$intr" ]]; then
-      govern::log "sync-port: porter hit a transient connection drop ($intr) — retrying once from a clean base"
-      git -C "$TEMPLATE_REPO_DIR" reset --hard "$BRANCH_BASE" >/dev/null 2>&1 || true
-      continue
-    fi
-  fi
-  break
-done
-
-drift_files_ml="$(printf '%s\n' "${DRIFT_FILES[@]}")"
-
-if [[ "$status" != "ported" ]]; then
-  local_reason="porter did not port cleanly (status='${status:-unparseable}', rc=$porter_rc)"
-  [[ -n "$escalation" ]] && local_reason+=": $escalation"
-  [[ "$status" == "" ]] && local_reason+=" — no parseable {status:...} report from the porter (inspect $jsonl)"
-  file_sync_escalation "$local_reason" "$BRANCH" "$drift_files_ml"
-  exit 1
-fi
-
 HEAD_NOW="$(git -C "$TEMPLATE_REPO_DIR" rev-parse HEAD)"
 if [[ "$HEAD_NOW" == "$BRANCH_BASE" ]]; then
-  file_sync_escalation "porter reported 'ported' but committed NOTHING (HEAD unchanged on $BRANCH)." "$BRANCH" "$drift_files_ml"
+  file_sync_escalation "the porter committed NOTHING (HEAD unchanged on $BRANCH)." "$BRANCH" "$port_files_ml"
   exit 1
 fi
-
 _dirty="$(git -C "$TEMPLATE_REPO_DIR" status --porcelain 2>/dev/null)"
 if [[ -n "$_dirty" ]]; then
-  file_sync_escalation "porter reported 'ported' but left UNCOMMITTED changes in the templates worktree (strand: porter incomplete): $(head -5 <<<"$_dirty" | tr '\n' ' ')" "$BRANCH" "$drift_files_ml"
+  file_sync_escalation "the porter left UNCOMMITTED changes in the hub clone (strand: porter incomplete): $(head -5 <<<"$_dirty" | tr '\n' ' ')" "$BRANCH" "$port_files_ml"
   exit 1
 fi
 
-_ncommits="$(git -C "$TEMPLATE_REPO_DIR" rev-list --count "origin/main..HEAD" 2>/dev/null || echo 0)"
-if [[ "${_ncommits:-0}" -eq 0 ]]; then
-  file_sync_escalation "porter produced NO commits vs origin/main on $BRANCH (empty diff — nothing to PR). Refusing to push/PR an empty branch." "$BRANCH" "$drift_files_ml"
-  exit 1
-fi
-
-# ── 3. VALIDATION GATE ─────────────────────────────────────────────────────
+# ── VALIDATION GATE ────────────────────────────────────────────────────────
 CHANGED=()
 while IFS= read -r _c; do [[ -n "$_c" ]] && CHANGED+=("$_c"); done \
   < <(git -C "$TEMPLATE_REPO_DIR" diff --name-only "origin/main...$BRANCH")
 if [[ "${#CHANGED[@]}" -eq 0 ]]; then
-  file_sync_escalation "porter committed but the diff vs origin/main is empty." "$BRANCH" "$drift_files_ml"
+  file_sync_escalation "porter committed but the diff vs origin/main is empty." "$BRANCH" "$port_files_ml"
+  exit 1
+fi
+# The PR carries only the overrides' own change: every changed file is one of the overrides'
+# counterparts (the hash manifest regenerated below is added after this check).
+strays=""
+for _c in "${CHANGED[@]}"; do
+  _ok=""
+  for _rel in "${PORT_FILES[@]}"; do [[ "$_c" == "templates/$_rel" ]] && _ok=1; done
+  [[ -n "$_ok" ]] || strays+="$_c "
+done
+if [[ -n "$strays" ]]; then
+  file_sync_escalation "GATE FAIL — the porter changed file(s) that are not one of the overrides: $strays" "$BRANCH" "$port_files_ml"
   exit 1
 fi
 
@@ -554,12 +471,6 @@ if [[ -f "$TEMPLATE_REPO_DIR/scaffold.sh" ]]; then
     case "$_c" in templates/*)
       [[ $'\n'"$mech_list"$'\n' == *$'\n'"${_c#templates/}"$'\n'* ]] && mech_hit=1 ;;
     esac
-  done
-elif [[ -f "$LIVE_ROOT/scaffold.sh" ]]; then
-  mech_classified=1
-  mech_list="$(bash "$LIVE_ROOT/scaffold.sh" --list-mechanism-files 2>/dev/null | cut -f2 | sort -u)"
-  for _c in "${DRIFT_FILES[@]}"; do
-    [[ $'\n'"$mech_list"$'\n' == *$'\n'"$_c"$'\n'* ]] && mech_hit=1
   done
 fi
 if [[ -n "$mech_classified" && -z "$mech_hit" ]]; then
@@ -593,7 +504,7 @@ for f in "${CHANGED[@]}"; do
   esac
 done
 if [[ -n "$synfail" ]]; then
-  file_sync_escalation "GATE FAIL — 'bash -n' syntax error in ported template shell file(s): $synfail (see $LOG_DIR/bash-n.log)" "$BRANCH" "$drift_files_ml"
+  file_sync_escalation "GATE FAIL — 'bash -n' syntax error in ported template shell file(s): $synfail (see $LOG_DIR/bash-n.log)" "$BRANCH" "$port_files_ml"
   exit 1
 fi
 
@@ -601,7 +512,7 @@ added="$(git -C "$TEMPLATE_REPO_DIR" diff "origin/main...$BRANCH" -- "${CHANGED[
           | grep -E '^\+' | grep -Ev '^\+\+\+' || true)"
 leaks="$(printf '%s\n' "$added" | grep -iwE "$FREGEX" || true)"
 if [[ -n "$leaks" ]]; then
-  file_sync_escalation "GATE FAIL: ported template ADDED lines contain FORBIDDEN identity string(s). Sample: $(head -3 <<<"$leaks" | tr '\n' ' ' | cut -c1-200)" "$BRANCH" "$drift_files_ml"
+  file_sync_escalation "GATE FAIL: ported template ADDED lines contain FORBIDDEN identity string(s). Sample: $(head -3 <<<"$leaks" | tr '\n' ' ' | cut -c1-200)" "$BRANCH" "$port_files_ml"
   exit 1
 fi
 
@@ -638,7 +549,7 @@ scaffold_cmd="${GOVERN_SCAFFOLD_TEST_CMD:-}"
 if [[ -n "$scaffold_cmd" ]]; then
   "$scaffold_cmd" "$TEMPLATES_ROOT"; scaffold_rc=$?
   if [[ "$scaffold_rc" -ne 0 ]]; then
-    file_sync_escalation "GATE FAIL — scaffold test failed (rc=$scaffold_rc; see $LOG_DIR/scaffold-*.log)." "$BRANCH" "$drift_files_ml"
+    file_sync_escalation "GATE FAIL — scaffold test failed (rc=$scaffold_rc; see $LOG_DIR/scaffold-*.log)." "$BRANCH" "$port_files_ml"
     exit 1
   fi
 else
@@ -651,7 +562,7 @@ else
   rm -rf "$base_tmp"
   ported_fails="$(run_scaffold_suite "$TEMPLATES_ROOT" ported)"
   if [[ "$ported_fails" == *"__BUILD_FAIL__"* ]]; then
-    file_sync_escalation "GATE FAIL — could not build a scaffold workspace from the ported templates." "$BRANCH" "$drift_files_ml"
+    file_sync_escalation "GATE FAIL — could not build a scaffold workspace from the ported templates." "$BRANCH" "$port_files_ml"
     exit 1
   fi
   newfails=""
@@ -659,7 +570,7 @@ else
     case " $baseline_fails " in *" $f "*) : ;; *) newfails+="$f " ;; esac
   done
   if [[ -n "$newfails" ]]; then
-    file_sync_escalation "GATE FAIL — the port NEWLY broke scaffold test(s): $newfails (see $LOG_DIR/scaffold-ported-*.log)." "$BRANCH" "$drift_files_ml"
+    file_sync_escalation "GATE FAIL — the port NEWLY broke scaffold test(s): $newfails (see $LOG_DIR/scaffold-ported-*.log)." "$BRANCH" "$port_files_ml"
     exit 1
   fi
   [[ -n "$ported_fails" ]] && govern::log "sync-port: scaffold layout-sensitive pre-existing failures IGNORED (also fail on the pre-port baseline): $ported_fails"
@@ -684,7 +595,7 @@ if [[ "$fork_funnel" -eq 1 ]]; then
   # plain-clone: no push access to origin → fork it under the operator's login, push the branch there.
   own_login="$(govern::_own_login || true)"
   if [[ -z "$own_login" ]]; then
-    file_sync_escalation "gate PASSED but no push access to $ORIGIN_SLUG and could not resolve your gh login to open a fork (is 'gh auth' set up?)." "$BRANCH" "$drift_files_ml"
+    file_sync_escalation "gate PASSED but no push access to $ORIGIN_SLUG and could not resolve your gh login to open a fork (is 'gh auth' set up?)." "$BRANCH" "$port_files_ml"
     exit 1
   fi
   fork_slug="$own_login/${ORIGIN_SLUG##*/}"
@@ -692,7 +603,7 @@ if [[ "$fork_funnel" -eq 1 ]]; then
   # `gh repo fork` is idempotent (an already-existing fork is fine) and routes through GH_BIN (stubbed
   # in tests). It is the mechanism that makes the cross-repo PR possible, so it runs even under NO_PUSH.
   if ! "$GH_BIN" repo fork "$ORIGIN_SLUG" --clone=false >>"$LOG_DIR/gh.log" 2>&1; then
-    file_sync_escalation "gate PASSED but 'gh repo fork $ORIGIN_SLUG' failed (see $LOG_DIR/gh.log)." "$BRANCH" "$drift_files_ml"
+    file_sync_escalation "gate PASSED but 'gh repo fork $ORIGIN_SLUG' failed (see $LOG_DIR/gh.log)." "$BRANCH" "$port_files_ml"
     exit 1
   fi
   if [[ "${GOVERN_NO_PUSH:-0}" != "1" ]]; then
@@ -704,7 +615,7 @@ if [[ "$fork_funnel" -eq 1 ]]; then
       sleep 3
     done
     if [[ "$pushed" -ne 1 ]]; then
-      file_sync_escalation "gate PASSED, fork $fork_slug ensured, but pushing $BRANCH to the fork failed (see $LOG_DIR/git.log)." "$BRANCH" "$drift_files_ml"
+      file_sync_escalation "gate PASSED, fork $fork_slug ensured, but pushing $BRANCH to the fork failed (see $LOG_DIR/git.log)." "$BRANCH" "$port_files_ml"
       exit 1
     fi
   fi
@@ -712,7 +623,7 @@ else
   # direct-access / operator-owns-origin (their fork): push the branch to origin as before.
   if [[ "${GOVERN_NO_PUSH:-0}" != "1" ]]; then
     if ! git -C "$TEMPLATE_REPO_DIR" push -q -u origin "$BRANCH" 2>>"$LOG_DIR/git.log"; then
-      file_sync_escalation "gate PASSED but 'git push' of $BRANCH failed (see $LOG_DIR/git.log)." "$BRANCH" "$drift_files_ml"
+      file_sync_escalation "gate PASSED but 'git push' of $BRANCH failed (see $LOG_DIR/git.log)." "$BRANCH" "$port_files_ml"
       exit 1
     fi
   fi
@@ -726,13 +637,14 @@ else
   head_ref="$BRANCH"
 fi
 
-pr_title="sync: port harness drift into templates ($NFILES file(s), through ${MARK_TO:0:9})"
-pr_body="Automated harness→template sync (sync-port.sh). Ports drift through ${MARK_TO:0:9}.
 
-Drifted files:
-$(printf -- '- %s\n' "${DRIFT_FILES[@]}")
+pr_title="sync: port local overrides into templates ($NFILES file(s))"
+pr_body="Ported from a workspace's overrides of plugin files (sync-port.sh).
 
-Validated: bash -n, forbidden-identity-strings gate (added lines), scaffold govern test suite.
+Overrides ported:
+$(printf -- '- %s\n' "${PORT_FILES[@]}")
+
+Validated: only these files changed, bash -n, forbidden-identity-strings gate (added lines), scaffold govern test suite.
 ${MECH_REGEN_NOTE:+
 **Manifest regen required:** this port touches mechanism file(s) (or mechanism status could not be classified here) and the hash manifest was NOT regenerated in-branch; run \`bash tools/gen-mechanism-hashes.sh > templates/lib/mechanism-hashes.txt\` and add it to this branch before merge.}
 🤖 Generated with sync-port.sh"
@@ -740,33 +652,12 @@ pr_url="$("$GH_BIN" pr create --repo "$CANONICAL_SLUG" --base main --head "$head
            --title "$pr_title" --body "$pr_body" 2>>"$LOG_DIR/gh.log")"
 gh_rc=$?
 if [[ "$gh_rc" -ne 0 || -z "$pr_url" ]]; then
-  file_sync_escalation "gate PASSED, branch pushed, but 'gh pr create' failed (rc=$gh_rc; see $LOG_DIR/gh.log)." "$BRANCH" "$drift_files_ml"
+  file_sync_escalation "gate PASSED, branch pushed, but 'gh pr create' failed (rc=$gh_rc; see $LOG_DIR/gh.log)." "$BRANCH" "$port_files_ml"
   exit 1
 fi
 pr_num="$(printf '%s' "$pr_url" | grep -oE '[0-9]+$' || true)"
 govern::log "sync-port: opened $CANONICAL_SLUG PR #$pr_num (head $head_ref) — $pr_url"
-
-if [[ "$NO_MERGE" -eq 1 ]]; then
-  govern::log "sync-port: --no-merge — validated PR #$pr_num opened for review; NOT merging, marker held at ${MARKER_SHA:0:9}."
-  echo "sync-port: [no-merge] ported $NFILES file(s) → $CANONICAL_SLUG PR #$pr_num ($pr_url) — review + merge, then: sync-templates.sh --mark $MARK_TO"
-  exit 0
-fi
-
-if ! "$MERGE_CMD" "$UPSTREAM_REPO" "$pr_num" 2>>"$LOG_DIR/merge.log"; then
-  file_sync_escalation "gate PASSED + PR #$pr_num opened but the auto-merge failed (CI not green / conflict; see $LOG_DIR/merge.log). Merge it by hand, then run sync-templates.sh --mark $MARK_TO." "$BRANCH" "$drift_files_ml"
-  exit 1
-fi
-govern::log "sync-port: merged $CANONICAL_SLUG PR #$pr_num"
-
-# ── 5. advance the marker ──────────────────────────────────────────────────
-if ! "$SYNC_TEMPLATES" --mark "$MARK_TO" >/dev/null 2>&1; then
-  file_sync_escalation "PR #$pr_num MERGED but advancing the sync marker failed — run 'sync-templates.sh --mark $MARK_TO' by hand." "$BRANCH" "$drift_files_ml"
-  exit 1
-fi
-marker_rel="$(cd "$LIVE_ROOT" && git ls-files --full-name -- '*/.templates-synced-at' 2>/dev/null | sed -n '1p')"
-[[ -n "$marker_rel" ]] || marker_rel="scripts/govern/.templates-synced-at"
-govern::commit_meta_to_main "$LIVE_ROOT" "$marker_rel" "chore(govern): advance template-sync marker to ${MARK_TO:0:9} (sync-port PR #$pr_num)"
-
-govern::log "sync-port: DONE — merged PR #$pr_num, marker advanced to ${MARK_TO:0:9}."
-echo "sync-port: ported $NFILES file(s), merged $META_SLUG PR #$pr_num, marker → ${MARK_TO:0:9}"
+rm -f "$STATE_FILE"
+sync_port_restore_templates_main
+echo "sync-port: ported $NFILES override(s) → $CANONICAL_SLUG PR #$pr_num ($pr_url) — opened for HUMAN review, not merged."
 exit 0
