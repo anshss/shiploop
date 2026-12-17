@@ -55,6 +55,16 @@
 #   (nothing in the hub ships that path), and its packs share the same cap,
 #   stamping and kill switches as the built-ins.
 #
+# Native path rules come first
+#   Claude Code loads a `.claude/rules/*.md` file whose `paths:` frontmatter matches when a session
+#   Reads, Writes or Edits a matching file (or views one with a read-like Bash command such as
+#   `cat`). That covers the packs keyed on a FILE PATH, so a thin install ships them that way
+#   (.claude/rules/shiploop-<pack>.md, written by scaffold.sh) and this hook stays off there. When
+#   it is on, a path pack whose native copy exists in the workspace is left to Claude Code, so it
+#   never arrives twice. This hook remains for what the native mechanism has no trigger for: packs
+#   keyed on a COMMAND (`git`, `gh pr`, a version bump, `cat > x.sh`), and the path packs of a
+#   workspace with no native copies (every workspace scaffolded before them).
+#
 # Contract with CLAUDE.md
 #   Core CLAUDE.md keeps a one-line index naming every pack here, so a session
 #   knows the rule EXISTS even on a turn where nothing fired. If you add a pack,
@@ -149,6 +159,10 @@ LOCAL_PACKS="${GOVERN_RULES_LOCAL:-$_rot_dir/rules-on-touch.local.sh}"
 # shellcheck disable=SC1090
 [ -f "$LOCAL_PACKS" ] && { . "$LOCAL_PACKS" 2>/dev/null || true; }
 
+# A path pack with a native copy in the workspace (see the header) is Claude Code's to deliver.
+_rot_ws="${_rot_dir%/scripts}"
+native_rule() { [ -f "$_rot_ws/.claude/rules/shiploop-$1.md" ]; }
+
 # NOTE: every match below is `grep ... <<< "$var"`, never `printf ... | grep`. An
 # early-exiting consumer (grep -q) SIGPIPEs a live producer, which under
 # `pipefail` kills the script silently at exit 141. A herestring has no producer
@@ -161,13 +175,13 @@ search_only=0
 search_is_action=0
 if [ "$tool_name" != "Bash" ]; then
   case "$probe" in
-    *queue/tickets.md) add_pack worklist ;;
+    *queue/tickets.md) native_rule worklist || add_pack worklist ;;
   esac
   case "$probe" in
-    *.sh|*.bash) add_pack shell ;;
+    *.sh|*.bash) native_rule shell || add_pack shell ;;
   esac
   case "$probe" in
-    */scripts/govern/*|scripts/govern/*|*/templates/govern/*|templates/govern/*|*/.shiploop/overrides/govern/*|.shiploop/overrides/govern/*) add_pack govern ;;
+    */scripts/govern/*|scripts/govern/*|*/templates/govern/*|templates/govern/*|*/.shiploop/overrides/govern/*|.shiploop/overrides/govern/*) native_rule govern || add_pack govern ;;
   esac
   # Writing the VERSION file through the Write/Edit tool. The Bash side cannot
   # catch this one: `echo 1.2.0 > VERSION` and `printf ... > VERSION` both lead

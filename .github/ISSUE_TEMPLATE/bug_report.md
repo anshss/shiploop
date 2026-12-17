@@ -35,7 +35,7 @@ Which part of the harness does the bug live in? Pick the closest.
 - [ ] `templates/lib/workspace.sh` — the config file
 - [ ] A cross-cutting workspace script (`doctor.sh`, `dev.sh`, `sync.sh`, `tail.sh`)
 - [ ] CI (`.github/workflows/ci.yml`)
-- [ ] Plugin packaging (`.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `install.sh`)
+- [ ] Plugin packaging (`.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `hooks/hooks.json`)
 - [ ] Documentation (`README.md`, `SKILL.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`)
 - [ ] Other (please specify below)
 

@@ -10,6 +10,11 @@
 # because those sessions are the delegation target. GOVERN_RUN set (a governor-spawned headless
 # session) is silent too.
 #
+# Two install components share this hook (lib/profile.sh). The deny and the worker-spawn preparer
+# belong to Workers (SHIPLOOP_WORKERS=0 turns both off). Every nudge below (the fan-out count, the
+# ticket-route line, the verify-filter and inline-work advisories) belongs to Router posture
+# (SHIPLOOP_ROUTER_POSTURE=0 silences them all; a thin install runs with it off).
+#
 # Everything else adds `additionalContext` and never changes the tool call:
 #   • Worker spawn (Agent, subagent_type worker/worker-retry): resolves the ticket numbers from the
 #     contract prompt ("Resolve #12, #14. ...") and reports the dispatch state. A fresh
@@ -23,7 +28,8 @@
 #     ticket-shaped (a ticket reference plus a dispatch verb, or an item-shaped name such as t1004)
 #     and the referenced `## #N` block exists in queue/tickets.md, one line names the ticket and the
 #     worker call. A read-only or authoring framing with no surviving write marker (a write verb
-#     under a negation does not count) is exempt. GOVERN_TICKET_ROUTE_GUARD=0 silences it.
+#     under a negation does not count) is exempt. GOVERN_TICKET_ROUTE_GUARD=0 silences it (the deny
+#     above has its own switch, SHIPLOOP_WORKERS).
 #   • Bash: a test/build runner not wrapped in verify-filter (`npm run vf`, verify-filter.sh), and
 #     a verbose build/dev/install run. The runner must be the command word of a pipeline stage
 #     (quoted text, heredoc bodies and echo/printf payloads never match), and a stage whose output
@@ -284,7 +290,7 @@ is_worker_type() { case "$1" in worker|worker-retry|shiploop:worker|shiploop:wor
 
 # --- the one deny: a worker spawning a worker --------------------------------
 if [ "$tool_name" = "Agent" ] && is_worker_type "$subagent_type" && is_worker_type "$agent_type" \
-   && [ "${GOVERN_TICKET_ROUTE_GUARD:-1}" != "0" ]; then
+   && [ "${SHIPLOOP_WORKERS:-1}" != "0" ]; then
   python3 -c '
 import json
 print(json.dumps({
@@ -297,6 +303,11 @@ print(json.dumps({
 ' 2>/dev/null || true
   exit 0
 fi
+
+# The two components this hook serves (see the header): a nudge needs Router posture, the spawn
+# preparer needs Workers.
+posture_on=1; [ "${SHIPLOOP_ROUTER_POSTURE:-1}" = "0" ] && posture_on=0
+workers_on=1; [ "${SHIPLOOP_WORKERS:-1}" = "0" ] && workers_on=0
 
 # --- never advise the delegation target (a governor session or any subagent) -----------------
 [ -n "${GOVERN_RUN:-}" ] && exit 0
@@ -350,7 +361,7 @@ if [ "$tool_name" = "Agent" ]; then
 
   if is_worker_type "$subagent_type"; then
     dp_ctx=""
-    if [ "${GOVERN_DISPATCH_GATE:-1}" != "0" ]; then
+    if [ "$workers_on" = 1 ] && [ "${GOVERN_DISPATCH_GATE:-1}" != "0" ]; then
       dp_nums="$(resolve_tnum | tr '\n' ' ' | sed -E 's/ +$//')"
       dp_csv="$(printf '%s' "$dp_nums" | tr ' ' ',')"
       dp_gdir="$SELF_ROOT/scripts/govern"
@@ -438,7 +449,7 @@ ${dp_verdict}"
         fi
       fi
     fi
-    if [ "${GOVERN_WORKER_FANOUT_NUDGE:-1}" != "0" ]; then
+    if [ "$posture_on" = 1 ] && [ "${GOVERN_WORKER_FANOUT_NUDGE:-1}" != "0" ]; then
       fanout_sid="$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9._-' '_')"
       [ -n "$fanout_sid" ] || fanout_sid="nosession"
       fanout_counter="$(session_state_dir "$fanout_sid")/router-posture-worker-fanout"
@@ -458,6 +469,7 @@ ${dp_verdict}"
   fi
 
   # Any other Agent child: advise only when it is ticket-shaped and the ticket is real.
+  [ "$posture_on" = 1 ] || exit 0
   [ "${GOVERN_TICKET_ROUTE_GUARD:-1}" = "0" ] && exit 0
   tickets_root="${GOVERN_WS_ROOT:-${META_ROOT:-}}"
   [ -n "$tickets_root" ] || { source "$SELF_ROOT/scripts/lib/workspace.sh" 2>/dev/null \
@@ -518,6 +530,7 @@ ${dp_verdict}"
 fi
 
 # --- Read / Bash: heavy inline work and unwrapped runners --------------------
+[ "$posture_on" = 1 ] || exit 0
 reason=""
 case "$tool_name" in
   Read)

@@ -10,8 +10,17 @@ description: Scaffold a new shiploop workspace or upgrade one. Routine bumps -> 
 
 You are the meta-repo setup command. You convert the current folder into — or upgrade an existing —
 **meta-repo workspace**: an npm/pnpm/yarn/bun root (`ROOT_PM`, operator's choice) wrapping N
-independent git sub-repos, with cross-cutting tooling, parallel worktrees, a ticket queue, a governor
-(named-ticket dispatch plus resolve), and the SessionStart/End/Stop hooks.
+independent git sub-repos, with cross-cutting tooling and parallel worktrees.
+
+**Install profile.** A new workspace gets the **thin** profile (`SHIPLOOP_PROFILE="thin"` in
+`workspace.sh`): worktrees, workers (each a single-item session run as a subagent: named dispatch,
+packets, resolve), the learnings digest, the
+ability habit and model profiles. Everything else (routing reminders, the end-of-turn reconcile,
+rule packs by hook, the steer report, escalations, the lesson pipeline, the main-checkout check) is
+off, each switched on by one line in `workspace.sh`; `full` turns them all on. Starter packs
+(incident-response, why-failed, deploy-drift) are off in both. `templates/lib/profile.sh` is the
+table; the plugin's CONFIGURATION.md describes each switch. An existing workspace keeps its profile
+(none written = full).
 
 The full pattern is documented in the plugin's `SKILL.md` (read if you need context). All mechanical
 file writes are executed by `scaffold.sh` — you own the interview and judgment; it owns byte-level
@@ -56,8 +65,10 @@ Workspace layout scaffold.sh produces:
   queue/tickets.md        queue/tickets-parked.md         governor/{preferences,escalations}.md
   .claude/settings.json   (env, worktree grant; no hook entries: the plugin registers them)
   .claude/workflows/      .claude/skills/                  .worktrees/.gitkeep   .gitignore
-  CLAUDE.md               CLAUDE-APPENDIX.md               learnings.md
-  README.md               (workspace landing page — "<name> on Shiploop"; never overwritten)
+  .claude/rules/shiploop-*.md   (thin: the path-scoped rule packs, loaded natively by Claude Code)
+  CLAUDE.md               (thin: a short seed with the ability habit; full: the advisor seed)
+  CLAUDE-APPENDIX.md      (full only)                      learnings.md
+  README.md               (workspace landing page — "<name> on shiploop"; never overwritten)
 ```
 
 ---
@@ -94,15 +105,18 @@ Chain detection and preflight in a SINGLE call — don't hand-run per-value prob
 
 ```bash
 DET="$(bash "$PLUGIN_ROOT/templates/lib/detect-inputs.sh" --workspace-dir "$(pwd)" --mode wrap)"
-printf '%s\n' "$DET"     # root_pm= / worktree_base= / org= / repo=<NAME>|<port>|<cmd>|<visibility> / repos_spec=
+printf '%s\n' "$DET"     # root_pm= / worktree_base= / org= / workspace_name= / repo=<NAME>|<port>|<cmd>|<visibility> / repo_test= / repo_run= / repos_spec=
 NAME="$(printf '%s\n' "$DET" | sed -n 's/^repo=\([^|]*\).*/\1/p' | head -1)"
 bash "$WRAP" --preflight --workspace-dir "$(pwd)" --name "$NAME"   # read-only; surfaces every REFUSE / NEEDS-CONFIRM
 ```
 
 `repo=` carries the wrap subfolder name (`NAME`, from `origin` else folder name — where the repo
 lands: `<path>/<NAME>/`), its port + dev command, and visibility (`PUBLIC` unlocks
-auto-externalization; `unknown` = no `gh`, treat as private). Only override a detected value you can
-SEE is wrong.
+auto-externalization; `unknown` = no `gh`, treat as private). `repo_test=` and `repo_run=` carry its
+test and run commands (empty when none was found); the port falls back to `.env.example`'s `PORT=`
+and then to the framework's own default. The workspace is named after the repo
+(`workspace_name=`), never after the folder holding it. Only override a detected value you can SEE
+is wrong.
 
 Preflight is fail-closed; a single **prunable** worktree no longer refuses (auto-pruned), only LIVE
 linked worktrees do.
@@ -118,28 +132,33 @@ linked worktrees do.
 ### W1 — The single interview (the ONLY pause)
 
 Print in one message: (a) the wrap explanation below, (b) the detected-defaults table (subfolder
-name, port, dev command, org, root PM, worktree base) with *"these apply as shown — pick Other to
-override, or name extra repo clone URLs to add them"*, then (c) ONE `AskUserQuestion` call.
+name, port, dev, test and run commands, org, root PM, worktree base) with *"these apply as shown —
+pick Other to override, or name extra repo clone URLs to add them"*, then (c) ONE
+`AskUserQuestion` call.
 
-> Wrap-in-place moves this repo's contents into a subfolder (`<name>/`) of this same path and
-> scaffolds the shiploop workspace root where the repo used to be. The path you `cd` into stays the
-> same; your repo, its full history, and every untracked file move as a unit — verified
-> byte-identical afterwards. A `.wrap-undo.sh` is written first and only removed once everything
-> verifies; on any failure it rolls back automatically. One guarded script (`wrap.sh`) — never a
-> sequence of moves driven by hand.
+> **Your repo moves into a subfolder.** `<path>` stays where it is and becomes the shiploop
+> workspace root; the repo's contents (its full history and every untracked file) move into
+> `<path>/<name>/` under it, verified byte-identical afterwards. You keep `cd`-ing into `<path>`;
+> anything that pointed at the repo's files by their old location (an editor workspace, a script, a
+> CI or deploy path) needs `<name>/` added. A `.wrap-undo.sh` is written first and only removed once
+> everything verifies; on any failure it rolls back automatically. One guarded script (`wrap.sh`) —
+> never a sequence of moves driven by hand.
 
 Four questions:
-1. **Proceed?** — `wrap-in-place (recommended)` / `fresh-folder instead` (empty parent:
-   `mkdir myproduct && cd myproduct && mv ~/code/this-repo . && /shiploop:setup` → Phase 1) / `cancel`.
+1. **Proceed?** — `move the repo into <name>/ and set up here (recommended)` / `fresh-folder instead`
+   (empty parent: `mkdir myproduct && cd myproduct && mv ~/code/this-repo . && /shiploop:setup` →
+   Phase 1) / `cancel`.
 2. **Autonomy rung** (`GOVERN_AUTONOMY`) — trust ladder, one honest sentence each (see shared
    interview-content section). `auto` allowlists THIS repo for auto-merge.
-3. **Root remote** — `create private GitHub repo (<org>/<meta-name>)` / `skip for now`. The skip
-   description must say plainly: without a root remote the governor's CAS ticket pushes and
-   cross-driver ticket sync stay DISABLED.
+3. **Root remote** — `create private GitHub repo (<org>/<name>-workspace)` / `skip for now`. The
+   skip description must say plainly: without a root remote the governor's CAS ticket pushes and
+   cross-driver ticket sync stay DISABLED. (Never `<org>/<name>`: that is the repo itself.)
 4. **Confirmations & extras** (multiSelect) — one option per W0 `NEEDS-CONFIRM` item (e.g. *"live
    writer: dev servers and IDE indexers are stopped"*), plus `run <ROOT_PM> install + doctor at the
-   end (recommended)`, plus `file a starter ticket if a small tractable one surfaces (recommended)`,
-   plus — only when a registered repo is PUBLIC — `enable auto-externalization of Low tickets`.
+   end (recommended)`, plus `file one small first work item if one surfaces (recommended)` (the
+   starter ticket, Phase 4), plus `full profile: every component on (default is thin)`, plus — only
+   when a registered repo is PUBLIC — `enable auto-externalization of Low tickets` (it needs the
+   full profile or `GOVERN_EXTERNALIZE_LANE=1`).
 
 `cancel` → stop. `fresh-folder` → print the mkdir/mv flow and stop. Any unselected `NEEDS-CONFIRM`
 option = decline → STOP (wrap refuses without it). Extra repos named via Other are cloned after wrap
@@ -160,6 +179,7 @@ bash "$WRAP" \
   --repos "$REPOS_SPEC" \
   --merge-allowlist "$GOVERN_MERGE_REPOS" \
   --worktree-base "$WORKTREE_BASE" \
+  ${PROFILE_FULL:+--profile full} \
   --confirm-live-writer <other approved --confirm-* flags> \
   --yes
 # exit 0 = wrapped+scaffolded; 3 = hard refusal; 4 = name collision; 5 = needs-confirm; 1 = rolled back
@@ -180,7 +200,7 @@ Do NOT move anything yourself — wrap.sh owns every filesystem step:
 ### W3 — Root remote (already answered — do not re-ask)
 
 Apply the interview's Q3 answer:
-- **create** → `gh repo create <org>/<meta-name> --private --source=. --remote=origin`.
+- **create** → `gh repo create <org>/<name>-workspace --private --source=. --remote=origin`.
 - **skip** → note in the Phase Z report: **without a root remote the governor's CAS ticket pushes and
   cross-driver ticket sync are DISABLED**; `doctor` will keep surfacing it.
 
@@ -250,9 +270,10 @@ add them"*, then ONE `AskUserQuestion` call:
 3. **Governor merge-allowlist** (multiSelect) — which sub-repos may be auto-merged on
    green-or-no-checks CI: one option per repo plus `none (default, safest)`. Only matters on the
    `auto` rung — say so.
-4. **Extras** (multiSelect) — `run <ROOT_PM> install + doctor at the end (recommended)`, `file a
-   starter ticket if a small tractable one surfaces (recommended)`, and — only when a repo is PUBLIC
-   — `enable auto-externalization of Low tickets`.
+4. **Extras** (multiSelect) — `run <ROOT_PM> install + doctor at the end (recommended)`, `file one
+   small first work item if one surfaces (recommended)` (the starter ticket, Phase 4), `full
+   profile: every component on (default is thin)`, and — only when a repo is PUBLIC — `enable
+   auto-externalization of Low tickets`.
 
 Everything after this runs WITHOUT pausing.
 
@@ -301,9 +322,10 @@ different"*, then (c) ONE `AskUserQuestion` call, four questions:
    single-sub-repo flow reduces to toggles (autonomy rung has no separate question here since there
    is only ever one sub-repo to allowlist, mirroring W1's "auto allowlists THIS repo" fold): `autonomy:
    observe` / `autonomy: pr-only (default)` / `autonomy: auto` (pick at most one; none picked =
-   pr-only), `run <ROOT_PM> install + doctor at the end (recommended)`, `file a starter ticket if a
-   small tractable one surfaces (recommended)`, and — only when the org lookup found a `gh` session
-   — `enable auto-externalization of Low tickets` once the new repo is pushed public.
+   pr-only), `run <ROOT_PM> install + doctor at the end (recommended)`, `file one small first work
+   item if one surfaces (recommended)` (the starter ticket, Phase 4), `full profile: every component
+   on (default is thin)`, and — only when the org lookup found a `gh` session — `enable
+   auto-externalization of Low tickets` once the new repo is pushed public.
 
 `cancel` → stop. Everything after this point runs WITHOUT pausing.
 
@@ -323,6 +345,7 @@ bash "$WRAP" \
   --move "$MOVE_SPEC" \
   --merge-allowlist "$GOVERN_MERGE_REPOS" \
   --worktree-base "$WORKTREE_BASE" \
+  ${PROFILE_FULL:+--profile full} \
   --confirm-live-writer \
   --yes
 # exit 0 = scaffolded; 3 = hard refusal; 4 = name collision; 1 = rolled back
@@ -350,7 +373,7 @@ These live INSIDE the single interview (W1 / Phase 1) — never as separate late
    add to `REPOS` (fresh: before scaffold; wrap: after W2, then re-run
    `--component workspace-sh --yes`). One repo is a fine workspace.
 2. **Autonomy rung (`GOVERN_AUTONOMY`)**:
-   - **observe** — workers (each a trim, single-ticket session) do the work and open a DRAFT PR;
+   - **observe** — workers (each a trim, single-item session) do the work and open a DRAFT PR;
      nothing merges. Watch-only.
    - **pr-only** (default) — normal ready-for-review PRs; governor never auto-merges. You review.
    - **auto** — allowlisted repos auto-merge on green-or-no-checks CI (three-factor guard still gates).
@@ -372,15 +395,21 @@ bash "$SCAFFOLD" \
   --repos "$REPOS_SPEC" \
   --merge-allowlist "$GOVERN_MERGE_REPOS" \
   --worktree-base "$WORKTREE_BASE" \
+  ${PROFILE_FULL:+--profile full} \
   --git-init \
   --verify \
   --yes
 ```
 
-Handles: `workspace.sh` placeholder fills, the bootstrap resolver, the `.githooks` stubs and their
-activation, `.gitignore` synth, the package.json scripts block, `.claude/settings.json` (env and
-worktree keys), seed files (only if absent), initial commit. No mechanism file is copied: the plugin
-serves them. `--verify` runs `bash -n` over `scripts/` and `.githooks` + sources `workspace.sh`.
+`PROFILE_FULL=1` when the interview's extras picked the full profile; without it scaffold writes
+thin. The workspace is named after its one repo when there is exactly one (`--name` overrides).
+
+Handles: `workspace.sh` placeholder fills (the profile among them), the bootstrap resolver, the
+`.githooks` stubs and their activation, `.gitignore` synth, the package.json scripts block (the
+profile's set), `.claude/settings.json` (env and worktree keys), the native path rules (thin), seed
+files rendered with the repo names and commands (only if absent), the first-session marker, initial
+commit. No mechanism file is copied: the plugin serves them. `--verify` runs `bash -n` over
+`scripts/` and `.githooks` + sources `workspace.sh`.
 
 ## Phase 3 (fresh) — Sub-repo commit hooks (automatic)
 
@@ -396,6 +425,11 @@ installers per worktree. Only re-run by hand if doctor warns (`/shiploop:update`
 
 If the interview's extras included it, run `<ROOT_PM> install` + `<ROOT_PM> run doctor` now and show
 the output; else note it skipped in the Phase Z report.
+
+**The first ten minutes.** The workspace's first session gets one `[ABILITY]` line from the plugin
+(the ability-habit hook reads the first-session marker scaffold left): after the user's first
+request, it offers to turn one action they repeat into a script or skill. Say so in the Phase Z
+report, with the repo's detected test command as the thing to try first.
 
 Mention optional next steps: hand-write `scripts/lib/worktree-bootstrap.sh` for per-worktree setup
 (`worktree/new.sh` sources it when present; same for `session-cleanup.sh` and `doctor-extra.sh`);
@@ -446,13 +480,15 @@ only what they lack.
 
 ```
 ── meta-repo workspace ready ──
-Mode:        <fresh | wrapped | bumped>
-Sub-repos:   <name (port)> …
-Installed:   config · resolver · git hook stubs · tickets · governor · seeds · README
+Mode:        <fresh | wrapped | bumped>   (wrapped: the repo now lives at <path>/<name>/)
+Profile:     <thin | full>   (switch a component with one line in scripts/lib/workspace.sh; doctor lists what is on)
+Sub-repos:   <name (port)>, dev `<cmd>`, test `<cmd>` …
+Installed:   config · resolver · git hook stubs · seeds · README · <thin: native rules>
 Decisions:   autonomy=<rung> · allowlist=<repos|none> · remote=<created|skipped> ·
              starter ticket=<filed #N|proposed below|none> · externalization=<on|off>
              (everything above came from the single interview — one recap, no re-asks)
 Try:
+  cd <repo> && <its test command>        (the first session offers to make a repeated action an ability)
   <ROOT_PM> run worktree:new -- try-it && cd <worktree-base>/try-it
 Still needs you:
   - per-sub-repo .env files (see <repo>/.env.example)

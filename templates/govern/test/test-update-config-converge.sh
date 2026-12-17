@@ -55,8 +55,10 @@ cat > "$W1/package.json" <<'EOF'
   }
 }
 EOF
+# --profile full: these fixtures stand for a workspace scaffolded before install profiles, which
+# runs the full profile (a new workspace's thin package.json leaves the escalation keys out).
 bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" \
-  --component package-json-merge --yes >/tmp/scaf-cfg-w1.log 2>&1
+  --component package-json-merge --profile full --yes >/tmp/scaf-cfg-w1.log 2>&1
 rc=$?
 assert_eq "$rc" "0" "1. package-json-merge exits 0"
 doctor_val="$(jq -r '.scripts.doctor' "$W1/package.json")"
@@ -74,7 +76,7 @@ assert_eq "$vf_val" "bash scripts/lib/hub-resolve.sh --run govern/verify-filter.
 
 first_pkg="$(cat "$W1/package.json")"
 bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" \
-  --component package-json-merge --yes >>/tmp/scaf-cfg-w1.log 2>&1
+  --component package-json-merge --profile full --yes >>/tmp/scaf-cfg-w1.log 2>&1
 second_pkg="$(cat "$W1/package.json")"
 assert_eq "$second_pkg" "$first_pkg" "2. package-json-merge second run is byte-identical (idempotent)"
 
@@ -147,8 +149,13 @@ if git -C "$HUB" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     W5="$ROOT/ws5"; mkdir -p "$W5"
     cp "$OLD_SEED_FILE" "$W5/CLAUDE.md"
     bash "$SCAFFOLD" --workspace-dir "$W5" --templates "$TEMPLATES" \
-      --component seeds --yes >/tmp/scaf-cfg-w5.log 2>&1
-    if diff -q "$W5/CLAUDE.md" "$TEMPLATES/seed/CLAUDE.md" >/dev/null 2>&1; then
+      --component seeds --profile full --yes >/tmp/scaf-cfg-w5.log 2>&1
+    # The current seed as scaffold renders it here: the workspace's name in the title, and a repo
+    # table with no rows (this fixture registers no repo).
+    sed -e '1s/__WORKSPACE__/ws5/' \
+        -e 's/^__REPO_TABLE__$/| Folder | Remote | Dev command | Port |\
+|--------|--------|-------------|------|/' "$TEMPLATES/seed/CLAUDE.md" > "$ROOT/ws5-expected.md"
+    if diff -q "$W5/CLAUDE.md" "$ROOT/ws5-expected.md" >/dev/null 2>&1; then
       printf 'ok   - 5. pristine historical seed (hash %s) upgraded to current CLAUDE.md\n' "$old_hash"
     else
       printf 'FAIL - 5. pristine historical seed (hash %s) was NOT upgraded\n' "$old_hash"

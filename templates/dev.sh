@@ -52,12 +52,33 @@ while [ $# -gt 0 ]; do
 done
 
 pids=()
+names=()
+# Each repo's dev command records its exit status in a file when it ends, so a stop (ctrl-c) still
+# knows a command that had already died and exits non-zero for it.
+RC_DIR="$(mktemp -d "${TMPDIR:-/tmp}/shiploop-dev.XXXXXX")"
+# dead_repos: "<repo>:<status>" for every dev command that has ended with a non-zero status.
+dead_repos() {
+  local f out=""
+  for f in "$RC_DIR"/*.rc; do
+    [ -f "$f" ] || continue
+    [ "$(cat "$f" 2>/dev/null)" = "0" ] && continue
+    out="$out $(basename "$f" .rc):$(cat "$f" 2>/dev/null)"
+  done
+  printf '%s' "${out# }"
+}
 cleanup() {
+  local dead
   echo ""
   echo "stopping dev servers..."
-  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null || true; done
   sleep 1
-  for pid in "${pids[@]}"; do kill -9 "$pid" 2>/dev/null || true; done
+  for pid in ${pids[@]+"${pids[@]}"}; do kill -9 "$pid" 2>/dev/null || true; done
+  dead="$(dead_repos)"
+  rm -rf "$RC_DIR"
+  if [ -n "$dead" ]; then
+    echo "[dev] dev command(s) that had died: $dead" >&2
+    exit 1
+  fi
   exit 0
 }
 trap cleanup INT TERM
@@ -78,14 +99,21 @@ run_one() {
     return
   fi
 
+  # The command's own status is PIPESTATUS[0]: the subshell's status would be the read loop's,
+  # which is 0 however the command ended.
   (
-    cd "$dir" || exit 1
+    cd "$dir" || { echo 1 > "$RC_DIR/$name.rc"; exit 1; }
     bash -c "$cmd" 2>&1 | while IFS= read -r line; do
       printf '[%s] %s\n' "$name" "$line"
       printf '%s\n' "$line" >> "$log"
     done
+    rc="${PIPESTATUS[0]}"
+    echo "$rc" > "$RC_DIR/$name.rc"
+    [ "$rc" -eq 0 ] || echo "[$name] dev command exited with status $rc (log: $log)" >&2
+    exit "$rc"
   ) &
   pids+=("$!")
+  names+=("$name")
 }
 
 # Preflight: free each scoped service's port before binding, so a stale stack
@@ -129,4 +157,16 @@ done
 echo ""
 echo "logs → $LOGS/<repo>.log"
 echo "(ctrl-c to stop)"
-wait
+# Wait on each repo's own pid: a bare `wait` returns 0 whatever the children did, so a dev command
+# that died read as a clean run.
+failed=""
+for i in ${pids[@]+"${!pids[@]}"}; do
+  wait "${pids[$i]}"; rc=$?
+  [ "$rc" -eq 0 ] || failed="$failed ${names[$i]}:$rc"
+done
+rm -rf "$RC_DIR"
+if [ -n "$failed" ]; then
+  echo "[dev] dev command(s) failed:$failed" >&2
+  exit 1
+fi
+exit 0

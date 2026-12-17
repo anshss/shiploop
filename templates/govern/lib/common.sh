@@ -397,6 +397,13 @@ govern::has_open_escalation_kind() { # kind -> prints anchor #N; rc 0 if an open
 #          "approve-all | decide-later | move-back:<ids>") so the operator sees the right choices.
 govern::file_open_escalation() { # N title reason question options [kind] [disp-hint]
   local N="$1" title="$2" reason="$3" question="$4" options="$5" kind="${6:-}" disphint="${7:-}" blk tmp kindline
+  # Escalations are an install component (GOVERN_SESSION_RECONCILE, off in a thin install): with it
+  # off nothing reconciles or emits the file, so the escalation is logged where the caller reads,
+  # not written.
+  if [[ "${GOVERN_SESSION_RECONCILE:-1}" == "0" ]]; then
+    govern::log "escalation for #$N not filed (escalations are off: GOVERN_SESSION_RECONCILE=0): $title. $reason"
+    return 0
+  fi
   blk="$(mktemp)"
   kindline=""; [[ -n "$kind" ]] && kindline="- **Kind:** $kind"$'\n'
   [[ -n "$disphint" ]] || disphint="operator: do-the-work | defer | mitigated | keep-open"

@@ -1,4 +1,4 @@
-# <workspace> (meta-repo)
+# __WORKSPACE__ (meta-repo)
 
 > **Re-sent to the model every turn — hard rules only.** Rationale, command tables, and gotcha
 > writeups go in `CLAUDE-APPENDIX.md`, read on demand. Before adding a line here, ask whether a rule
@@ -128,9 +128,7 @@ Bar: would this save a future session 5+ min? Propose the edit before the sessio
 Single source of truth for repos, dev commands, and ports: `scripts/lib/workspace.sh`. Adding or
 removing a sub-repo is a one-file edit there.
 
-| Folder | Remote | Stack | Port |
-|--------|--------|-------|------|
-| `<repo>/` | `<org>/<repo>` | `<stack>` | `<port>` |
+__REPO_TABLE__
 
 ## Commands
 
@@ -156,6 +154,6 @@ surface, in workers too (a worker loads this file, but not the appendix or a sub
 pack carries text this file does not). Assume they exist; read the hook (`templates/hooks/rules-on-touch.sh`
 in the plugin) if you need one early. Long forms: `CLAUDE-APPENDIX.md`. Compress more of this file with `/shiploop:compress`.
 
-> Replace the `<…>` placeholders and the Sub-repos table with your specifics, then append your own hard
-> rules here and reference material to `CLAUDE-APPENDIX.md`. Also in the appendix: MCP servers always
-> at workspace root · one root package manager, never two · why the driver doesn't read source.
+> Append your own hard rules here and reference material to `CLAUDE-APPENDIX.md`. Also in the
+> appendix: MCP servers always at workspace root · one root package manager, never two · why the
+> driver doesn't read source.

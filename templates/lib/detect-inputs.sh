@@ -7,13 +7,18 @@
 # separate think-act cycle — the dominant cost of a live onboarding run).
 #
 #   detect-inputs.sh --workspace-dir DIR --mode wrap|fresh
+#   detect-inputs.sh --repo-dir DIR          one repo's commands only (scaffold.sh renders seeds from it)
 #
 # Output (stdout), stable and grep-able:
 #   root_pm=<npm|pnpm|yarn|bun>
 #   worktree_base=</abs/path/.wt>
 #   org=<github-org or empty>
+#   workspace_name=<name>       the one repo's name when there is exactly one, else the folder name
 #   repo=<name>|<port>|<dev-cmd>|<visibility PUBLIC|PRIVATE|unknown>   (one per repo)
+#   repo_test=<name>|<test-cmd>                                        (one per repo, cmd may be empty)
+#   repo_run=<name>|<run-cmd>                                          (one per repo, cmd may be empty)
 #   repos_spec=<name:port:cmd,...>                                     (scaffold --repos arg)
+# --repo-dir prints dev=, test=, run= and port= for that one directory.
 #
 # wrap mode: DIR itself is the (single) repo being wrapped — its `repo=` line
 # carries the wrap subfolder NAME (from origin, else folder name).
@@ -25,19 +30,23 @@ set -uo pipefail
 
 WORKSPACE_DIR=""
 MODE=""
+REPO_DIR=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --workspace-dir) WORKSPACE_DIR="$2"; shift 2 ;;
     --mode)          MODE="$2"; shift 2 ;;
-    -h|--help)       sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    --repo-dir)      REPO_DIR="$2"; shift 2 ;;
+    -h|--help)       sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
     *) printf 'detect-inputs.sh: unknown arg: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
 
-[ -n "$WORKSPACE_DIR" ] || WORKSPACE_DIR="$(pwd)"
-WORKSPACE_DIR="$(cd "$WORKSPACE_DIR" 2>/dev/null && pwd -P)" || { printf 'detect-inputs.sh: bad --workspace-dir\n' >&2; exit 2; }
-case "$MODE" in wrap|fresh) : ;; *) printf 'detect-inputs.sh: --mode wrap|fresh is required\n' >&2; exit 2 ;; esac
+if [ -z "$REPO_DIR" ]; then
+  [ -n "$WORKSPACE_DIR" ] || WORKSPACE_DIR="$(pwd)"
+  WORKSPACE_DIR="$(cd "$WORKSPACE_DIR" 2>/dev/null && pwd -P)" || { printf 'detect-inputs.sh: bad --workspace-dir\n' >&2; exit 2; }
+  case "$MODE" in wrap|fresh) : ;; *) printf 'detect-inputs.sh: --mode wrap|fresh is required\n' >&2; exit 2 ;; esac
+fi
 
 # ── Per-repo probes ──────────────────────────────────────────────────────────
 
@@ -63,14 +72,91 @@ detect_cmd() { # <repo-dir>
   echo ""
 }
 
-# Port from the package.json dev script: `-p NNNN` / `--port NNNN` (Next.js) or PORT=NNNN (Express).
-detect_port() { # <repo-dir>
-  local d="$1" script
-  [ -f "$d/package.json" ] || { echo ""; return; }
-  script="$(grep -o '"dev"[[:space:]]*:[[:space:]]*"[^"]*"' "$d/package.json" 2>/dev/null | sed -n '1p')"
-  [ -n "$script" ] || { echo ""; return; }
-  sed -nE 's/.*(-p |--port[ =]|PORT=)([0-9]{2,5}).*/\2/p' <<<"$script" | sed -n '1p'
+# The package-manager prefix a repo's own scripts run under, from its lockfile.
+repo_pm() { # <repo-dir>
+  local d="$1"
+  if   [ -f "$d/pnpm-lock.yaml" ]; then echo pnpm
+  elif [ -f "$d/yarn.lock" ];      then echo yarn
+  elif [ -f "$d/bun.lockb" ] || [ -f "$d/bun.lock" ]; then echo bun
+  else echo npm; fi
 }
+
+# A package.json script body, by key ("" when absent).
+pkg_script() { # <repo-dir> <key>
+  [ -f "$1/package.json" ] || { echo ""; return; }
+  grep -oE "\"$2\"[[:space:]]*:[[:space:]]*\"([^\"\\\\]|\\\\.)*\"" "$1/package.json" 2>/dev/null | sed -n '1p' \
+    | sed -E 's/^"[^"]*"[[:space:]]*:[[:space:]]*"(.*)"$/\1/'
+}
+
+# Test command: the package.json `test` script (npm's placeholder `echo "Error: no test specified"`
+# does not count), else a Makefile `test:` target, Cargo, Go, or pytest.
+detect_test() { # <repo-dir>
+  local d="$1" body pm
+  body="$(pkg_script "$d" test)"
+  if [ -n "$body" ] && ! grep -q 'no test specified' <<<"$body"; then
+    pm="$(repo_pm "$d")"
+    case "$pm" in bun) echo "bun run test" ;; *) echo "$pm test" ;; esac
+    return
+  fi
+  if [ -f "$d/Makefile" ] && grep -qE '^test[[:space:]]*:' "$d/Makefile" 2>/dev/null; then echo "make test"; return; fi
+  [ -f "$d/Cargo.toml" ] && { echo "cargo test"; return; }
+  [ -f "$d/go.mod" ]     && { echo "go test ./..."; return; }
+  if [ -f "$d/pytest.ini" ] || { [ -f "$d/pyproject.toml" ] && grep -q 'pytest' "$d/pyproject.toml" 2>/dev/null; }; then
+    echo "pytest"; return
+  fi
+  echo ""
+}
+
+# Run command (the production-style start, distinct from dev): package.json `start`, else a Makefile
+# `run:` target, Cargo, Go.
+detect_run() { # <repo-dir>
+  local d="$1" pm
+  if [ -n "$(pkg_script "$d" start)" ]; then
+    pm="$(repo_pm "$d")"
+    case "$pm" in bun) echo "bun run start" ;; *) echo "$pm start" ;; esac
+    return
+  fi
+  if [ -f "$d/Makefile" ] && grep -qE '^run[[:space:]]*:' "$d/Makefile" 2>/dev/null; then echo "make run"; return; fi
+  [ -f "$d/Cargo.toml" ] && { echo "cargo run"; return; }
+  [ -f "$d/go.mod" ]     && { echo "go run ./..."; return; }
+  echo ""
+}
+
+# Port, first hit wins: the dev script's `-p NNNN` / `--port NNNN` / PORT=NNNN; a PORT= line in the
+# repo's .env.example, .env or .env.local; else the framework's own default port, from the
+# package.json dependency that runs the dev server.
+detect_port() { # <repo-dir>
+  local d="$1" script p f
+  script="$(pkg_script "$d" dev)"
+  if [ -n "$script" ]; then
+    p="$(sed -nE 's/.*(-p |--port[ =]|PORT=)([0-9]{2,5}).*/\2/p' <<<"$script" | sed -n '1p')"
+    [ -n "$p" ] && { echo "$p"; return; }
+  fi
+  for f in .env.example .env .env.local; do
+    [ -f "$d/$f" ] || continue
+    p="$(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?PORT[[:space:]]*=[[:space:]]*"?([0-9]{2,5})"?[[:space:]]*$/\2/p' "$d/$f" 2>/dev/null | sed -n '1p')"
+    [ -n "$p" ] && { echo "$p"; return; }
+  done
+  [ -f "$d/package.json" ] || { echo ""; return; }
+  # Framework defaults, most specific first (a Next.js app also lists react, a SvelteKit app vite).
+  if   grep -q '"next"[[:space:]]*:' "$d/package.json";          then echo 3000
+  elif grep -q '"astro"[[:space:]]*:' "$d/package.json";         then echo 4321
+  elif grep -q '"@angular/core"[[:space:]]*:' "$d/package.json"; then echo 4200
+  elif grep -q '"nuxt"[[:space:]]*:' "$d/package.json";          then echo 3000
+  elif grep -q '"gatsby"[[:space:]]*:' "$d/package.json";        then echo 8000
+  elif grep -q '"react-scripts"[[:space:]]*:' "$d/package.json"; then echo 3000
+  elif grep -q '"vite"[[:space:]]*:' "$d/package.json";          then echo 5173
+  else echo ""; fi
+}
+
+if [ -n "$REPO_DIR" ]; then
+  [ -d "$REPO_DIR" ] || { printf 'detect-inputs.sh: bad --repo-dir\n' >&2; exit 2; }
+  printf 'dev=%s\n' "$(detect_cmd "$REPO_DIR")"
+  printf 'test=%s\n' "$(detect_test "$REPO_DIR")"
+  printf 'run=%s\n' "$(detect_run "$REPO_DIR")"
+  printf 'port=%s\n' "$(detect_port "$REPO_DIR")"
+  exit 0
+fi
 
 detect_visibility() { # <org> <name>
   local org="$1" name="$2" vis
@@ -91,7 +177,7 @@ else
 fi
 
 ORG=""
-NAMES=() PORTS=() CMDS=() VIS=()
+NAMES=() PORTS=() CMDS=() VIS=() TESTS=() RUNS=()
 for d in "${REPO_DIRS[@]:-}"; do
   [ -n "$d" ] || continue
   url="$(git -C "$d" remote get-url origin 2>/dev/null || true)"
@@ -100,6 +186,7 @@ for d in "${REPO_DIRS[@]:-}"; do
   [ -n "$name" ] || name="$(basename "$d")"
   [ -n "$ORG" ] || { [ -n "$url" ] && ORG="$(origin_org "$url")"; }
   NAMES+=("$name"); PORTS+=("$(detect_port "$d")"); CMDS+=("$(detect_cmd "$d")")
+  TESTS+=("$(detect_test "$d")"); RUNS+=("$(detect_run "$d")")
 done
 
 # Resolve port collisions: keep the first claimant, bump later duplicates to the
@@ -132,9 +219,14 @@ printf 'root_pm=%s\n' "$ROOT_PM"
 # or trust step needed. Gitignored (templates/gitignore's `.wt/` line).
 printf 'worktree_base=%s\n' "$WORKSPACE_DIR/.wt"
 printf 'org=%s\n' "$ORG"
+# The workspace is named after its one repo (the name the repo has on its remote, else its folder),
+# never after an outer folder that only holds it; with several repos the folder name is all there is.
+if [ "$n" -eq 1 ]; then printf 'workspace_name=%s\n' "${NAMES[0]}"; else printf 'workspace_name=%s\n' "$(basename "$WORKSPACE_DIR")"; fi
 SPEC=""
 for ((i=0; i<n; i++)); do
   printf 'repo=%s|%s|%s|%s\n' "${NAMES[$i]}" "${PORTS[$i]}" "${CMDS[$i]}" "${VIS[$i]}"
+  printf 'repo_test=%s|%s\n' "${NAMES[$i]}" "${TESTS[$i]}"
+  printf 'repo_run=%s|%s\n' "${NAMES[$i]}" "${RUNS[$i]}"
   SPEC="${SPEC:+$SPEC,}${NAMES[$i]}:${PORTS[$i]}:${CMDS[$i]}"
 done
 printf 'repos_spec=%s\n' "$SPEC"

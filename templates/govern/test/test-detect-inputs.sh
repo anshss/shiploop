@@ -79,4 +79,32 @@ echo "── 3. argument errors ──" >&2
 run_detect --workspace-dir "$R" >/dev/null 2>&1; assert_eq "$?" "2" "3. missing --mode → exit 2"
 run_detect --workspace-dir "$R" --mode bogus >/dev/null 2>&1; assert_eq "$?" "2" "3. bad --mode → exit 2"
 
+# ══════════════════════════════════════════════════════════════════════════════
+# 4. test and run commands, port defaults, the workspace name
+# ══════════════════════════════════════════════════════════════════════════════
+echo "── 4. test/run commands, ports, workspace name ──" >&2
+W4="$(mktemp -d)"
+mkdir -p "$W4/app"; ( cd "$W4/app"; git init -q
+  printf '{"scripts":{"dev":"vite","test":"vitest run","start":"node server.js"},"devDependencies":{"vite":"5"}}\n' > package.json
+  : > pnpm-lock.yaml )
+mkdir -p "$W4/svc"; ( cd "$W4/svc"; git init -q; printf 'module m\n' > go.mod )
+mkdir -p "$W4/web"; ( cd "$W4/web"; git init -q
+  printf '{"scripts":{"dev":"next dev","test":"echo \\"Error: no test specified\\" && exit 1"},"dependencies":{"next":"14"}}\n' > package.json )
+mkdir -p "$W4/api"; ( cd "$W4/api"; git init -q; printf '{"scripts":{"dev":"node index.js"}}\n' > package.json; printf 'PORT=8080\n' > .env.example )
+out="$(run_detect --workspace-dir "$W4" --mode fresh)"
+assert_contains "$out" "repo_test=app|pnpm test" "4. the package.json test script under the repo's own package manager"
+assert_contains "$out" "repo_run=app|pnpm start" "4. the start script is the run command"
+assert_contains "$out" "repo=app|5173|pnpm dev|" "4. vite's default port when the dev script names none"
+assert_contains "$out" "repo_test=svc|go test ./..." "4. go.mod gives go test"
+assert_contains "$out" "repo_run=svc|go run ./..." "4. go.mod gives go run"
+assert_contains "$out" "repo_test=web|" "4. a repo line is printed even with no test command"
+assert_not_contains "$out" "repo_test=web|npm test" "4. npm's placeholder test script does not count"
+assert_contains "$out" "repo=web|3000|" "4. next's default port"
+assert_contains "$out" "repo=api|8080|" "4. PORT= in .env.example"
+assert_contains "$out" "workspace_name=$(basename "$W4")" "4. several repos: the workspace is named after the folder"
+out="$(run_detect --workspace-dir "$W4/app" --mode wrap)"
+assert_contains "$out" "workspace_name=app" "4. one repo: the workspace is named after the repo"
+out="$(run_detect --repo-dir "$W4/app")"
+assert_eq "$out" $'dev=pnpm dev\ntest=pnpm test\nrun=pnpm start\nport=5173' "4. --repo-dir prints one repo's commands and port"
+
 assert_done

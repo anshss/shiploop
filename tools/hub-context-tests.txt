@@ -45,3 +45,6 @@ test-retry-agents-generated
 test-override-lifecycle
 test-plugin-serving
 test-migrate-off-copies
+test-install-profile
+test-thin-scaffold
+test-starter-packs

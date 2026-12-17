@@ -13,9 +13,16 @@
 #     --repos "api:3080:npm run dev,console:3000:pnpm dev,site::" \
 #     --merge-allowlist "api" \
 #     --worktree-base '$HOME/code/workspace.wt' \
+#     [--profile thin|full] [--name <workspace-name>] \
 #     --git-init \
 #     --verify \
 #     --yes
+#
+# --profile picks the install profile written into workspace.sh (templates/lib/profile.sh): thin
+# (the default for a new workspace) or full. On an existing workspace it defaults to the profile its
+# workspace.sh already names (none named = full), so a refresh never changes it. --name names the
+# workspace (package.json, README, CLAUDE.md); the default is the one repo's name when there is
+# exactly one, else the folder name.
 #
 # Usage (refresh one component in place):
 #   scaffold.sh --workspace-dir . --component githooks
@@ -27,7 +34,7 @@
 # needs a file on disk), the seeds, and package.json keys that run through the resolver. A
 # workspace scaffolded before that holds copies; templates/migration/migrate.sh retires them once.
 #
-# Components: workspace-sh, bootstrap, githooks, workflows, seeds, readme, gitignore,
+# Components: workspace-sh, bootstrap, githooks, workflows, rules, packs, seeds, readme, gitignore,
 #             package-json, settings, all
 #   merge-tier (additive, idempotent, safe on an existing workspace, what /update runs):
 #             settings-merge, package-json-merge, workspace-sh-merge, config-merge
@@ -69,11 +76,14 @@ DO_VERIFY=0
 YES=0
 VERBOSE=0
 DIFF_ONLY=0
+PROFILE=""             # thin | full; resolved after the workspace dir is known (see --profile)
+SEEDED_CLAUDE=0        # this run wrote CLAUDE.md where there was none: a new workspace
+WS_NAME=""             # --name; resolved lazily by workspace_name
 SKIP_SUBREPO_HOOKS=0   # wrap.sh sets this: it must not mutate the moved sub-repo's
                        # .git/hooks before its byte-identical rollback point retires.
 
 usage() {
-  sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -99,6 +109,8 @@ while [ "$#" -gt 0 ]; do
     --verbose|-v)        VERBOSE=1; shift ;;
     --diff-only)         DIFF_ONLY=1; shift ;;
     --skip-subrepo-hooks) SKIP_SUBREPO_HOOKS=1; shift ;;
+    --profile)           PROFILE="$2"; shift 2 ;;
+    --name)              WS_NAME="$2"; shift 2 ;;
     --version)           hub_version; exit 0 ;;
     -h|--help)           usage ;;
     *)                   die "unknown flag: $1 (see --help)" ;;
@@ -152,6 +164,20 @@ WORKSPACE_DIR="$(cd "$WORKSPACE_DIR" && pwd)"
 cd "$WORKSPACE_DIR"
 
 case "$PM" in npm|pnpm|yarn|bun) ;; *) die "--pm must be npm|pnpm|yarn|bun (got: $PM)" ;; esac
+
+# ── Install profile ─────────────────────────────────────────────────────────
+# The profile an existing workspace.sh names (thin | full; a workspace.sh with no SHIPLOOP_PROFILE
+# line is full), read before any component writes, so a refresh of an existing workspace keeps its
+# profile and only a brand-new one gets thin.
+profile_of_workspace_sh() {
+  local v
+  v="$(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?SHIPLOOP_PROFILE=["'"'"']?(\$\{SHIPLOOP_PROFILE:-)?([a-z]+).*/\3/p' scripts/lib/workspace.sh 2>/dev/null | tail -1)"
+  case "$v" in thin|full) printf '%s\n' "$v" ;; *) printf 'full\n' ;; esac
+}
+if [ -z "$PROFILE" ]; then
+  if [ -f scripts/lib/workspace.sh ]; then PROFILE="$(profile_of_workspace_sh)"; else PROFILE="thin"; fi
+fi
+case "$PROFILE" in thin|full) ;; *) die "--profile must be thin|full (got: $PROFILE)" ;; esac
 
 # ── Parse repos spec: "name:port:cmd,name:port:cmd" ─────────────────────────
 declare -a REPO_NAMES=()
@@ -216,6 +242,24 @@ hydrate_from_workspace_sh() {
   return 0
 }
 
+# workspace_name: what the workspace is called in package.json, README.md and the CLAUDE.md seed:
+# --name, else the META_NAME an existing workspace.sh records, else the one repo's name when there is
+# exactly one, else the folder name. A single repo names its workspace, never an outer folder that
+# only holds it.
+workspace_name() {
+  if [ -n "$WS_NAME" ]; then printf '%s\n' "$WS_NAME"; return 0; fi
+  local v=""
+  if [ -f scripts/lib/workspace.sh ]; then
+    v="$(. scripts/lib/workspace.sh >/dev/null 2>&1 || exit 0; printf '%s' "${META_NAME:-}")"
+    case "$v" in ''|*__*__*) v="" ;; esac
+  fi
+  if [ -z "$v" ]; then
+    hydrate_from_workspace_sh
+    if [ "${#REPO_NAMES[@]}" -eq 1 ]; then v="${REPO_NAMES[0]}"; else v="$(basename "$WORKSPACE_DIR")"; fi
+  fi
+  printf '%s\n' "$v"
+}
+
 # resolve_worktree_base — the WORKTREE_BASE value actually in effect for this workspace.
 # component_settings/component_settings_merge need it to know whether the worktree base sits
 # outside the workspace root (needs an additionalDirectories grant) even on `/shiploop:update`,
@@ -256,7 +300,7 @@ component_workspace_sh() {
   # is already resolved absolute (line ~137), so this is safe to embed directly, unlike the old
   # sibling default it replaces.
   local wt_base="${WORKTREE_BASE:-$WORKSPACE_DIR/.wt}"
-  local meta_name; meta_name="$(basename "$WORKSPACE_DIR")"
+  local meta_name; meta_name="$(workspace_name)"
 
   # Build quoted arrays for placeholders.
   local repos_join=""; local cmds_join=""; local ports_join=""
@@ -288,6 +332,7 @@ component_workspace_sh() {
   content="${content//__REPO_PORTS__/$ports_join}"
   content="${content//__WORKTREE_BASE__/$wt_base}"
   content="${content//__GOVERN_MERGE_REPOS__/$MERGE_ALLOWLIST}"
+  content="${content//__SHIPLOOP_PROFILE__/$PROFILE}"
   # Set ROOT_PM (line: ROOT_PM="npm").
   content="$(printf '%s\n' "$content" | sed -E "s|^ROOT_PM=\".*\"|ROOT_PM=\"$PM\"|")"
 
@@ -366,6 +411,124 @@ component_workflows() {
   fi
 }
 
+# component_rules: the native path-scoped rules (templates/rules/shiploop-*.md) a thin install uses
+# in place of the rules-on-touch hook's path packs. Claude Code loads a .claude/rules/*.md file whose
+# `paths:` frontmatter matches a file a session reads, writes or edits. The files are copies, kept
+# identical to the plugin's on every run: they belong to shiploop (a workspace's own rules go in
+# other files), and a symlink to the plugin would not load (a rule linked from outside the project
+# loads only when it has no `paths:`). A full workspace gets none: rules-on-touch delivers the same
+# packs there, and leaves any pack whose native copy exists to Claude Code.
+component_rules() {
+  log "component: native path rules (.claude/rules/shiploop-*.md)"
+  if [ "$PROFILE" != "thin" ]; then
+    info "full profile: the rules-on-touch hook delivers the rule packs; no native copies"
+    return 0
+  fi
+  local f b
+  mkdir -p .claude/rules
+  for f in "$T"/rules/*.md; do
+    [ -f "$f" ] || continue
+    b="$(basename "$f")"
+    cmp -s "$f" ".claude/rules/$b" && continue
+    cp "$f" ".claude/rules/$b"
+    info "wrote .claude/rules/$b"
+  done
+  return 0
+}
+
+# ── Starter packs ───────────────────────────────────────────────────────────
+# A pack is templates/packs/<name>/: files/ (mirrored into the workspace root: a skill, a slash
+# command, an example config) and npm.tsv ("<key><TAB><command>" npm scripts, each running a script
+# the plugin serves from templates/packs/<name>/ through the resolver, so no script is copied). Its
+# switch is SHIPLOOP_PACK_<NAME> (lib/profile.sh), off in both profiles.
+
+# pack_switch_values: "<pack><TAB><0|1>" for every pack, its switch resolved the way the hook
+# runner resolves it (environment, then workspace.sh, then the profile's default).
+pack_switch_values() {
+  (
+    # shellcheck disable=SC1091
+    . "$T/lib/profile.sh"
+    shiploop_profile_env "$WORKSPACE_DIR"
+    local d n var v
+    for d in "$T"/packs/*/; do
+      [ -d "$d" ] || continue
+      n="$(basename "$d")"
+      var="SHIPLOOP_PACK_$(printf '%s' "$n" | tr '[:lower:]-' '[:upper:]_')"
+      eval "v=\"\${$var:-0}\""
+      printf '%s\t%s\n' "$n" "$v"
+    done
+  )
+}
+
+# component_packs: install every pack whose switch is on: each of its files copied when absent (a
+# copy the operator edited is theirs and stays), its npm scripts added when absent. A pack switched
+# off loses every file still byte-identical to what it ships, and its npm scripts whose command is
+# still the pack's; anything edited stays and is named.
+component_packs() {
+  log "component: starter packs (templates/packs/, each switched by SHIPLOOP_PACK_<NAME>)"
+  [ -d "$T/packs" ] || { info "no starter packs in this plugin"; return 0; }
+  local name on pdir rel d key cmd tmp
+  while IFS=$'\t' read -r name on; do
+    [ -n "$name" ] || continue
+    pdir="$T/packs/$name"
+    if [ "$on" = "1" ]; then
+      while IFS= read -r rel; do
+        rel="${rel#./}"
+        if [ -f "$rel" ]; then
+          cmp -s "$pdir/files/$rel" "$rel" || info "pack $name: $rel carries local edits, left as-is"
+          continue
+        fi
+        mkdir -p "$(dirname "$rel")"
+        cp "$pdir/files/$rel" "$rel"
+        info "pack $name: wrote $rel"
+      done < <( [ -d "$pdir/files" ] && cd "$pdir/files" && find . -type f | LC_ALL=C sort )
+      if [ -f "$pdir/npm.tsv" ] && [ -f package.json ] && command -v jq >/dev/null 2>&1; then
+        while IFS=$'\t' read -r key cmd; do
+          [ -n "$key" ] || continue
+          case "$key" in \#*) continue ;; esac
+          tmp="$(mktemp)"
+          if jq --arg k "$key" --arg v "$cmd" '.scripts //= {} | if (.scripts | has($k)) then . else .scripts[$k] = $v end' package.json > "$tmp" \
+             && ! cmp -s "$tmp" package.json; then
+            mv "$tmp" package.json; info "pack $name: added npm script '$key'"
+          else
+            rm -f "$tmp"
+          fi
+        done < "$pdir/npm.tsv"
+      fi
+    else
+      while IFS= read -r rel; do
+        rel="${rel#./}"
+        [ -f "$rel" ] || continue
+        if cmp -s "$pdir/files/$rel" "$rel"; then
+          rm -f "$rel"; info "pack $name (switched off): removed $rel"
+        else
+          info "pack $name is switched off, but $rel carries local edits: left as-is"
+        fi
+      done < <( [ -d "$pdir/files" ] && cd "$pdir/files" && find . -type f | LC_ALL=C sort )
+      # The directories the pack's files sat in, deepest first, when nothing else is left in them.
+      while IFS= read -r d; do
+        d="${d#./}"
+        case "$d" in .claude|.claude/skills|.claude/commands|.claude/rules|scripts) continue ;; esac
+        rmdir "$d" 2>/dev/null || true
+      done < <( [ -d "$pdir/files" ] && cd "$pdir/files" && find . -mindepth 1 -type d | LC_ALL=C sort -r )
+      if [ -f "$pdir/npm.tsv" ] && [ -f package.json ] && command -v jq >/dev/null 2>&1; then
+        while IFS=$'\t' read -r key cmd; do
+          [ -n "$key" ] || continue
+          case "$key" in \#*) continue ;; esac
+          tmp="$(mktemp)"
+          if jq --arg k "$key" --arg v "$cmd" 'if (.scripts // {})[$k] == $v then del(.scripts[$k]) else . end' package.json > "$tmp" \
+             && ! cmp -s "$tmp" package.json; then
+            mv "$tmp" package.json; info "pack $name (switched off): removed npm script '$key'"
+          else
+            rm -f "$tmp"
+          fi
+        done < "$pdir/npm.tsv"
+      fi
+    fi
+  done < <(pack_switch_values)
+  return 0
+}
+
 # seed_pristine — is $1 (an installed seed file) byte-identical to SOME version of
 # seed $2 that shiploop has shipped? Consults templates/lib/seed-hashes.txt.
 #
@@ -402,16 +565,115 @@ seed_install() {
   return 0
 }
 
+# ── Rendered seeds ──────────────────────────────────────────────────────────
+# The CLAUDE.md seeds carry two placeholders filled from the workspace's own facts, so no `<repo>`
+# survives into a new workspace: `__WORKSPACE__` in the title line and a `__REPO_TABLE__` line that
+# becomes the repo table (thin: each repo's dev, test and run commands and port, as
+# templates/lib/detect-inputs.sh --repo-dir finds them; full: folder, remote, dev command, port).
+
+# seed_cell <value>: a table cell, the value as code or "none".
+seed_cell() { if [ -n "$1" ]; then printf '`%s`' "$1"; else printf 'none'; fi; }
+
+# seed_repo_table <thin|full>: the rendered repo table, header included.
+seed_repo_table() {
+  hydrate_from_workspace_sh
+  local org="$ORG" i name det dtest drun
+  if [ -z "$org" ] && [ -f scripts/lib/workspace.sh ]; then
+    org="$(. scripts/lib/workspace.sh >/dev/null 2>&1 || exit 0; printf '%s' "${GITHUB_ORG:-}")"
+    case "$org" in *__*__*) org="" ;; esac
+  fi
+  if [ "$1" = "thin" ]; then
+    printf '| Repo | Dev | Test | Run | Port |\n|---|---|---|---|---|\n'
+  else
+    printf '| Folder | Remote | Dev command | Port |\n|--------|--------|-------------|------|\n'
+  fi
+  for i in ${REPO_NAMES[@]+"${!REPO_NAMES[@]}"}; do
+    name="${REPO_NAMES[$i]}"
+    if [ "$1" = "thin" ]; then
+      dtest=""; drun=""
+      if [ -d "$WORKSPACE_DIR/$name" ] && [ -f "$T/lib/detect-inputs.sh" ]; then
+        det="$(bash "$T/lib/detect-inputs.sh" --repo-dir "$WORKSPACE_DIR/$name" 2>/dev/null || true)"
+        dtest="$(printf '%s\n' "$det" | sed -n 's/^test=//p' | sed -n '1p')"
+        drun="$(printf '%s\n' "$det" | sed -n 's/^run=//p' | sed -n '1p')"
+      fi
+      printf '| `%s/` | %s | %s | %s | %s |\n' "$name" "$(seed_cell "${REPO_CMDS[$i]:-}")" "$(seed_cell "$dtest")" \
+        "$(seed_cell "$drun")" "$(seed_cell "${REPO_PORTS[$i]:-}")"
+    else
+      printf '| `%s/` | %s | %s | %s |\n' "$name" "$(seed_cell "${org:+$org/}$name")" \
+        "$(seed_cell "${REPO_CMDS[$i]:-}")" "$(seed_cell "${REPO_PORTS[$i]:-}")"
+    fi
+  done
+  return 0
+}
+
+# render_seed <template> <thin|full>: the template with both placeholders filled.
+render_seed() {
+  local name table line
+  name="$(workspace_name)"
+  table="$(seed_repo_table "$2")"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      __REPO_TABLE__) printf '%s\n' "$table" ;;
+      *) printf '%s\n' "${line//__WORKSPACE__/$name}" ;;
+    esac
+  done < "$1"
+}
+
+# seed_pristine_rendered <installed> <manifest-name> <thin|full>: is the installed file a rendering of
+# SOME shipped version of the seed? Put the rendered parts back as placeholders (the title line's
+# name, the repo table as rendered now) and look the result up in seed-hashes.txt, the same lossless
+# test seed_pristine makes for an unrendered seed.
+seed_pristine_rendered() {
+  local manifest="$T/lib/seed-hashes.txt" content first rest name table h
+  [ -f "$1" ] && [ -f "$manifest" ] || return 1
+  name="$(workspace_name)"
+  table="$(seed_repo_table "$3")"
+  content="$(cat "$1")"
+  content="${content/"$table"/__REPO_TABLE__}"
+  first="${content%%$'\n'*}"; rest="${content#*$'\n'}"
+  first="${first//"$name"/__WORKSPACE__}"
+  h="$(printf '%s\n%s\n' "$first" "$rest" | shasum -a 256 2>/dev/null | cut -d' ' -f1)" || return 1
+  [ -n "$h" ] || return 1
+  grep -Fq "$h  $2" "$manifest"
+}
+
+# seed_install_rendered <template> <dest> <manifest-name> <thin|full>: seed_install for a rendered
+# seed: fill if absent; replace when the copy is provably an unedited shipped version (rendered or
+# not); else leave it alone.
+seed_install_rendered() {
+  local tmp
+  [ -f "$1" ] || return 0
+  tmp="$(mktemp)"
+  render_seed "$1" "$4" > "$tmp"
+  if [ ! -f "$2" ]; then mv "$tmp" "$2"; return 0; fi
+  if diff -q "$2" "$tmp" >/dev/null 2>&1; then rm -f "$tmp"; return 0; fi
+  if seed_pristine "$2" "$3" || seed_pristine_rendered "$2" "$3" "$4"; then
+    mv "$tmp" "$2"
+    info "upgraded $2 (was an unedited shipped seed — no local content to lose)"
+  else
+    rm -f "$tmp"
+    [ "$VERBOSE" -eq 1 ] && info "$2 differs from the current seed but carries local edits — left untouched"
+  fi
+  return 0
+}
+
 component_seeds() {
-  log "component: seeds (fill if absent; upgrade only when provably unedited)"
+  log "component: seeds (fill if absent; upgrade only when provably unedited; profile=$PROFILE)"
   seed_install "$T/seed/tickets.md"        queue/tickets.md        tickets.md
   seed_install "$T/seed/tickets-parked.md" queue/tickets-parked.md tickets-parked.md
   seed_install "$T/seed/learnings.md"      learnings.md            learnings.md
-  seed_install "$T/seed/CLAUDE.md"         CLAUDE.md               CLAUDE.md
-  # The on-demand half of the CLAUDE.md split. CLAUDE.md is re-sent every turn; this is not, so it is
-  # where reference tables and rule rationale live. Seeded even on an existing fleet whose CLAUDE.md
-  # predates the split — an absent appendix is what makes operators keep growing the always-on file.
-  seed_install "$T/seed/CLAUDE-APPENDIX.md" CLAUDE-APPENDIX.md     CLAUDE-APPENDIX.md
+  [ -f CLAUDE.md ] || SEEDED_CLAUDE=1
+  if [ "$PROFILE" = "thin" ]; then
+    # The thin seed: what is installed, how to switch each piece on, the ability habit. It names
+    # no appendix; a workspace switched to full gets CLAUDE-APPENDIX.md on its next update.
+    seed_install_rendered "$T/seed/thin/CLAUDE.md" CLAUDE.md thin/CLAUDE.md thin
+  else
+    seed_install_rendered "$T/seed/CLAUDE.md"      CLAUDE.md CLAUDE.md      full
+    # The on-demand half of the CLAUDE.md split. CLAUDE.md is re-sent every turn; this is not, so it is
+    # where reference tables and rule rationale live. Seeded even on an existing fleet whose CLAUDE.md
+    # predates the split — an absent appendix is what makes operators keep growing the always-on file.
+    seed_install "$T/seed/CLAUDE-APPENDIX.md" CLAUDE-APPENDIX.md     CLAUDE-APPENDIX.md
+  fi
   # The governor's operator data, filled when absent and never touched after.
   local pref
   mkdir -p governor
@@ -437,7 +699,7 @@ component_readme() {
     return 0
   fi
 
-  local meta_name; meta_name="$(basename "$WORKSPACE_DIR")"
+  local meta_name; meta_name="$(workspace_name)"
 
   # Human-readable sub-repo list for the landing page (falls back gracefully if
   # invoked as a standalone --component readme with no --repos).
@@ -452,40 +714,40 @@ component_readme() {
     repos_list="the repos under this workspace"
   fi
 
+  local full_line=""
+  if [ "$PROFILE" = "full" ]; then
+    full_line="
+The full profile also runs the routing reminders, the end-of-turn reconcile, rule packs delivered as
+surfaces are touched, escalations, and the lesson pipeline that writes a worker's lesson into
+\`CLAUDE.md\`."
+  fi
+
   local content
   content=$(cat <<EOF
-# $meta_name on Shiploop
+# $meta_name on shiploop
 
-**$meta_name** ships on [Shiploop](https://github.com/anshss/shiploop) — a self-improving
-multi-agent harness that dispatches the tickets you name across every repo in this workspace
-($repos_list). A fresh worker subagent takes each ticket at a cheap model floor, opens a PR, auto-merges
-on green CI where you've allowed it, and writes a durable lesson back into \`CLAUDE.md\` so the
-next run is smarter.
+This workspace holds $repos_list and runs [shiploop](https://github.com/anshss/shiploop), a
+Claude Code plugin, in the **$PROFILE** profile. What it adds here:
 
-## Ship the tickets you name
-
-\`\`\`text
-Just say what you want worked, in plain language:
-
-  "work on 42"                         dispatch a worker on that ticket
-  "work on 42 51 63"                   dispatch a worker per ticket, one at a time
-  "work on 42 51 63 while I'm out"     the same set, unattended
-\`\`\`
-
-That maps onto \`$PM run govern:dispatch -- <N>\` (the pre-spawn gates: dependencies, failure
-streak, ...), a worker (\`Agent(subagent_type: "shiploop:worker")\`), then
-\`$PM run govern:resolve -- <N>\` once the worker's PR is open: it awaits CI, merges, and lands
-the resolution.
+- **Worktrees:** \`$PM run worktree:new -- <name>\` gives a task its own checkout, branch and port
+  slot; \`$PM run worktree:rm -- <name>\` removes it.
+- **Workers:** a piece of work written down in \`queue/tickets.md\` goes to a \`shiploop:worker\`
+  subagent (\`$PM run govern:dispatch -- <N>\` prints the call). The worker implements it in its own
+  worktree and stops at an open PR for you to review; you steer it while it runs.
+- **Learnings:** the newest dated entries in \`learnings.md\` open every session.
+- **The ability habit:** a need met twice becomes a script, a skill or a scoped rule. shiploop points
+  out a command or an edit that keeps repeating, once per session.
+$full_line
 
 Everyday commands:
 
 \`\`\`bash
-$PM run doctor            # health-check the workspace
-$PM run dev               # boot every sub-repo's dev server
+$PM run doctor            # health check, and which shiploop components are on
+$PM run dev               # start every repo's dev server
 \`\`\`
 
-Backlog lives in \`queue/tickets.md\`; per-workspace config in \`scripts/lib/workspace.sh\`.
-Full docs: the \`shiploop\` skill and <https://github.com/anshss/shiploop>.
+The profile and each component's switch live in \`scripts/lib/workspace.sh\`. Docs: the shiploop
+plugin's README and CONFIGURATION.md, at <https://github.com/anshss/shiploop>.
 EOF
 )
   printf '%s\n' "$content" > README.md
@@ -546,43 +808,59 @@ component_gitignore() {
   return 0
 }
 
+# harness_scripts: "<key><TAB><command>" for every npm script the harness installs under the
+# workspace's profile, in the order a fresh package.json lists them. The full profile adds the
+# escalation and externalize lanes' entry points, which a thin install leaves out (those components
+# are off there, and nothing should point at them).
+harness_scripts() {
+  local r run='bash scripts/lib/hub-resolve.sh --run'
+  hydrate_from_workspace_sh
+  printf 'dev\t%s dev.sh\n' "$run"
+  for r in ${REPO_NAMES[@]+"${REPO_NAMES[@]}"}; do
+    [ -n "$r" ] && printf 'dev:%s\t%s dev.sh --only %s\n' "$r" "$run" "$r"
+  done
+  printf 'doctor\t%s doctor.sh\n' "$run"
+  printf 'sync\t%s sync.sh\n' "$run"
+  printf 'worktree:new\t%s worktree/new.sh\n' "$run"
+  printf 'worktree:rm\t%s worktree/rm.sh\n' "$run"
+  printf 'worktree:reap\t%s worktree/reap.sh\n' "$run"
+  printf 'worktree:status\t%s worktree/status.sh\n' "$run"
+  printf 'govern:resolve\t%s govern/resolve-ticket.sh\n' "$run"
+  printf 'govern:pre-dispatch\t%s govern/pre-dispatch-check.sh\n' "$run"
+  printf 'govern:dispatch-packet\t%s govern/dispatch-packet.sh\n' "$run"
+  printf 'govern:dispatch\t%s govern/dispatch.sh\n' "$run"
+  printf 'govern:ship\t%s govern/ship.sh\n' "$run"
+  if [ "$PROFILE" = "full" ]; then
+    printf 'govern:escalations-apply\t%s govern/escalations-apply-answers.sh\n' "$run"
+    printf 'govern:escalations-emit\t%s govern/escalations-emit-pending.sh\n' "$run"
+  fi
+  printf 'govern:status\t%s govern/status.sh\n' "$run"
+  printf 'govern:trim\t%s govern/claudemd-trim.sh\n' "$run"
+  [ "$PROFILE" = "full" ] && printf 'govern:externalize\t%s govern/externalize-low-tickets.sh\n' "$run"
+  printf 'govern:ticket-set\t%s govern/ticket-set.sh\n' "$run"
+  printf 'validation:record\t%s govern/validation-record.sh\n' "$run"
+  printf 'preflight:base-ci\t%s govern/preflight-base-ci.sh\n' "$run"
+  printf 'preflight:main\t%s govern/preflight-main.sh .\n' "$run"
+  printf 'vf\t%s govern/verify-filter.sh\n' "$run"
+  return 0
+}
+
 component_package_json() {
   log "component: package.json"
-  local repo
-  local dev_lines=""
-  for repo in "${REPO_NAMES[@]}"; do
-    dev_lines+="    \"dev:$repo\": \"bash scripts/lib/hub-resolve.sh --run dev.sh --only $repo\",\n"
-  done
+  local key cmd lines=""
+  while IFS=$'\t' read -r key cmd; do
+    [ -n "$key" ] || continue
+    lines+="    \"$key\": \"$cmd\","$'\n'
+  done < <(harness_scripts)
+  lines="${lines%,$'\n'}"
   local content
   content=$(cat <<EOF
 {
-  "name": "$(basename "$WORKSPACE_DIR")-meta-repo",
+  "name": "$(workspace_name)-workspace",
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "bash scripts/lib/hub-resolve.sh --run dev.sh",
-$(printf "$dev_lines" | sed '/^$/d')
-    "doctor": "bash scripts/lib/hub-resolve.sh --run doctor.sh",
-    "sync": "bash scripts/lib/hub-resolve.sh --run sync.sh",
-    "worktree:new": "bash scripts/lib/hub-resolve.sh --run worktree/new.sh",
-    "worktree:rm": "bash scripts/lib/hub-resolve.sh --run worktree/rm.sh",
-    "worktree:reap": "bash scripts/lib/hub-resolve.sh --run worktree/reap.sh",
-    "worktree:status": "bash scripts/lib/hub-resolve.sh --run worktree/status.sh",
-    "govern:resolve": "bash scripts/lib/hub-resolve.sh --run govern/resolve-ticket.sh",
-    "govern:pre-dispatch": "bash scripts/lib/hub-resolve.sh --run govern/pre-dispatch-check.sh",
-    "govern:dispatch-packet": "bash scripts/lib/hub-resolve.sh --run govern/dispatch-packet.sh",
-    "govern:dispatch": "bash scripts/lib/hub-resolve.sh --run govern/dispatch.sh",
-    "govern:ship": "bash scripts/lib/hub-resolve.sh --run govern/ship.sh",
-    "govern:escalations-apply": "bash scripts/lib/hub-resolve.sh --run govern/escalations-apply-answers.sh",
-    "govern:escalations-emit": "bash scripts/lib/hub-resolve.sh --run govern/escalations-emit-pending.sh",
-    "govern:status": "bash scripts/lib/hub-resolve.sh --run govern/status.sh",
-    "govern:trim": "bash scripts/lib/hub-resolve.sh --run govern/claudemd-trim.sh",
-    "govern:externalize": "bash scripts/lib/hub-resolve.sh --run govern/externalize-low-tickets.sh",
-    "govern:ticket-set": "bash scripts/lib/hub-resolve.sh --run govern/ticket-set.sh",
-    "validation:record": "bash scripts/lib/hub-resolve.sh --run govern/validation-record.sh",
-    "preflight:base-ci": "bash scripts/lib/hub-resolve.sh --run govern/preflight-base-ci.sh",
-    "preflight:main": "bash scripts/lib/hub-resolve.sh --run govern/preflight-main.sh .",
-    "vf": "bash scripts/lib/hub-resolve.sh --run govern/verify-filter.sh"
+$lines
   }
 }
 EOF
@@ -615,39 +893,11 @@ component_package_json_merge() {
   fi
   hydrate_from_workspace_sh
 
-  # Desired script set — must stay in step with component_package_json above.
+  # Desired script set: the same harness_scripts list component_package_json writes, for this
+  # workspace's profile.
   local desired
-  desired=$(jq -n '{
-    "dev":                "bash scripts/lib/hub-resolve.sh --run dev.sh",
-    "doctor":             "bash scripts/lib/hub-resolve.sh --run doctor.sh",
-    "sync":               "bash scripts/lib/hub-resolve.sh --run sync.sh",
-    "worktree:new":       "bash scripts/lib/hub-resolve.sh --run worktree/new.sh",
-    "worktree:rm":        "bash scripts/lib/hub-resolve.sh --run worktree/rm.sh",
-    "worktree:reap":      "bash scripts/lib/hub-resolve.sh --run worktree/reap.sh",
-    "worktree:status":    "bash scripts/lib/hub-resolve.sh --run worktree/status.sh",
-    "govern:resolve":     "bash scripts/lib/hub-resolve.sh --run govern/resolve-ticket.sh",
-    "govern:pre-dispatch": "bash scripts/lib/hub-resolve.sh --run govern/pre-dispatch-check.sh",
-    "govern:dispatch-packet": "bash scripts/lib/hub-resolve.sh --run govern/dispatch-packet.sh",
-    "govern:dispatch":    "bash scripts/lib/hub-resolve.sh --run govern/dispatch.sh",
-    "govern:ship":        "bash scripts/lib/hub-resolve.sh --run govern/ship.sh",
-    "govern:escalations-apply": "bash scripts/lib/hub-resolve.sh --run govern/escalations-apply-answers.sh",
-    "govern:escalations-emit":  "bash scripts/lib/hub-resolve.sh --run govern/escalations-emit-pending.sh",
-    "govern:status":      "bash scripts/lib/hub-resolve.sh --run govern/status.sh",
-    "govern:trim":        "bash scripts/lib/hub-resolve.sh --run govern/claudemd-trim.sh",
-    "govern:externalize": "bash scripts/lib/hub-resolve.sh --run govern/externalize-low-tickets.sh",
-    "govern:ticket-set":  "bash scripts/lib/hub-resolve.sh --run govern/ticket-set.sh",
-    "validation:record":  "bash scripts/lib/hub-resolve.sh --run govern/validation-record.sh",
-    "preflight:base-ci":  "bash scripts/lib/hub-resolve.sh --run govern/preflight-base-ci.sh",
-    "preflight:main":     "bash scripts/lib/hub-resolve.sh --run govern/preflight-main.sh .",
-    "vf":                 "bash scripts/lib/hub-resolve.sh --run govern/verify-filter.sh"
-  }') || { warn "package-json-merge: jq failed to build the script set"; return 0; }
-
-  # Per-repo dev:<name> entries, from --repos or hydrated workspace.sh.
-  local r
-  for r in ${REPO_NAMES[@]+"${REPO_NAMES[@]}"}; do
-    [ -n "$r" ] || continue
-    desired=$(printf '%s' "$desired" | jq --arg k "dev:$r" --arg v "bash scripts/lib/hub-resolve.sh --run dev.sh --only $r" '. + {($k): $v}')
-  done
+  desired="$(harness_scripts | jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {(.[0]): .[1]}) | add // {}')" \
+    || { warn "package-json-merge: jq failed to build the script set"; return 0; }
 
   # Which harness keys are absent? Computed against the CURRENT file, before any write.
   # `|| true` is load-bearing: a jq failure here must not abort the component under
@@ -695,7 +945,7 @@ component_workspace_sh_merge() {
     return 0
   fi
   # Identity fields are per-workspace and are NEVER appended — they are answers, not knobs.
-  local identity=" META_NAME ROOT_PM GITHUB_ORG REPOS REPO_CMDS REPO_PORTS WORKTREE_BASE SLOT_PORT_STEP "
+  local identity=" META_NAME ROOT_PM GITHUB_ORG REPOS REPO_CMDS REPO_PORTS WORKTREE_BASE SLOT_PORT_STEP SHIPLOOP_PROFILE "
   local added="" line var
   local pending=""            # comment lines immediately above a knob travel with it
   while IFS= read -r line || [ -n "$line" ]; do
@@ -860,6 +1110,11 @@ probe_files() {
     skname="$(basename "$skdir")"
     printf '.claude/skills/%s/SKILL.md\t%s/SKILL.md\n' "$skname" "$skdir"
   done
+  if [ "$PROFILE" = "thin" ]; then
+    for f in "$T"/rules/*.md; do
+      [ -f "$f" ] && printf '.claude/rules/%s\t%s\n' "$(basename "$f")" "$f"
+    done
+  fi
   return 0
 }
 
@@ -1016,12 +1271,8 @@ config_drift_report() {
     local missing_scripts
     missing_scripts="$(jq -r '
       (.scripts // {}) as $have
-      | ["dev","doctor","sync","worktree:new","worktree:rm","worktree:reap","worktree:status",
-         "govern:resolve","govern:pre-dispatch","govern:dispatch-packet","govern:dispatch","govern:ship","govern:escalations-apply","govern:escalations-emit",
-         "govern:trim","govern:externalize","govern:ticket-set",
-         "validation:record","preflight:base-ci","preflight:main","vf"]
-      | map(. as $k | select($have | has($k) | not)) | join(", ")
-    ' package.json 2>/dev/null)"
+      | $want | map(. as $k | select($have | has($k) | not)) | join(", ")
+    ' --argjson want "$(harness_scripts | cut -f1 | jq -R -s 'split("\n") | map(select(length > 0))')" package.json 2>/dev/null)"
     [ -n "$missing_scripts" ] && notes+="  package.json    missing script(s): $missing_scripts"$'\n'
   fi
 
@@ -1031,7 +1282,7 @@ config_drift_report() {
       case "$kline" in \#*|"") continue ;; *__*__*) continue ;; esac
       kvar="$(printf '%s' "$kline" | sed -nE 's/^(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p')"
       [ -n "$kvar" ] || continue
-      case " META_NAME ROOT_PM GITHUB_ORG REPOS REPO_CMDS REPO_PORTS WORKTREE_BASE SLOT_PORT_STEP " in
+      case " META_NAME ROOT_PM GITHUB_ORG REPOS REPO_CMDS REPO_PORTS WORKTREE_BASE SLOT_PORT_STEP SHIPLOOP_PROFILE " in
         *" $kvar "*) continue ;;
       esac
       grep -qE "^[[:space:]]*(export[[:space:]]+)?$kvar=" scripts/lib/workspace.sh || knobs+="$kvar "
@@ -1126,16 +1377,20 @@ case "$COMPONENT" in
     component_bootstrap
     component_githooks
     component_workflows
+    component_rules
     component_seeds
     component_readme
     component_gitignore
     component_package_json
+    component_packs
     component_settings
     ;;
   workspace-sh)   component_workspace_sh ;;
   bootstrap)      component_bootstrap ;;
   githooks)       component_githooks ;;
   workflows)      component_workflows ;;
+  rules)          component_rules ;;
+  packs)          component_packs ;;
   seeds)          component_seeds ;;
   readme)         component_readme ;;
   gitignore)      component_gitignore ;;
@@ -1151,10 +1406,12 @@ case "$COMPONENT" in
     component_bootstrap
     component_githooks
     component_workflows
+    component_rules
     component_seeds
     component_readme
     component_gitignore
     component_package_json_merge
+    component_packs
     component_workspace_sh_merge
     component_settings_merge
     ;;
@@ -1178,20 +1435,40 @@ if [ "$DO_GIT_INIT" -eq 1 ]; then
     git_add_paths=""
     for p in scripts .githooks governor package.json .gitignore .worktrees/.gitkeep \
              queue learnings.md CLAUDE.md CLAUDE-APPENDIX.md README.md \
-             .claude/settings.json .claude/commands .claude/agents .claude/skills .claude/workflows validation; do
+             .claude/settings.json .claude/commands .claude/agents .claude/skills .claude/workflows .claude/rules validation; do
       [ -e "$p" ] && git_add_paths="$git_add_paths $p"
     done
     # shellcheck disable=SC2086 — deliberate word splitting into a pathspec list.
     if [ -n "$git_add_paths" ] && git add $git_add_paths; then
-      git -c user.email=scaffold@shiploop -c user.name=scaffold \
-          commit -q -m "chore: scaffold meta-repo workspace tooling (governor, worktrees, tickets, hooks)" || true
-      info "initial commit created ($(git ls-files | wc -l | tr -d ' ') files)"
+      # The commit runs the workspace's .githooks stubs, which find the plugin through the resolver;
+      # point it at the plugin doing this scaffold, so the commit lands even where nothing else
+      # resolves one yet (a plugin loaded with --plugin-dir, no skills-directory link).
+      if [ -f "$SCRIPT_DIR/templates/lib/hub-resolve.sh" ] && [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ]; then
+        _scaffold_plugin="$SCRIPT_DIR"
+      else
+        _scaffold_plugin="${SHIPLOOP_PLUGIN_ROOT:-}"
+      fi
+      if SHIPLOOP_PLUGIN_ROOT="$_scaffold_plugin" git -c user.email=scaffold@shiploop -c user.name=scaffold \
+          commit -q -m "chore: scaffold meta-repo workspace tooling (governor, worktrees, tickets, hooks)"; then
+        info "initial commit created ($(git ls-files | wc -l | tr -d ' ') files)"
+      else
+        warn "the initial commit failed (see git's message above); the files are staged: commit them by hand"
+      fi
     else
       warn "nothing staged — skipping the initial commit"
     fi
   else
     info "git already initialized — skipping init"
   fi
+fi
+
+# ── First-session marker ────────────────────────────────────────────────────
+# A workspace this run seeded gets .git/shiploop-first-session (never committed): the ability-habit
+# hook (hooks/ability-habit.sh) reads it at the first session start, asks the session to offer the
+# user one repeated action turned into a script or skill, and removes it. A refresh of an existing
+# workspace writes none, so a workspace scaffolded before the marker existed never hears it.
+if [ "$SEEDED_CLAUDE" -eq 1 ] && [ -d .git ]; then
+  : > .git/shiploop-first-session 2>/dev/null || true
 fi
 
 # ── Propagate sub-repo commit hooks (attribution + optional lint-fix) ────────

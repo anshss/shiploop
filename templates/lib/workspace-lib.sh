@@ -14,6 +14,13 @@
 # points: a workspace defines them in its workspace.sh to map a repo to another
 # owner or checkout dir.
 # ─────────────────────────────────────────────────────────────────────────────
+# The install profile and component switches resolve first (profile.sh, beside this file), so the
+# `${KNOB:-default}` lines in workspace.sh keep a value the profile set.
+# shellcheck source=/dev/null
+if [ -f "$(dirname "${BASH_SOURCE[0]}")/profile.sh" ]; then
+  . "$(dirname "${BASH_SOURCE[0]}")/profile.sh"
+  shiploop_profile_env "${1:-${GOVERN_WS_ROOT:-${META_ROOT:-$PWD}}}"
+fi
 # shellcheck source=/dev/null
 source "${1:-${GOVERN_WS_ROOT:-${META_ROOT:-$PWD}}}/scripts/lib/workspace.sh"
 

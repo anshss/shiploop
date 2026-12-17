@@ -24,7 +24,7 @@ for f in "$T"/hooks/*.sh; do
   case "${f##*/}" in test-*) continue ;; esac
   cp "$f" "$WS/scripts/${f##*/}"
 done
-for s in session-state hub-resolve workspace-lib preflight githooks run-probe; do
+for s in session-state hub-resolve workspace-lib profile abilities preflight githooks run-probe; do
   cp "$T/lib/$s.sh" "$WS/scripts/lib/$s.sh"
 done
 cp "$T"/lib/model-profiles/*.conf "$WS/scripts/lib/model-profiles/"

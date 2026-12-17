@@ -711,7 +711,12 @@ fi
 #    the resolve commit is already in, so a lesson failure can never cost the booking, but it MUST
 #    be visible where the advisor reads, not only in a log line). Group reports carry lessonPatch
 #    once (the primary ticket's landing call), so this runs exactly once per resolve, keyed on $N. ──
-if [[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" == "true" ]]; then
+#    The lesson pipeline is an install component (SHIPLOOP_LESSONS, off in a thin install): switched
+#    off, the lesson is printed for the advisor instead of written into CLAUDE.md.
+if [[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" == "true" ]] && [[ "${SHIPLOOP_LESSONS:-1}" == "0" ]]; then
+  echo "resolve-ticket #$N: the report carries a lessonPatch, not routed (the lesson pipeline is off: SHIPLOOP_LESSONS=0). Apply it by hand if it is worth keeping:" >&2
+  jq -r '.lessonPatch | if type == "object" then "  \(.file // "CLAUDE.md") \(.anchor // ""): \(.text // "")" else "  \(tostring)" end' <<<"$report" >&2 2>/dev/null || true
+elif [[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" == "true" ]]; then
   _lesson_title="$(govern::ticket_title "$N" "$TICKETS_FILE")"
   if ! printf '%s' "$report" | "$DIR/lesson-route.sh" "$N" ${_lesson_title:+--title "$_lesson_title"}; then
     echo "resolve-ticket #$N: LESSON ROUTING FAILED (nothing landed; the queue block and booking are unaffected). The refusal is printed above: fix the report's lessonPatch and re-run resolve with --no-merge, or apply the lesson by hand." >&2
