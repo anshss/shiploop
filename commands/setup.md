@@ -13,7 +13,8 @@ You are the meta-repo setup command. You convert the current folder into — or 
 independent git sub-repos, with cross-cutting tooling and parallel worktrees.
 
 **Install profile.** A new workspace gets the **thin** profile (`SHIPLOOP_PROFILE="thin"` in
-`workspace.sh`): worktrees, workers (named dispatch, packets, resolve), the learnings digest, the
+`workspace.sh`): worktrees, workers (each a single-item session run as a subagent: named dispatch,
+packets, resolve), the learnings digest, the
 ability habit and model profiles. Everything else (routing reminders, the end-of-turn reconcile,
 rule packs by hook, the steer report, escalations, the lesson pipeline, the main-checkout check) is
 off, each switched on by one line in `workspace.sh`; `full` turns them all on. Starter packs
@@ -372,7 +373,7 @@ These live INSIDE the single interview (W1 / Phase 1) — never as separate late
    add to `REPOS` (fresh: before scaffold; wrap: after W2, then re-run
    `--component workspace-sh --yes`). One repo is a fine workspace.
 2. **Autonomy rung (`GOVERN_AUTONOMY`)**:
-   - **observe** — workers (each a trim, single-ticket session) do the work and open a DRAFT PR;
+   - **observe** — workers (each a trim, single-item session) do the work and open a DRAFT PR;
      nothing merges. Watch-only.
    - **pr-only** (default) — normal ready-for-review PRs; governor never auto-merges. You review.
    - **auto** — allowlisted repos auto-merge on green-or-no-checks CI (three-factor guard still gates).

@@ -60,7 +60,7 @@ o="$(bashcall s1b 'ls   -la  /var/log | wc -l')"; o="$o$(bashcall s1b 'ls -la /v
 check_contains "$o3b" "[ABILITY]" "1. whitespace differences do not hide a repeat"
 
 # 2.
-o4="$(bashcall s1 "$CMD")"; o5="$(bashcall s1 'git log --oneline | head -5')"; o5="$o5$(bashcall s1 'git log --oneline | head -5')$(bashcall s1 'git log --oneline | head -5')"
+o4="$(bashcall s1 "$CMD")"; o5="$(bashcall s1 'git log --oneline | wc -l')"; o5="$o5$(bashcall s1 'git log --oneline | wc -l')$(bashcall s1 'git log --oneline | wc -l')"
 check_empty "$o4$o5" "2. one note per session: later repeats in the same session are silent"
 o6="$(bashcall s2 "$CMD")$(bashcall s2 "$CMD")$(bashcall s2 "$CMD")"
 check_contains "$o6" "[ABILITY]" "2. a new session can get its own note"

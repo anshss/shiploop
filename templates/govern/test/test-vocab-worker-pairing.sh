@@ -11,9 +11,10 @@
 # appositive. Prose means outside fenced code blocks and outside HTML tags (an <img alt="..."> is not
 # where a reader learns a term).
 #
-# The appositive is "single-ticket session", never "headless single-ticket session". A worker runs
+# The appositive is "single-item session", never "headless single-item session". A worker runs
 # in-session as a subagent, so baking "headless" into the noun would contradict
-# .claude/agents/worker.md.
+# .claude/agents/worker.md. (It names the work item, not a ticket: these pages are the first a new
+# user reads, and the ticket vocabulary is introduced later, in the README glossary.)
 set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,7 +25,7 @@ HUB="$(cd "$DIR/../../.." && pwd)"
 [ -f "$HUB/README.md" ] && [ -d "$HUB/commands" ] || \
   { echo "SKIP: not running from a hub checkout ($HUB)" >&2; exit 77; }
 
-DEFN="single-ticket session"
+DEFN="single-item session"
 
 PAGES="README.md SKILL.md commands/setup.md commands/update.md"
 

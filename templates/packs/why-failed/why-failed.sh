@@ -93,7 +93,7 @@ fi
 # The FIRST error line, then its context: what came before it explains it, the tail is the runner
 # giving up. gh prefixes each line with "<job>\t<step>\t"; the prefix is dropped for reading.
 body="$(printf '%s\n' "$log" | awk -F'\t' '{ $1 = ""; $2 = ""; sub(/^[[:space:]]+/, ""); print }')"
-first="$(printf '%s\n' "$body" | grep -n -m1 -E '(^|[^[:alnum:]])(error|Error|ERROR|FAIL|FAILED|failed|Exception|panic|Traceback|not ok|AssertionError|✗)([^[:alnum:]]|$)' | cut -d: -f1)"
+first="$(grep -n -m1 -E '(^|[^[:alnum:]])(error|Error|ERROR|FAIL|FAILED|failed|Exception|panic|Traceback|not ok|AssertionError|✗)([^[:alnum:]]|$)' <<<"$body" | cut -d: -f1)"
 total="$(printf '%s\n' "$body" | wc -l | tr -d ' ')"
 if [ -n "$first" ]; then
   from=$(( first > 5 ? first - 5 : 1 ))

@@ -46,7 +46,7 @@ A new workspace starts on the **thin** profile:
 | Component | What it does |
 |---|---|
 | Worktrees | `npm run worktree:new -- <name>` gives a task its own checkout, branch and port slot; SessionEnd cleans up |
-| Workers | a piece of work you write down goes to a `shiploop:worker` subagent, which implements it in its own worktree, can stop to ask you a question, and ends at an open PR for you to review |
+| Workers | a piece of work you write down goes to a worker, a single-item session run as a `shiploop:worker` subagent: it implements the work in its own worktree, can stop to ask you a question, and ends at an open PR for you to review |
 | Learnings | the newest dated entries in `learnings.md` open every session |
 | The ability habit | a need met twice becomes a script, a skill or a scoped rule; the plugin points out a command or an edit that keeps repeating, once per session, and `npm run doctor` lists the workspace's own scripts, skills and commands that nothing calls and no session ever used |
 | Model profiles | with `SHIPLOOP_MODEL_PROFILE` set, each subagent role runs on that model family's model for it |

@@ -1,6 +1,6 @@
 ---
 name: shiploop
-description: Runs a product's git repos as one Claude Code workspace with worktrees per task, worker subagents you steer that implement the work you name and stop at an open PR, a learnings digest, and the ability habit (a need met twice becomes a script, skill or scoped rule). A new workspace starts on the thin profile; each other component switches on with one setting. Use when working in or scaffolding a shiploop workspace (root has scripts/lib/workspace.sh). Scaffold via /shiploop:setup.
+description: Runs a product's git repos as one Claude Code workspace with worktrees per task, workers you steer (each a single-item session run as a subagent) that implement the work you name and stop at an open PR, a learnings digest, and the ability habit (a need met twice becomes a script, skill or scoped rule). A new workspace starts on the thin profile; each other component switches on with one setting. Use when working in or scaffolding a shiploop workspace (root has scripts/lib/workspace.sh). Scaffold via /shiploop:setup.
 ---
 
 # shiploop — self-improving multi-agent harness

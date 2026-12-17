@@ -158,7 +158,8 @@ o="$(gpl Read "$T/big.txt" "" | env -u GOVERN_RUN SHIPLOOP_ROUTER_POSTURE=0 TMPD
 assert_eq "$o" "" "6. posture off: a 2000-line Read gets no inline-work nudge"
 o="$(gpl Bash "npm test" "" | env -u GOVERN_RUN SHIPLOOP_ROUTER_POSTURE=1 TMPDIR="$T/on" bash "$GUARD" 2>/dev/null)"
 assert_contains "$o" "verify-filter" "6. posture on: the same call is nudged (control)"
-o="$(gpl Agent worker worker | env -u GOVERN_RUN SHIPLOOP_ROUTER_POSTURE=0 TMPDIR="$T" bash "$GUARD" 2>/dev/null)"
+WTYPE=worker
+o="$(gpl Agent "$WTYPE" "$WTYPE" | env -u GOVERN_RUN SHIPLOOP_ROUTER_POSTURE=0 TMPDIR="$T" bash "$GUARD" 2>/dev/null)"
 assert_contains "$o" '"permissionDecision": "deny"' "6. posture off: a worker spawning a worker is still denied"
 
 # ── 7. escalations off ───────────────────────────────────────────────────────────────────────

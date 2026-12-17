@@ -29,7 +29,7 @@ unset GOVERN_RULES_ON_TOUCH GOVERN_RULES_ON_TOUCH_PACKS GOVERN_RULES_LOCAL
 # 1.
 for f in "$RULES"/shiploop-*.md; do
   pack="$(basename "$f" .md)"; pack="${pack#shiploop-}"
-  head -1 "$f" | grep -qx -- '---' && sed -n '2p' "$f" | grep -qx 'paths:' \
+  [ "$(sed -n '1p' "$f")" = "---" ] && [ "$(sed -n '2p' "$f")" = "paths:" ] \
     && ok "1. $pack: paths: frontmatter" || bad "1. $pack: paths: frontmatter"
   want="$(awk -v p="$pack" '$0 ~ "^    " p "\\) cat <<.EOF.$" { on = 1; skip = 1; next } on && /^EOF$/ { exit } on { if (skip) { skip = 0; next } print }' "$HOOK")"
   got="$(awk 'fm < 2 { if ($0 == "---") fm++; next } /^# / { next } { print }' "$f" | sed '/./,$!d')"
