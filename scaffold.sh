@@ -242,7 +242,7 @@ hydrate_from_workspace_sh() {
   return 0
 }
 
-# workspace_name — what the workspace is called in package.json, README.md and the CLAUDE.md seed:
+# workspace_name: what the workspace is called in package.json, README.md and the CLAUDE.md seed:
 # --name, else the META_NAME an existing workspace.sh records, else the one repo's name when there is
 # exactly one, else the folder name. A single repo names its workspace, never an outer folder that
 # only holds it.

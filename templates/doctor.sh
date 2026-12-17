@@ -253,7 +253,7 @@ elif command -v jq >/dev/null 2>&1 && [ -z "$(ls -A "${WORKTREE_BASE:-/nonexiste
   # registry), which is a new workspace's normal state.
   ok "no worktrees yet (the first worktree:new creates the registry)"
 else
-  warn "jq unavailable — worktree state unknown"
+  warn "jq unavailable: worktree state unknown"
 fi
 
 # Worktree base trust: outside the workspace root, a worker's Read/Write/Edit under it need
