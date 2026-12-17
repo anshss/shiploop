@@ -1440,9 +1440,20 @@ if [ "$DO_GIT_INIT" -eq 1 ]; then
     done
     # shellcheck disable=SC2086 — deliberate word splitting into a pathspec list.
     if [ -n "$git_add_paths" ] && git add $git_add_paths; then
-      git -c user.email=scaffold@shiploop -c user.name=scaffold \
-          commit -q -m "chore: scaffold meta-repo workspace tooling (governor, worktrees, tickets, hooks)" || true
-      info "initial commit created ($(git ls-files | wc -l | tr -d ' ') files)"
+      # The commit runs the workspace's .githooks stubs, which find the plugin through the resolver;
+      # point it at the plugin doing this scaffold, so the commit lands even where nothing else
+      # resolves one yet (a plugin loaded with --plugin-dir, no skills-directory link).
+      if [ -f "$SCRIPT_DIR/templates/lib/hub-resolve.sh" ] && [ -z "${SHIPLOOP_PLUGIN_ROOT:-}" ]; then
+        _scaffold_plugin="$SCRIPT_DIR"
+      else
+        _scaffold_plugin="${SHIPLOOP_PLUGIN_ROOT:-}"
+      fi
+      if SHIPLOOP_PLUGIN_ROOT="$_scaffold_plugin" git -c user.email=scaffold@shiploop -c user.name=scaffold \
+          commit -q -m "chore: scaffold meta-repo workspace tooling (governor, worktrees, tickets, hooks)"; then
+        info "initial commit created ($(git ls-files | wc -l | tr -d ' ') files)"
+      else
+        warn "the initial commit failed (see git's message above); the files are staged: commit them by hand"
+      fi
     else
       warn "nothing staged — skipping the initial commit"
     fi

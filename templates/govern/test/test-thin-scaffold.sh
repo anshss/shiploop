@@ -70,6 +70,14 @@ assert_eq "$(jq -r '.scripts | has("govern:dispatch") and has("worktree:new") an
   "2. thin package.json keeps the worker, worktree and doctor entry points"
 [ ! -f "$W/CLAUDE-APPENDIX.md" ]; assert_eq "$?" "0" "2. a thin install has no appendix"
 [ -f "$W/.git/shiploop-first-session" ]; assert_eq "$?" "0" "2. the first-session marker is in .git"
+
+# The initial commit runs the .githooks stubs, which resolve the plugin: it must land even where no
+# plugin resolves from the environment (an empty HOME: no installed plugin, no skills link).
+G="$T/no-plugin-home"; mkrepo "$G/svc"
+( export HOME="$T/empty-home"; mkdir -p "$HOME"; unset SHIPLOOP_PLUGIN_ROOT CLAUDE_PLUGIN_ROOT
+  bash "$HUB/scaffold.sh" --workspace-dir "$G" --pm npm --org acme --repos "svc::" --worktree-base "$G/.wt" \
+    --git-init --yes >"$T/scaf-nohome.log" 2>&1 )
+assert_eq "$(git -C "$G" rev-list --count HEAD 2>/dev/null)" "1" "2. the initial commit lands with no plugin resolvable from the environment"
 assert_eq "$(git -C "$W" status --porcelain -- .git 2>/dev/null)" "" "2. the marker is never a tracked file"
 
 # ── 3. full ──────────────────────────────────────────────────────────────────────────────────
