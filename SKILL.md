@@ -223,8 +223,8 @@ auto-merge on green CI. Graduate one repo at a time. (Absent/empty `GOVERN_AUTON
 Registered by the plugin in `hooks/hooks.json`, each through `templates/lib/hub-resolve.sh --hook`:
 outside a shiploop workspace (no `scripts/lib/workspace.sh` at or above the session's directory) a
 hook exits at once with no output, and while the workspace's own `.claude/settings.json` still
-registers that hook's copy (a workspace the move off copied hooks has not reached yet) the plugin's
-hook stays silent so nothing fires twice. The hooks:
+registers that hook's copy (a workspace the one-time migration, `templates/migration/migrate.sh`, has
+not reached yet) the plugin's hook stays silent so nothing fires twice. The hooks:
 - **SessionStart:** `learnings-digest.sh` (inject newest `learnings.md` entries, nothing if none) ·
   `check-main-on-main.sh` (warn on drift) · optional project drift check.
 - **UserPromptSubmit:** `router-posture-reminder.sh` (prime delegate-heavy-work-to-a-child posture
@@ -281,12 +281,14 @@ Invoke **`/shiploop:setup`**. Detects the mode (`wrap.sh --detect`), idempotent:
   byte-identical verify → scaffold with the repo pre-registered → final verify, with a `trap` rollback
   and a manifest-based `.wrap-undo.sh` removed only once verified.
 - **Fresh folder:** detects sub-repos (`.git/` folders), ports, dev commands; asks the root PM; writes
-  `package.json`, `.gitignore`, `scripts/lib/workspace.sh`, copies mechanism scripts/hooks/governor
-  scaffold/seed `queue/tickets.md`/`learnings.md`; wires `.claude/settings.json`; optionally installs +
-  runs doctor.
-- **Existing meta-repo (bump):** detects which capabilities are present vs missing/outdated, offers to
-  add/upgrade each. Customization lives in `scripts/lib/workspace.sh`, so mechanism scripts refresh
-  from latest templates without clobbering tweaks.
+  `package.json` (every key runs through the resolver), `.gitignore`, `scripts/lib/workspace.sh`, the
+  bootstrap `scripts/lib/hub-resolve.sh`, one-line `.githooks` stubs, seeds `queue/tickets.md`/
+  `learnings.md`/`CLAUDE.md`; writes `.claude/settings.json` (env and worktree keys, no hook entries);
+  optionally installs + runs doctor. No mechanism file is copied: the plugin serves them.
+- **Existing meta-repo (bump):** `/shiploop:update` converges the seeds and config, and once retires
+  the copied mechanism files an older scaffold installed (`templates/migration/migrate.sh`: unedited
+  copies deleted, edited ones parked in `.shiploop/overrides-pending/`, `--dry-run` first).
+  Customization lives in `scripts/lib/workspace.sh` and `.shiploop/overrides/`.
 
 ## Tradeoffs
 

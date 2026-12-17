@@ -88,7 +88,7 @@ agents". In shiploop they mean exactly this:
 | **driver** | Your interactive Claude Code session, acting as the advisor. It decides what a change is, writes that down as the ticket's `**Proposed solution:**`, dispatches a worker to implement it, and steers that worker mid-run. It delegates reading and execution to children rather than bulk-reading product source itself. |
 | **worker** | The one subagent type that takes a ticket: `Agent(subagent_type: "shiploop:worker")`, working in a worktree it creates itself, ending at an open PR plus a JSON report (`resolved`, `parked` or `failed`). Only this type is ever called a worker, and ticket-shaped work goes only to it. |
 | **subagent** | The platform's term for any Agent-tool child, the worker included. The other shipped types are `shiploop:lookup` (single-fact lookups), `shiploop:investigator` (multi-file diagnosis), `shiploop:worker-retry` (the worker on its one retry) and `shiploop:investigator-retry`; the plugin serves all of them under the `shiploop:` prefix. With no model profile their models are haiku, sonnet and opus; under `SHIPLOOP_MODEL_PROFILE` each runs on the profile's model for its role, capped at the session's own model. |
-| **governor** | The script layer under `scripts/govern/`. `govern:dispatch` is the front door: it runs `pre-dispatch-check.sh` (a ticket gets `proceed`, `skip:` or `refuse:`) and cuts the worker's packet; `resolve-ticket.sh` waits for CI, merges, and records the resolution in the ticket file. That path never calls a model. Deciding *when* to run it is the driver's job. |
+| **governor** | The script layer the plugin serves (`templates/govern/`, run as `govern:*` npm scripts). `govern:dispatch` is the front door: it runs `pre-dispatch-check.sh` (a ticket gets `proceed`, `skip:` or `refuse:`) and cuts the worker's packet; `resolve-ticket.sh` waits for CI, merges, and records the resolution in the ticket file. That path never calls a model. Deciding *when* to run it is the driver's job. |
 
 ## Commands
 
@@ -97,12 +97,12 @@ agents". In shiploop they mean exactly this:
 | `/shiploop:setup` | Scaffold or upgrade a workspace: wrap-in-place inside an existing repo, or from a parent folder of repos |
 | *(say "work on \<tickets\>")* | Ship the tickets you name: natural language onto the session lane (`npm run govern:dispatch -- <N>[,<N>] [--model <id>]` → a worker → `govern:resolve`, which the advisor runs in the background), end to end |
 | `/shiploop:compress` | Compress this workspace's `CLAUDE.md` by moving mechanically-triggered rules into just-in-time rule packs, deleting none of them (operator-triggered, never automatic) |
-| `/shiploop:update` | Pull the latest hub templates into this workspace (`workspace.sh` is never overwritten) |
+| `/shiploop:update` | Converge this workspace's seeds and config with the installed plugin, and once move it off copied scripts (`workspace.sh` is never overwritten) |
 | `/shiploop:push` | Send the workspace's overrides of plugin files to the hub as a human-reviewed PR, ported by a subagent (never auto-merges) |
 | `npm run govern:ticket-set -- <N> <Label>` | Set one field of one ticket (value on stdin) under the queue lock, then commit and push it; the supported way to edit a ticket |
 | `npm run govern:externalize` | File open low-severity tickets as public good-first-issues and drop them from the queue (opt-in, off until `GOVERN_EXTERNALIZE_REPO` is set) |
 
-`bash scripts/doctor.sh` warns when your workspace lags the hub by N releases, and **fails** when root `CLAUDE.md` exceeds its context budget (`SHIPLOOP_CLAUDEMD_MAX_CHARS`, default 14000), since an over-budget file is a tax on every turn of every session.
+`npm run doctor` warns when your workspace lags the hub by N releases, and **fails** when root `CLAUDE.md` exceeds its context budget (`SHIPLOOP_CLAUDEMD_MAX_CHARS`, default 14000), since an over-budget file is a tax on every turn of every session.
 
 ### Fleet visibility
 

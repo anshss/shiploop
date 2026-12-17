@@ -4,11 +4,11 @@ Thanks for looking. This repo is unusual: it is the template source for an auton
 
 ## What lives where
 
-- `scaffold.sh` — deterministic scaffolder. Every mechanical file operation is here. Idempotent, non-interactive with `--yes`, component-scoped with `--component <name>`.
+- `scaffold.sh` — deterministic scaffolder. Every mechanical file operation is here. Idempotent, non-interactive with `--yes`, component-scoped with `--component <name>`. It copies no mechanism file into a workspace: the plugin serves them.
 - `commands/*.md` — the slash commands (`setup`, `update`, `push`). Judgment only; mechanical work belongs in `scaffold.sh` or a template script.
 - `templates/lib/workspace.sh`: the one config file every mechanism script reads, config only; the helper functions that read it live in `templates/lib/workspace-lib.sh`, which mechanism scripts source with the workspace root. Mechanism scripts are byte-identical across installs; per-workspace values live here.
 - `templates/lib/hub-resolve.sh`: the runner every plugin hook (`hooks/hooks.json`) and every workspace npm script calls through. A served script gets `GOVERN_WS_ROOT` (the workspace) and `SHIPLOOP_PLUGIN_ROOT` (the plugin) exported, and finds its sibling mechanism files beside itself: never look a mechanism file up under `<workspace>/scripts/`, which a migrated workspace no longer has.
-- `templates/lib/mechanism-hashes.txt`: every shipped version of every mechanism script; `bash tools/gen-mechanism-hashes.sh > templates/lib/mechanism-hashes.txt` after changing one (the `mechanism-hashes-current` check fails otherwise).
+- `templates/migration/`: the one-time migration that moves a workspace scaffolded through 1.20.53 off its copied mechanism files (`migrate.sh`, run by `/shiploop:update`), and its three FROZEN inputs (`mechanism-hashes.txt`, `retired-paths.txt`, `helper-hashes.txt`). Nothing regenerates or CI-checks them; never edit them.
 - `templates/govern/` — governor driver, ticket selector, merge-PR, escalations.
 - `templates/govern/test/`: 160 hermetic bash tests locking governor invariants.
 - `templates/githooks/`, `templates/hooks/` — enforced git hooks and Claude Code hooks.
@@ -39,11 +39,9 @@ There is no dev server; everything is bash. The realistic dev loop:
      --git-init --verify --yes
    ```
 
-2. `scaffold.sh` deliberately does not install `scripts/govern/test/` into a workspace (the suite is hub-only), so copy it in yourself, exactly as the CI `scaffold-and-test` job does, then run the whole thing with `tools/run-suite.sh`, the same runner CI's shard job calls, so a local run uses the ONE definition of the run order (slow-tests-first hint, coverage assertion, shard selection):
+2. A scaffolded workspace holds no mechanism files and no tests, but every test reaches the script under test by its installed path (`$DIR/../<x>.sh`). `tools/suite-workspace.sh` lays the plugin's mechanism tree and the suite out in the workspace that way (test tooling only, exactly what the CI `scaffold-and-test` job runs), then `tools/run-suite.sh`, the same runner CI's shard job calls, runs it with the ONE definition of the run order (slow-tests-first hint, coverage assertion, shard selection):
    ```bash
-   mkdir -p "$WS/scripts/govern/test"
-   cp templates/govern/test/*.sh "$WS/scripts/govern/test/"
-   chmod +x "$WS"/scripts/govern/test/*.sh
+   bash tools/suite-workspace.sh "$WS"
    bash tools/run-suite.sh --suite-dir "$WS/scripts/govern/test" --jobs 8
    ```
    `--jobs 8` runs tests concurrently with each test's output captured to its own log file and a fail summary (log paths included) at the end; omit it for CI's exact sequential order. Other flags: `--shard i/n` runs one round-robin partition, `--hint FILE` overrides the scheduling hint, `--hub-context FILE` enables CI's skip accounting (off locally), and the order check (on by default for a full run, off for a shard) runs the whole selection a second time in reversed order and fails naming any test whose verdict depends on run order. If it is green locally against a fresh scaffold, CI will almost always be green too.
@@ -114,7 +112,7 @@ Some coreutils builds (observed: uutils on ubuntu-26.04 runners) let two racing 
 
 Most fixes here originated on a production workspace and were ported back. The three rules that keep the templates re-installable everywhere:
 
-1. **Additive union.** A new mechanism ships OFF by default (empty variable, guarded branch). Existing installs upgrade by re-running `bash scaffold.sh --component <name>`; nobody's workspace changes behavior on bump. Every entry in `CHANGELOG.md` under `## 1.1.0` follows this rule — read them for the shape.
+1. **Additive union.** A new mechanism ships OFF by default (empty variable, guarded branch). Every workspace gets it with the plugin update, since the plugin serves the mechanism; nobody's workspace changes behavior on bump. Every entry in `CHANGELOG.md` under `## 1.1.0` follows this rule — read them for the shape.
 2. **Genericization.** Anything that mentions a fleet workspace by name, an internal ticket number, a stakeholder email, or a per-project convention is stripped. What lands here is the mechanism, not the story that produced it.
 3. **Zero workspace-identity strings.** No fleet workspace names, org handles, hostnames, private repo names, or personal tokens in any added line. This is a reviewer-enforced discipline (CI does not currently grep for it); the check is manual on every PR. If you are porting from a private fleet, `grep -rn` your workspace's name across the diff before opening the PR.
 
@@ -134,9 +132,9 @@ CI must be fully green before merge. The `scaffold-and-test` job takes a couple 
 
 ## Release trains
 
-The default is one release per PR: bump `VERSION` and both manifest versions, add a `CHANGELOG.md` section, regenerate `templates/lib/mechanism-hashes.txt` if a mechanism template changed. That serializes independent PRs: two in flight always conflict on those files, and N small tickets cost N releases, N local suite runs and N CI runs.
+The default is one release per PR: bump `VERSION` and both manifest versions, add a `CHANGELOG.md` section. That serializes independent PRs: two in flight always conflict on those files, and N small tickets cost N releases, N local suite runs and N CI runs.
 
-A **release train** batches that ceremony. A PR joins a train with a `Release-Train: <train-id>` line in its commit message: `tools/check-release-parity.sh` skips parity for that commit (both on the PR run and on the push-to-main run), and the PR merges with no release files touched. The train closes with one ordinary release commit that bumps `VERSION` and the manifests, adds one `CHANGELOG.md` entry per train PR (each naming the train id), regenerates mechanism hashes if needed, and is tagged and released as usual. Parity runs at full strength on that commit, and the coverage check applies to it: a train PR whose CHANGELOG entry never lands fails the train-close parity. The close itself is one command: `tools/make-release.sh <version> --headline "<headline>"` runs the preconditions, mutations, verification, tag, push and release-body extraction (with a bounded self-heal) as one verified step, and `--dry-run` mutates nothing.
+A **release train** batches that ceremony. A PR joins a train with a `Release-Train: <train-id>` line in its commit message: `tools/check-release-parity.sh` skips parity for that commit (both on the PR run and on the push-to-main run), and the PR merges with no release files touched. The train closes with one ordinary release commit that bumps `VERSION` and the manifests, adds one `CHANGELOG.md` entry per train PR (each naming the train id), and is tagged and released as usual. Parity runs at full strength on that commit, and the coverage check applies to it: a train PR whose CHANGELOG entry never lands fails the train-close parity. The close itself is one command: `tools/make-release.sh <version> --headline "<headline>"` runs the preconditions, mutations, verification, tag, push and release-body extraction (with a bounded self-heal) as one verified step, and `--dry-run` mutates nothing.
 
 When to train: several small, independent changes with no shared release-file churn. When never: anything that wants its own release-level revert (reverting a train-close merge undoes every ticket on the train, not one), or anything users must be able to pick up before the train closes. A per-ticket release bump is superseded for any PR riding a train.
 
