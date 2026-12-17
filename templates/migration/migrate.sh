@@ -70,7 +70,8 @@ trap 'rm -rf "$TMPD"' EXIT
 # The hook scripts scaffold.sh ever registered in settings.json, by installed path: the ones the
 # plugin's hooks/hooks.json serves today and the ones retired before 1.20.53.
 OUR_HOOKS='learnings-digest|check-main-on-main|session-reconcile|model-family-line|router-posture-reminder|child-usage-line|bg-task-ledger|router-posture-guard|rules-on-touch|advisor-steer-guard|ticket-sweep-reminder|agent-progress-guard|worker-report-capture|worktree/session-end-cleanup|session-snapshot|validations-pending-hook|worker-event-emit|agent-watchdog-guard|agent-resume-credit'
-HOOK_RE="(^|[^A-Za-z0-9_.-])scripts/($OUR_HOOKS)\\.sh|head +-n? *[0-9]+ +[^ ]*learnings\\.md"
+# The second alternative is the inline learnings slot SessionStart ran before learnings-digest.sh.
+HOOK_RE="(^|[^A-Za-z0-9_.-])scripts/($OUR_HOOKS)\\.sh|(head) +-n? *[0-9]+ +[^ ]*learnings\\.md"
 HELPER_NAMES=" wsp_repo_index wsp_repo_port wsp_repo_portvar wsp_repo_cmd wsp_repos_csv wsp_is_merge_repo wsp_is_local_first_repo wsp_repo_slug wsp_repo_localdir "
 STUBS="pre-commit pre-push prepare-commit-msg"
 
@@ -144,7 +145,7 @@ closest() {
   fi
   if [ -n "$best" ]; then
     git -C "$HUB" cat-file blob "$best" > "$TMPD/base"
-    label="$(git -C "$HUB" tag --contains "$bestc" --sort=version:refname 2>/dev/null | grep -m1 '^v[0-9]' || true)"
+    label="$(git -C "$HUB" tag --contains "$bestc" --sort=version:refname 2>/dev/null | awk '/^v[0-9]/ && !f { print; f = 1 }')"
     label="${label:-hub commit ${bestc:0:12}}"
   elif [ -f "$T/$rel" ]; then
     cp "$T/$rel" "$TMPD/base"; label="the plugin's current file"
@@ -265,7 +266,7 @@ for sf in .claude/settings.json .claude/settings.local.json; do
   while IFS=$'\t' read -r verdict ev m cmd; do
     [ -n "$verdict" ] || continue
     if [ "$verdict" = ours ]; then
-      s="$(printf '%s' "$cmd" | grep -oE "scripts/($OUR_HOOKS)\\.sh|learnings\\.md" | head -1)"
+      s="$(grep -oE "scripts/($OUR_HOOKS)\\.sh|learnings\\.md" <<< "$cmd" | sed -n 1p || true)"
       P_SET_RM="$P_SET_RM$sf"$'\t'"$ev"$'\t'"$m"$'\t'"${s:-$cmd}"$'\n'
     else
       P_SET_KEEP="$P_SET_KEEP$sf"$'\t'"$ev"$'\t'"$m"$'\t'"$cmd"$'\n'
@@ -343,7 +344,7 @@ N_TODO=$(( $(count "$P_DELETE") + $(count "$P_PARK") + $(count "$P_STUB") + $(co
 
 stamp_line() {
   if [ -f "$RECORD" ]; then
-    printf 'migrated on %s from hub %s' "$(sed -n 's/^date: //p' "$RECORD" | head -1)" "$(head -1 "$RECORD")"
+    printf 'migrated on %s from hub %s' "$(sed -n 's/^date: //p' "$RECORD" | sed -n 1p)" "$(sed -n 1p "$RECORD")"
   else
     printf 'no migration record'
   fi
@@ -417,7 +418,7 @@ shipped_version() {
     for cand in "templates/$(rel_of "$1")" "templates/${2#scripts/}" "templates/hooks/${2#scripts/}"; do
       c="$(git -C "$HUB" log --format=%H --find-object="$h" HEAD --tags='v[0-9]*' -- "$cand" 2>/dev/null | tail -1)"
       [ -n "$c" ] || continue
-      v="$(git -C "$HUB" tag --contains "$c" --sort=version:refname 2>/dev/null | grep -m1 '^v[0-9]' || true)"
+      v="$(git -C "$HUB" tag --contains "$c" --sort=version:refname 2>/dev/null | awk '/^v[0-9]/ && !f { print; f = 1 }')"
       [ -n "$v" ] && break
     done
   fi
@@ -466,7 +467,7 @@ fi
 
 for sf in .claude/settings.json .claude/settings.local.json; do
   [ -f "$sf" ] || continue
-  printf '%s' "$P_SET_RM" | cut -f1 | grep -Fxq "$sf" || continue
+  case $'\n'"$(printf '%s' "$P_SET_RM" | cut -f1)"$'\n' in *$'\n'"$sf"$'\n'*) ;; *) continue ;; esac
   jq --arg re "$HOOK_RE" '
     if (.hooks | type) == "object" then
       .hooks |= (with_entries(.value |= (if type == "array" then
