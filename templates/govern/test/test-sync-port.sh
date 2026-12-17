@@ -13,8 +13,7 @@
 #   5. Fail-closed, each filing an escalation, opening NO PR: the porter leaks a forbidden identity
 #      string, changes a file that is no override, commits nothing, or leaves uncommitted work;
 #      --abandon files one; a repeat for the same branch bumps Last-seen instead of a new entry.
-#   6. The hub's hash manifest is regenerated in-branch when the port touches a mechanism file, left
-#      alone when it does not, and named in the PR body when status is unclassifiable.
+#   6. The branch carries only the override's file: no hash manifest is regenerated or named.
 #   7. Access posture: direct-access → same-repo PR; fork → cross-repo PR; plain-clone → `gh repo
 #      fork` + cross-repo PR; unknown permission → degrades to direct.
 #   8. An open or merged PR for the same overrides is not ported again; a held lock exits 0.
@@ -69,16 +68,6 @@ EOF
   printf '#!/usr/bin/env bash\nMETA_NAME="__META_NAME__"\nGITHUB_ORG="__GITHUB_ORG__"\nREPOS=(__REPOS__)\n' > "$T/templates/lib/workspace.sh"
   printf 'echo assert\n' > "$T/templates/govern/test/assert.sh"
   printf 'echo other\n' > "$T/templates/govern/other.sh"
-  case "${MECH_STUB:-}" in
-    mech)
-      mkdir -p "$T/tools"
-      printf '#!/usr/bin/env bash\n[ "$1" = "--list-mechanism-files" ] && printf "govern/spawn-worker.sh\\tscripts/govern/spawn-worker.sh\\n"\nexit 0\n' > "$T/scaffold.sh"
-      printf '#!/usr/bin/env bash\nprintf "regenerated-manifest\\n"\n' > "$T/tools/gen-mechanism-hashes.sh"
-      chmod +x "$T/scaffold.sh" "$T/tools/gen-mechanism-hashes.sh" ;;
-    nomech)
-      printf '#!/usr/bin/env bash\n[ "$1" = "--list-mechanism-files" ] && printf "govern/some-other.sh\\tscripts/govern/some-other.sh\\n"\nexit 0\n' > "$T/scaffold.sh"
-      chmod +x "$T/scaffold.sh" ;;
-  esac
   git -C "$T" init -q; git -C "$T" config user.email t@t; git -C "$T" config user.name t
   git -C "$T" add -A; git -C "$T" commit -qm "init hub"
   git init --bare -q "$TBARE"
@@ -226,19 +215,13 @@ out="$(sp "$s" --abandon "second")"
 assert_eq "$(open_escalations "$s")" "1" "5h a repeat for the same branch dedups to one entry"
 assert_contains "$(cat "$s/harness/governor/escalations.md")" "Last-seen" "5h the repeat bumps Last-seen"
 
-# ── 6. hash manifest regen ──────────────────────────────────────────────────────────────────────
-s="$(MECH_STUB=mech new_case)"; prepare "$s" >/dev/null; porter_commit "$s" 'echo ok'
-out="$(sp "$s" --finish)"; rc=$?
-assert_eq "$rc" "0" "6. mechanism port → exit 0"
-br="$(ls "$s/hub/.git/refs/heads" | grep '^sync-auto')"
-assert_eq "$(git -C "$s/hub" show "$br:templates/lib/mechanism-hashes.txt" 2>/dev/null)" "regenerated-manifest" "6. manifest regenerated in-branch"
-s="$(MECH_STUB=nomech new_case)"; prepare "$s" >/dev/null; porter_commit "$s" 'echo ok'
-out="$(sp "$s" --finish)"
-br="$(ls "$s/hub/.git/refs/heads" | grep '^sync-auto')"
-assert_eq "$(git -C "$s/hub" show "$br:templates/lib/mechanism-hashes.txt" 2>/dev/null | wc -l | tr -d ' ')" "0" "6. non-mechanism port leaves the manifest alone"
+# ── 6. no hash manifest in the PR ────────────────────────────────────────────────────────────────
 s="$(new_case)"; prepare "$s" >/dev/null; porter_commit "$s" 'echo ok'
-out="$(sp "$s" --finish)"
-assert_contains "$(cat "$s/gh-rec.txt")" "Manifest regen required" "6. unclassifiable → the PR body names the regen"
+out="$(sp "$s" --finish)"; rc=$?
+assert_eq "$rc" "0" "6. a port finishes"
+br="$(ls "$s/hub/.git/refs/heads" | grep '^sync-auto')"
+assert_eq "$(git -C "$s/hub" diff --name-only origin/main "$br" 2>/dev/null)" "templates/$REL" "6. the branch carries only the override's file, no manifest"
+assert_not_contains "$(cat "$s/gh-rec.txt")" "Manifest regen" "6. the PR body names no manifest regen"
 
 # ── 7. access posture ───────────────────────────────────────────────────────────────────────────
 posture() { # <label> <origin> <parent> <perm>

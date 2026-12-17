@@ -1,185 +1,96 @@
 #!/usr/bin/env bash
-# Regression for the v1.2.0 update channel — VERSION + stamp + doctor
-# staleness + scaffold --version + --diff-only + relocations warning +
-# knob-migration guard + settings-merge component.
+# Regression for the update channel: VERSION + stamp + doctor staleness + scaffold --version +
+# --diff-only, for a workspace that holds config and data only (the plugin serves every mechanism
+# file through scripts/lib/hub-resolve.sh).
 #
 # Contract:
 #   1. hub VERSION file readable via scaffold --version
-#   2. N7: a partial run on a NON-converged workspace does NOT write the stamp
-#   3. --diff-only against a fresh scaffold → in-sync (exit 0); convergence stamps = VERSION
-#   4. --diff-only after mutating an installed file → behind (exit 3)
-#   5. --component workspace-sh detects legacy array knobs → migration warning
-#   6. --component settings-merge inserts stanzas into existing settings.json (idempotent)
-#   7. relocations.txt hit → --verify prints stale-relocated warning
-#   8. doctor.sh warns when stamp is behind hub VERSION
-#   9. N7: a partial --component run does not flip doctor to "up to date" while another
-#      mechanism component is behind; the converging bump then advances the stamp
+#   2. a partial run (one component) never writes the stamp
+#   3. --diff-only against a fresh scaffold → in-sync (exit 0); a full scaffold stamps = VERSION
+#   4. a stale .githooks stub or bootstrap resolver → --diff-only behind (exit 3), and config-merge
+#      rewrites both and stamps again
+#   5. a copied mechanism file left over from a copy-era scaffold → --diff-only reports the migration
+#      pending (exit 3), config-merge withholds the stamp, and the migration clears both
+#   6. doctor (served through the resolver) warns when the stamp is behind the hub VERSION, and
+#      reports copied mechanism files
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
 set +e
 
-# Hub layout resolver — this test only makes sense IN a hub checkout (needs
-# scaffold.sh + templates/ + VERSION). assert.sh sits in templates/govern/test/,
-# so ../../.. is the hub root.
 HUB="$(cd "$DIR/../../.." && pwd)"
 [ -f "$HUB/scaffold.sh" ] && [ -f "$HUB/VERSION" ] && [ -d "$HUB/templates" ] || \
   { echo "SKIP: not running from a hub checkout ($HUB)" >&2; exit 77; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed" >&2; exit 77; }
 SCAFFOLD="$HUB/scaffold.sh"
-TEMPLATES="$HUB/templates"
+unset CLAUDE_PLUGIN_ROOT SHIPLOOP_PLUGIN_ROOT GOVERN_WS_ROOT 2>/dev/null || true
 
 ROOT="$(mktemp -d)"; trap 'rm -rf "$ROOT"' EXIT
+stamp_of() { awk 'NF && $0 !~ /^#/ {print $1; exit}' "$1/scripts/lib/.harness-version" 2>/dev/null; }
+fresh() { # <ws> [component]
+  bash "$SCAFFOLD" --workspace-dir "$1" --pm npm --org testorg --repos "alpha::echo alpha" \
+    --merge-allowlist "" --worktree-base "$1.wt" --component "${2:-all}" --yes >"$ROOT/scaf.log" 2>&1
+}
 
 # ── 1. hub VERSION resolvable ───────────────────────────────────────────────
 v="$(bash "$SCAFFOLD" --version 2>&1)"; rc=$?
 assert_eq "$rc" "0" "1. scaffold --version → exit 0"
-[ -n "$v" ] && printf 'ok   - 1. --version printed: %s\n' "$v" || { printf 'FAIL - 1. --version empty\n'; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
-[ "$v" = "$(awk 'NF && $0 !~ /^#/ {print $1; exit}' "$HUB/VERSION")" ] && \
-  printf 'ok   - 1. --version matches VERSION file\n' || \
-  { printf 'FAIL - 1. --version mismatch\n'; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
+assert_eq "$v" "$(awk 'NF && $0 !~ /^#/ {print $1; exit}' "$HUB/VERSION")" "1. --version matches VERSION file"
 
-# ── 2. N7: a partial run on a NON-converged workspace does NOT stamp ────────
+# ── 2. a partial run never stamps ────────────────────────────────────────────
 W1="$ROOT/ws1"; mkdir -p "$W1"
-# Feed the minimum required flags for a fresh workspace.sh. Only workspace.sh is
-# installed — all six mechanism components are absent → drift → the stamp gate
-# (workspace_converged) must refuse to write .harness-version.
-bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" \
-  --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" \
-  --worktree-base "$W1.wt" --component workspace-sh --yes >/tmp/scaf-w1.log 2>&1 || \
-  { printf 'FAIL - 2. workspace-sh scaffold errored (see /tmp/scaf-w1.log)\n'; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
-[ ! -f "$W1/scripts/lib/.harness-version" ] && printf 'ok   - 2. partial run on non-converged workspace left NO stamp (N7)\n' || \
-  { printf 'FAIL - 2. stamp written despite mechanism drift (N7 regression)\n'; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
+fresh "$W1" workspace-sh
+assert_eq "$(stamp_of "$W1")" "" "2. a workspace-sh-only run left no stamp"
+bash "$SCAFFOLD" --workspace-dir "$W1" --component githooks --yes >/dev/null 2>&1
+assert_eq "$(stamp_of "$W1")" "" "2. a githooks-only run left no stamp"
 
-# ── 3. --diff-only after a full component sync → in-sync per component ─────
-bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" \
-  --component core-scripts --yes >/dev/null 2>&1
-bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" \
-  --component worktrees    --yes >/dev/null 2>&1
-bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" \
-  --component govern       --yes >/dev/null 2>&1
-bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" \
-  --component githooks     --yes >/dev/null 2>&1
-bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" \
-  --component commands     --yes >/dev/null 2>&1
-bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" \
-  --component agents       --yes >/dev/null 2>&1
-bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" \
-  --component workflows    --yes >/dev/null 2>&1
-out="$(bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" --diff-only 2>&1)"; rc=$?
-assert_eq "$rc" "0" "3. --diff-only after full sync → exit 0 (in-sync)"
-assert_contains "$out" "core-scripts: in-sync" "3. reports core-scripts in-sync"
-assert_contains "$out" "govern: in-sync" "3. reports govern in-sync"
-# N7: convergence stamps. Now that every mechanism component matches templates,
-# the last bump's component_stamp DID write .harness-version = hub VERSION.
-stamp_v="$(awk 'NF && $0 !~ /^#/ {print $1; exit}' "$W1/scripts/lib/.harness-version" 2>/dev/null)"
-assert_eq "$stamp_v" "$v" "3. converged workspace stamps = hub VERSION (N7)"
+# ── 3. fresh scaffold: in-sync, stamped ──────────────────────────────────────
+W2="$ROOT/ws2"; mkdir -p "$W2"
+fresh "$W2"
+assert_eq "$(stamp_of "$W2")" "$v" "3. a full scaffold stamps = hub VERSION"
+out="$(bash "$SCAFFOLD" --workspace-dir "$W2" --diff-only 2>&1)"; rc=$?
+assert_eq "$rc" "0" "3. --diff-only on a fresh scaffold → exit 0"
+assert_contains "$out" "resolver, git hook stubs, workflows: in-sync" "3. reports the served-file probes in-sync"
+assert_contains "$out" "copied mechanism files: none" "3. reports no copied mechanism files"
 
-# ── 4. mutate an installed file → --diff-only reports behind (exit 3) ──────
-echo "# drift" >> "$W1/scripts/govern/pre-dispatch-check.sh"
-out="$(bash "$SCAFFOLD" --workspace-dir "$W1" --templates "$TEMPLATES" --diff-only 2>&1)"; rc=$?
-assert_eq "$rc" "3" "4. after drift → --diff-only exit 3"
-assert_contains "$out" "govern: behind" "4. govern reported behind"
+# ── 4. a stale stub and resolver → behind; config-merge repairs ─────────────
+printf '#!/usr/bin/env bash\nexec bash "$(dirname "$0")/../scripts/lib/hub-resolve.sh" --run githooks/pre-push\n' > "$W2/.githooks/pre-push"
+printf '# older bootstrap\n' >> "$W2/scripts/lib/hub-resolve.sh"
+printf '0.9.0\n' > "$W2/scripts/lib/.harness-version"
+out="$(bash "$SCAFFOLD" --workspace-dir "$W2" --diff-only --verbose 2>&1)"; rc=$?
+assert_eq "$rc" "3" "4. a stale stub and resolver → --diff-only exit 3"
+assert_contains "$out" ".githooks/pre-push" "4. the stale stub is named"
+assert_contains "$out" "scripts/lib/hub-resolve.sh" "4. the stale resolver is named"
+bash "$SCAFFOLD" --workspace-dir "$W2" --component config-merge --yes >"$ROOT/cm.log" 2>&1
+assert_eq "$?" "0" "4. config-merge exits 0"
+cmp -s "$W2/scripts/lib/hub-resolve.sh" "$HUB/templates/lib/hub-resolve.sh" && r=current || r=stale
+assert_eq "$r" "current" "4. config-merge refreshes the bootstrap resolver"
+assert_contains "$(cat "$W2/.githooks/pre-push")" '--run githooks/pre-push "$@"' "4. config-merge rewrites the stale stub"
+assert_eq "$(stamp_of "$W2")" "$v" "4. the converging config-merge stamps = hub VERSION"
+bash "$SCAFFOLD" --workspace-dir "$W2" --diff-only >/dev/null 2>&1
+assert_eq "$?" "0" "4. --diff-only in-sync again"
 
-# ── 5. legacy array knob → migration warning ────────────────────────────────
-W2="$ROOT/ws2"; mkdir -p "$W2/scripts/lib"
-# Seed a workspace.sh with the legacy array shape.
-cat > "$W2/scripts/lib/workspace.sh" <<'EOF'
-#!/usr/bin/env bash
-GOVERN_MERGE_REPOS=(foo bar)
-GOVERN_LOCAL_FIRST_REPOS=(baz)
-EOF
-out="$(bash "$SCAFFOLD" --workspace-dir "$W2" --templates "$TEMPLATES" \
-   --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" \
-   --worktree-base "$W2.wt" --component workspace-sh 2>&1)"; rc=$?
-# rc may be 0 (refused overwrite) — the *warning* is what we assert.
-assert_contains "$out" "LEGACY bash-array" "5. legacy array knob warning"
-assert_contains "$out" 'GOVERN_MERGE_REPOS="foo bar"' "5. warning shows mechanical migration"
+# ── 5. a copy-era leftover: migration pending, stamp withheld ───────────────
+mkdir -p "$W2/scripts/govern"
+cp "$HUB/templates/govern/status.sh" "$W2/scripts/govern/status.sh"
+printf '0.9.0\n' > "$W2/scripts/lib/.harness-version"
+out="$(bash "$SCAFFOLD" --workspace-dir "$W2" --diff-only 2>&1)"; rc=$?
+assert_eq "$rc" "3" "5. a copied mechanism file → --diff-only exit 3"
+assert_contains "$out" "migration pending" "5. --diff-only reports the migration pending"
+bash "$SCAFFOLD" --workspace-dir "$W2" --component config-merge --yes >/dev/null 2>&1
+assert_eq "$(stamp_of "$W2")" "0.9.0" "5. config-merge withholds the stamp while copies remain"
 
-# ── 6. --component settings-merge into an existing settings.json ───────────
-W3="$ROOT/ws3"; mkdir -p "$W3/.claude"
-echo '{"hooks": {}, "custom": {"my": "config"}}' > "$W3/.claude/settings.json"
-bash "$SCAFFOLD" --workspace-dir "$W3" --templates "$TEMPLATES" \
-   --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" \
-   --worktree-base "$W3.wt" --component settings-merge >/tmp/scaf-w3.log 2>&1
-merged="$(cat "$W3/.claude/settings.json")"
-assert_contains "$merged" "session-reconcile.sh" "6. SessionStart hook added"
-assert_contains "$merged" "router-posture-reminder.sh" "6. UserPromptSubmit hook added"
-assert_contains "$merged" "ticket-sweep-reminder.sh" "6. Stop hook added"
-assert_contains "$merged" '"my": "config"' "6. pre-existing custom top-level key preserved"
-# Idempotent: run it again, expect no additional stanzas.
-bash "$SCAFFOLD" --workspace-dir "$W3" --templates "$TEMPLATES" \
-   --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" \
-   --worktree-base "$W3.wt" --component settings-merge >>/tmp/scaf-w3.log 2>&1
-merged2="$(cat "$W3/.claude/settings.json")"
-# Same count of session-reconcile references before + after → idempotent.
-n1=$(grep -c 'session-reconcile' <<<"$merged")
-n2=$(grep -c 'session-reconcile' <<<"$merged2")
-assert_eq "$n1" "$n2" "6. idempotent (no duplicate stanzas on re-run)"
-
-# ── 6b. a NEWLY-introduced hook lands on an install whose event already has SOME harness hooks ──
-# Regression: the old whole-event marker test skipped SessionStart entirely if ANY marker matched, so
-# a hook added after an install already carried session-reconcile.sh never appended. Per-hook checking
-# must add the missing hook WITHOUT duplicating the sibling already there.
-W3b="$ROOT/ws3b"; mkdir -p "$W3b/.claude"
-cat > "$W3b/.claude/settings.json" <<'EOF'
-{ "hooks": { "SessionStart": [ { "matcher": "*", "hooks": [
-  { "type": "command", "command": "bash SOMEROOT/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 },
-  { "type": "command", "command": "bash SOMEROOT/scripts/check-main-on-main.sh 2>/dev/null || true", "timeout": 10 }
-] } ] } }
-EOF
-bash "$SCAFFOLD" --workspace-dir "$W3b" --templates "$TEMPLATES" \
-   --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" \
-   --worktree-base "$W3b.wt" --component settings-merge >>/tmp/scaf-w3.log 2>&1
-merged3="$(cat "$W3b/.claude/settings.json")"
-assert_contains "$merged3" "session-reconcile.sh" "6b. newly-introduced SessionStart hook appended despite an existing sibling"
-assert_eq "$(grep -c 'session-reconcile' <<<"$merged3")" "1" "6b. pre-existing sibling hook not duplicated"
-assert_contains "$merged3" "router-posture-reminder.sh" "6b. an entirely-missing event is still wired"
-
-# ── 7. relocations.txt hit → --verify prints stale-relocated warning ───────
-W4="$ROOT/ws4"
-cp -R "$W1" "$W4"
-# Simulate a stale-relocated file at the OLD path per the manifest.
-mkdir -p "$W4/scripts/worktree/test"
-echo "# stale" > "$W4/scripts/worktree/test/test-base-ref.sh"
-out="$(bash "$SCAFFOLD" --workspace-dir "$W4" --templates "$TEMPLATES" \
-   --component core-scripts --yes --verify 2>&1)"
-assert_contains "$out" "stale-relocated" "7. --verify warns about relocated file"
-assert_contains "$out" "test-base-ref.sh" "7. warning names the file"
-
-# ── 8. doctor.sh staleness warning ─────────────────────────────────────────
-# Seed workspace with a stamp = "0.9.0", point CLAUDE_PLUGIN_ROOT at a fake hub with VERSION=99.0.0.
-FAKE_HUB="$ROOT/fake-hub"; mkdir -p "$FAKE_HUB"
-echo "99.0.0" > "$FAKE_HUB/VERSION"
-mkdir -p "$W1/scripts/lib"
-printf '0.9.0\n' > "$W1/scripts/lib/.harness-version"
-out="$(CLAUDE_PLUGIN_ROOT="$FAKE_HUB" bash "$W1/scripts/doctor.sh" 2>&1 || true)"
-assert_contains "$out" "BEHIND" "8. doctor warns BEHIND hub"
-assert_contains "$out" "99.0.0" "8. shows the hub version"
-
-# ── 9. N7: a partial --component run doesn't flip doctor to "up to date" ─────
-#      while another mechanism component is still behind; the converging bump
-#      then advances the stamp. This is finding N7's done-when, end-to-end.
-W5="$ROOT/ws5"; mkdir -p "$W5"
-# Full scaffold → W5 starts fully converged (stamp = hub VERSION).
-bash "$SCAFFOLD" --workspace-dir "$W5" --templates "$TEMPLATES" \
-  --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" \
-  --worktree-base "$W5.wt" --yes >/tmp/scaf-w5.log 2>&1
-# Simulate an OLDER, drifted workspace: stamp behind + real drift in one component.
-printf '0.9.0\n' > "$W5/scripts/lib/.harness-version"
-echo "# drift" >> "$W5/scripts/govern/pre-dispatch-check.sh"
-# A partial bump of an UNRELATED component must NOT re-stamp — govern is still behind.
-bash "$SCAFFOLD" --workspace-dir "$W5" --templates "$TEMPLATES" \
-  --component githooks --yes >/dev/null 2>&1
-stamp5="$(awk 'NF && $0 !~ /^#/ {print $1; exit}' "$W5/scripts/lib/.harness-version" 2>/dev/null)"
-assert_eq "$stamp5" "0.9.0" "9. partial run left stamp behind (govern still drifted)"
-# doctor must still report BEHIND, not "up to date".
-out="$(CLAUDE_PLUGIN_ROOT="$HUB" bash "$W5/scripts/doctor.sh" 2>&1 || true)"
-assert_contains "$out" "BEHIND" "9. doctor still reports BEHIND after the partial run"
-# Now converge the drift → the next bump stamps current. The drift is a local edit, which a plain
-# bump now KEEPS (see test-mechanism-local-edits), so discard it explicitly.
-bash "$SCAFFOLD" --workspace-dir "$W5" --templates "$TEMPLATES" \
-  --component govern --overwrite-local-edits --yes >/dev/null 2>&1
-stamp5b="$(awk 'NF && $0 !~ /^#/ {print $1; exit}' "$W5/scripts/lib/.harness-version" 2>/dev/null)"
-assert_eq "$stamp5b" "$v" "9. convergence bump advances stamp to hub VERSION"
+# ── 6. doctor: staleness and copied files ───────────────────────────────────
+out="$(cd "$W2" && SHIPLOOP_PLUGIN_ROOT="$HUB" bash scripts/lib/hub-resolve.sh --run doctor.sh 2>&1)"
+assert_contains "$out" "BEHIND" "6. doctor warns BEHIND hub"
+assert_contains "$out" "$v" "6. doctor shows the hub version"
+assert_contains "$out" "migration pending" "6. doctor reports the copied mechanism file"
+bash "$HUB/templates/migration/migrate.sh" --workspace-dir "$W2" >"$ROOT/mig.log" 2>&1
+assert_eq "$?" "0" "5. the migration runs"
+bash "$SCAFFOLD" --workspace-dir "$W2" --component config-merge --yes >/dev/null 2>&1
+assert_eq "$(stamp_of "$W2")" "$v" "5. after the migration, config-merge stamps = hub VERSION"
+out="$(cd "$W2" && SHIPLOOP_PLUGIN_ROOT="$HUB" bash scripts/lib/hub-resolve.sh --run doctor.sh 2>&1)"
+assert_contains "$out" "up to date" "6. doctor reports up to date once converged"
+assert_contains "$out" "no copied mechanism files (migrated on" "6. doctor reads the migration record"
 
 assert_done

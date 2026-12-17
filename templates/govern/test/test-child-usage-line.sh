@@ -6,8 +6,8 @@
 #   3. a UserPromptSubmit prompt carrying a background child's task notification yields that child's
 #      line, and a prompt without one (or naming a task with no child transcript) yields nothing;
 #   4. GOVERN_CHILD_USAGE_LINE=0 yields nothing in all three;
-#   5. a fresh scaffold and a settings merge on an existing workspace each wire the PostToolUse
-#      Agent entry and the UserPromptSubmit entry exactly once.
+#   5. the plugin wires the PostToolUse Agent entry and the UserPromptSubmit entry exactly once, and
+#      neither a fresh scaffold nor a settings merge writes either into settings.json.
 # Asserts on the hub's templates and scaffold.sh, so it runs only from a hub checkout
 # (tools/hub-context-tests.txt).
 set -uo pipefail
@@ -70,20 +70,19 @@ assert_eq "$(run "" GOVERN_CHILD_USAGE_LINE=1)" "" "3. an empty payload yields n
 
 # 5. the scaffold
 count_cmds() { jq -r --arg ev "$1" --arg m "$2" '[.hooks[$ev][]? | select(.matcher == $m) | .hooks[].command | select(contains("child-usage-line.sh"))] | length' "$3"; }
+assert_eq "$(count_cmds PostToolUse Agent "$HUB/hooks/hooks.json")" "1" "5. the plugin wires the PostToolUse Agent entry once"
+assert_eq "$(count_cmds UserPromptSubmit '*' "$HUB/hooks/hooks.json")" "1" "5. the plugin wires the UserPromptSubmit entry once"
 S="$ROOT/ws"; mkdir -p "$S"
 bash "$HUB/scaffold.sh" --workspace-dir "$S" --templates "$HUB/templates" --pm npm --org testorg \
-  --repos "alpha::echo alpha" --merge-allowlist "" --worktree-base "$S.wt" --component core-scripts --yes >"$ROOT/scaf.log" 2>&1
-[ -f "$S/scripts/child-usage-line.sh" ] && printf 'ok   - 5. the hook is installed to scripts/\n' || { echo "FAIL - 5. the hook is installed to scripts/"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
-bash "$HUB/scaffold.sh" --workspace-dir "$S" --templates "$HUB/templates" --pm npm --org testorg \
   --repos "alpha::echo alpha" --merge-allowlist "" --worktree-base "$S.wt" --component settings --yes >"$ROOT/scaf.log" 2>&1
-assert_eq "$(count_cmds PostToolUse Agent "$S/.claude/settings.json")" "1" "5. fresh scaffold: PostToolUse Agent entry wired once"
-assert_eq "$(count_cmds UserPromptSubmit '*' "$S/.claude/settings.json")" "1" "5. fresh scaffold: UserPromptSubmit entry wired once"
+assert_eq "$(count_cmds PostToolUse Agent "$S/.claude/settings.json")" "0" "5. fresh scaffold: settings.json registers no PostToolUse Agent entry"
+assert_eq "$(count_cmds UserPromptSubmit '*' "$S/.claude/settings.json")" "0" "5. fresh scaffold: settings.json registers no UserPromptSubmit entry"
 
 W2="$ROOT/ws2"; mkdir -p "$W2/.claude"
 printf '{ "hooks": { "SessionStart": [ { "matcher": "*", "hooks": [ { "type": "command", "command": "bash %s/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 } ] } ] } }\n' "$W2" > "$W2/.claude/settings.json"
 for _ in 1 2; do
   bash "$HUB/scaffold.sh" --workspace-dir "$W2" --templates "$HUB/templates" --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" --worktree-base "$W2.wt" --component settings-merge >"$ROOT/scaf2.log" 2>&1
 done
-assert_eq "$(count_cmds PostToolUse Agent "$W2/.claude/settings.json")" "1" "5. settings-merge (run twice): PostToolUse Agent entry wired once"
-assert_eq "$(count_cmds UserPromptSubmit '*' "$W2/.claude/settings.json")" "1" "5. settings-merge (run twice): UserPromptSubmit entry wired once"
+assert_eq "$(count_cmds PostToolUse Agent "$W2/.claude/settings.json")" "0" "5. settings-merge (run twice): no PostToolUse Agent entry written"
+assert_eq "$(count_cmds UserPromptSubmit '*' "$W2/.claude/settings.json")" "0" "5. settings-merge (run twice): no UserPromptSubmit entry written"
 assert_done

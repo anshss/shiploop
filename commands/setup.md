@@ -28,10 +28,12 @@ Templates and `scaffold.sh` live together. Resolve `PLUGIN_ROOT` in priority ord
 
 ## Architecture (read once)
 
-Every mechanism script sources ONE config file, `scripts/lib/workspace.sh` (repo names, dev commands,
-ports, GitHub org, worktree base, merge-allowlist). Mechanism scripts are therefore identical across
-installs — a bump just refreshes them from templates and only ever (re)generates `workspace.sh`.
-**Never hand-edit a mechanism script; put the value in `workspace.sh`.**
+Every mechanism script reads ONE config file, `scripts/lib/workspace.sh` (repo names, dev commands,
+ports, GitHub org, worktree base, merge-allowlist). The scripts themselves are not in the workspace:
+the plugin serves every mechanism script, hook, agent and command, and each npm script and git hook
+runs one through `scripts/lib/hub-resolve.sh`, so a plugin update reaches every workspace at once.
+**Never hand-edit a plugin file; put the value in `workspace.sh`**, or a deliberate local change in
+`.shiploop/overrides/<path>` (served in place of the plugin's file; `/shiploop:push` sends it upstream).
 
 ## Interview doctrine — ONE pause
 
@@ -48,13 +50,13 @@ installs — a bump just refreshes them from templates and only ever (re)generat
 Workspace layout scaffold.sh produces:
 ```
 <root>/
-  package.json            scripts/lib/workspace.sh        queue/tickets.md
-  .gitignore              scripts/lib/{workspace,session-state,preflight,githooks}.sh
-  .worktrees/.gitkeep     scripts/{doctor,dev,sync,tail}.sh   queue/tickets-parked.md
-  governor/*.md           scripts/{check-main-on-main,ticket-sweep-reminder,router-posture-*}.sh
-  .claude/settings.json   scripts/worktree/*  + worktree/lib/registry.sh
-  .claude/commands/*.md   scripts/govern/*    + govern/lib/common.sh
-  CLAUDE.md               learnings.md                    .githooks/{pre-push,prepare-commit-msg}
+  package.json            (npm scripts, each `bash scripts/lib/hub-resolve.sh --run <path>`)
+  scripts/lib/workspace.sh  scripts/lib/hub-resolve.sh (config; the bootstrap resolver)
+  .githooks/{pre-commit,pre-push,prepare-commit-msg}   (one-line stubs that run the resolver)
+  queue/tickets.md        queue/tickets-parked.md         governor/{preferences,escalations}.md
+  .claude/settings.json   (env, worktree grant; no hook entries: the plugin registers them)
+  .claude/workflows/      .claude/skills/                  .worktrees/.gitkeep   .gitignore
+  CLAUDE.md               CLAUDE-APPENDIX.md               learnings.md
   README.md               (workspace landing page — "<name> on Shiploop"; never overwritten)
 ```
 
@@ -81,12 +83,6 @@ echo "mode: $MODE"
 
 `fresh` with **zero** sub-repos detected in Phase 1 does not stop — it routes to **Phase G**
 (greenfield), which materializes the first sub-repo itself.
-
-Back-compat: an older meta-repo predating `scripts/lib/workspace.sh` but with a `package.json` whose
-`"doctor"` script is `"bash scripts/doctor.sh"` is still **upgrade** even though `--detect` returns
-`fresh` — treat as BUMP MODE (scaffold.sh re-parameterizes the core scripts). Very old installs also
-carry the retired `"status"`/`"branch"`/`"switch"`/`"pull"`/`"push"`/`"health"` aliases; scaffold's
-purge removes the scripts they point at, so drop those lines from `package.json` in the same pass.
 
 ## Phase W — Wrap-in-place (`$MODE == wrap`)
 
@@ -198,17 +194,17 @@ Apply the interview's Q3 answer:
 
 ```bash
 source scripts/lib/workspace.sh
-source scripts/lib/githooks.sh
+source "$PLUGIN_ROOT/templates/lib/githooks.sh"
 for repo in "${REPOS[@]}"; do
   [ -d "$META_ROOT/$repo/.git" ] || [ -f "$META_ROOT/$repo/.git" ] || continue
   install_subrepo_attribution_hook "$META_ROOT" "$META_ROOT/$repo"
   install_subrepo_pre_commit_hook  "$META_ROOT" "$META_ROOT/$repo"
 done
-bash scripts/doctor.sh                      # no-auth smoke, same turn
+npm run doctor                              # no-auth smoke, same turn (<ROOT_PM> run doctor)
 ```
 - If the interview's extras included install + doctor, run `<ROOT_PM> install` + `<ROOT_PM> run
   doctor` now.
-- Verify: `bash scripts/doctor.sh`, consider the starter-ticket block (Phase 4 — consent
+- Verify: `<ROOT_PM> run doctor`, consider the starter-ticket block (Phase 4 — consent
   already collected in Q4), then continue to Phase Z.
 
 The wrapped repo is already gitignored at root (`/<NAME>/`) and was NOT swept into the root commit —
@@ -381,19 +377,20 @@ bash "$SCAFFOLD" \
   --yes
 ```
 
-Handles: templates copy, placeholder fills, chmod +x, `.gitignore` synth, package.json scripts block,
-`.claude/settings.json` wiring, seed files (only if absent), `.githooks` activation, initial commit.
-`--verify` runs `bash -n` over every installed script + sources `workspace.sh`.
+Handles: `workspace.sh` placeholder fills, the bootstrap resolver, the `.githooks` stubs and their
+activation, `.gitignore` synth, the package.json scripts block, `.claude/settings.json` (env and
+worktree keys), seed files (only if absent), initial commit. No mechanism file is copied: the plugin
+serves them. `--verify` runs `bash -n` over `scripts/` and `.githooks` + sources `workspace.sh`.
 
 ## Phase 3 (fresh) — Sub-repo commit hooks (automatic)
 
-`scaffold.sh` propagates `.githooks/prepare-commit-msg` (attribution) and the optional
-`.githooks/pre-commit` (lint-fix) into every sub-repo at the end of Phase 2 — no hand-run loop; the
+`scaffold.sh` copies the plugin's `prepare-commit-msg` (attribution) and optional `pre-commit`
+(lint-fix) hooks into every sub-repo at the end of Phase 2 — no hand-run loop; the
 scaffold output shows `✓ <repo>: attribution hook` / `✓ <repo>: pre-commit hook`.
 
 Pre-commit is a no-op until `WSP_LINT_FIX_CMD` is set in `workspace.sh`. Sub-repos with an existing
 pre-commit hook (husky, lefthook, hand-rolled) are left untouched. `worktree/new.sh` re-runs both
-installers per worktree. Only re-run by hand if `doctor.sh` warns (Phase B2b).
+installers per worktree. Only re-run by hand if doctor warns (`/shiploop:update` Phase 5).
 
 ## Phase 4 (fresh) — Initialize + report
 
@@ -421,7 +418,7 @@ the report instead — don't pause either way. File via `file-ticket.sh`:
 
 ```bash
 printf 'Where: <sub-repo>/<path>\nObserved: <the small gap>\nFix direction: <the obvious fix>\nDone when: <observable check>\n' \
-  | scripts/govern/file-ticket.sh "<short starter title>" Low
+  | bash scripts/lib/hub-resolve.sh --run govern/file-ticket.sh "<short starter title>" Low
 ```
 
 Do NOT pin a model — the worker tier is chosen at dispatch. If nothing
@@ -429,137 +426,19 @@ tractable surfaced, skip — don't invent busywork; tell the operator the queue 
 
 ---
 
-## Phase B — BUMP an existing meta-repo (component-by-component)
+## Phase B — BUMP an existing meta-repo
 
-> For routine hub→workspace bumps after the workspace exists, prefer `/shiploop:update` (a wrapper
-> around this flow). Setup's bump mode is for the first-run case (workspace predates
-> `.harness-version`, unusual component surgery) and is the doctrine `/update` follows.
+An existing workspace converges through `/shiploop:update`: follow `commands/update.md` from its
+Phase 1. It checks the version and drift without writing, runs the one-time migration off copied
+mechanism files when a workspace still holds them (dry run, then the operator's yes), runs
+`scaffold.sh --component config-merge --yes`, re-asserts the sub-repo commit hooks, and verifies.
 
-Print "This folder is already a meta-repo workspace — checking what's present vs the latest templates."
-
-### B-pre, cheap version check
-
-```bash
-bash "$SCAFFOLD" --version                          # hub VERSION (e.g. 1.2.0)
-cat scripts/lib/.harness-version 2>/dev/null       # this workspace's stamp
-
-bash "$SCAFFOLD" --workspace-dir "$(pwd)" --diff-only     # per-component drift, no writes; exit 3 = drift, 0 = clean
-```
-
-### B0 — Re-detect
-
-Re-run Phase 1 detection (sub-repos, ports, dev commands, org). Source `scripts/lib/workspace.sh` and
-compare; note drift.
-
-### B1 — Component inventory
-
-Build a `component | status` table (`present (current)` / `present (outdated)` / `missing`); judge
-"outdated" by `diff` against the bundled template:
-
-| Component | Probe |
-|---|---|
-| config | `scripts/lib/workspace.sh` has all current vars (`GOVERN_MERGE_REPOS`, `WORKTREE_BASE`, `wsp_repo_port`) |
-| core-scripts | `scripts/{doctor,dev,sync}.sh` |
-| worktrees | `scripts/worktree/{new,rm,status,session-end-cleanup}.sh` + `lib/registry.sh` |
-| tickets | `queue/tickets.md` present (old workspaces: root-level `tickets.md` — migrate) |
-| commands | `.claude/commands/validated.md` present |
-| agents | `.claude/agents/{worker,lookup,investigator}.md` present (tracked by `--diff-only`) |
-| workflows | `.claude/workflows/*.js` + bundled `.claude/skills/*/SKILL.md` (tracked by `--diff-only`) |
-| govern | `scripts/govern/` + `governor/` present |
-| hooks | `scripts/{check-main-on-main,ticket-sweep-reminder,router-posture-*}.sh` + `.claude/settings.json` wiring |
-| githooks | `.githooks/{pre-push,prepare-commit-msg}` + `core.hooksPath == .githooks` |
-
-### B2 — Offer upgrades
-
-```bash
-# Safe to refresh — mechanism scripts only read workspace.sh:
-bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component core-scripts --yes
-bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component worktrees    --yes
-bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component govern       --yes
-bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component githooks     --yes
-bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component commands     --yes
-bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component agents       --yes   # shipped worker/lookup/investigator agents
-bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component workflows    --yes   # workflows + bundled skills
-bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component seeds        --yes   # only fills absent seeds
-```
-
-Cover every component `--diff-only` tracks (`core-scripts worktrees govern githooks commands agents
-workflows`), or an untracked one loops "behind" forever. `.gitignore` is deliberately excluded — it's
-placeholder-filled + merge-only (never overwritten), not byte-comparable.
-
-Component notes:
-- **config (workspace.sh):** scaffold.sh refuses to overwrite unless `--yes`. For a stale
-  workspace.sh missing newer vars, DIFF first, then manually edit or (with confirmation)
-  `--component workspace-sh --yes`.
-  - **v1.1.0 → v1.2.0 knob-type migration:** `GOVERN_MERGE_REPOS` and `GOVERN_LOCAL_FIRST_REPOS`
-    changed from bash arrays to space-separated strings (single-element arrays coincidentally still
-    work; multi-element BREAK silently). scaffold.sh detects the legacy shape and prints the
-    mechanical migration:
-    ```bash
-    # Old: GOVERN_MERGE_REPOS=(foo bar)          # New: GOVERN_MERGE_REPOS="foo bar"
-    # Old: GOVERN_LOCAL_FIRST_REPOS=(baz)         # New: GOVERN_LOCAL_FIRST_REPOS="baz"
-    ```
-- **govern:** preserves `governor/preferences.md`, `escalations.md`, `improvements.md`,
-  `decisions-log.md` (operator data). Refreshes prompt templates only.
-- **package.json:** refuses to overwrite existing. Merge missing script aliases by hand, or overwrite
-  with `--yes` after saving custom scripts.
-- **tickets migration:** legacy root-level `tickets.md` → `git mv tickets.md queue/` yourself
-  (scaffold only seeds `queue/tickets.md` when absent).
-- **CLAUDE.md:** never overwritten — if it predates the current template, append missing sections
-  yourself.
-- **.claude/settings.json:** if it exists, left alone. Use `--component settings-merge` to
-  idempotently insert harness hook stanzas via jq without touching the rest of the file; a no-op once
-  present.
-- **stale relocated files:** `--verify` reads `templates/lib/relocations.txt` and warns if the
-  workspace still carries a file the hub moved. Delete the old path to clear the warning.
-- **`--component all` caveat:** does NOT overwrite `workspace.sh`, `package.json`, or
-  `.claude/settings.json` without `--yes` — you get everything except the config knobs. Run
-  components explicitly for a real refresh, or pass `--yes` after saving customizations.
-
-### B2b — Re-assert sub-repo commit hooks
-
-The `githooks` bump above only refreshes the harness root's `.githooks/`. Each sub-repo is an
-INDEPENDENT git repo not inheriting `core.hooksPath`, and a framework reinstall (husky's `prepare`)
-silently WIPES the attribution/pre-commit hooks dropped there — so re-run the installers across every
-sub-repo on a bump too:
-
-```bash
-source scripts/lib/workspace.sh
-source scripts/lib/githooks.sh
-for repo in "${REPOS[@]}"; do
-  [ -d "$META_ROOT/$repo/.git" ] || [ -f "$META_ROOT/$repo/.git" ] || continue
-  install_subrepo_attribution_hook "$META_ROOT" "$META_ROOT/$repo"
-  install_subrepo_pre_commit_hook "$META_ROOT" "$META_ROOT/$repo"
-done
-```
-
-`doctor.sh`'s "sub-repo commit hooks" section flags any sub-repo whose resolved hook differs — run
-this whenever it warns.
-
-### B3 — Verify + commit
-
-```bash
-bash scripts/doctor.sh                          # human summary — cheap no-auth smoke, run FIRST
-
-bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component core-scripts --yes --verify   # bash -n + stale-relocation check
-```
-
-The govern test suite is hub-only — it is not installed into a workspace and there is nothing to run
-here. Harness regressions are caught by the hub's own CI, which scaffolds a throwaway workspace.
-
-Commit refreshed tooling to the default branch, staging tooling paths explicitly (never `git add .`):
-
-```bash
-git add scripts .githooks governor package.json .gitignore .claude/settings.json .claude/commands
-git commit -m "$(cat <<'EOF'
-chore(harness): converge to shiploop v1.2.0
-
-- refreshed <components …>
-- <knob decisions: what was migrated / added>
-- <stale relocations removed; retired files purged>
-EOF
-)"
-```
+Before it, re-run Phase 1 detection (sub-repos, ports, dev commands, org), source
+`scripts/lib/workspace.sh` and compare. A sub-repo added or removed since the interview is a
+`workspace.sh` change: DIFF first, then edit it by hand or (with confirmation)
+`bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component workspace-sh --yes`. `package.json` and
+`.claude/settings.json` are never regenerated without the operator's ask either; the merge tier adds
+only what they lack.
 
 ---
 
@@ -569,7 +448,7 @@ EOF
 ── meta-repo workspace ready ──
 Mode:        <fresh | wrapped | bumped>
 Sub-repos:   <name (port)> …
-Installed:   core scripts · worktrees · tickets · governor · hooks · README
+Installed:   config · resolver · git hook stubs · tickets · governor · seeds · README
 Decisions:   autonomy=<rung> · allowlist=<repos|none> · remote=<created|skipped> ·
              starter ticket=<filed #N|proposed below|none> · externalization=<on|off>
              (everything above came from the single interview — one recap, no re-asks)

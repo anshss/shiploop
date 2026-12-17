@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
-# Regression: the live-run probe machinery (wsp_run_live and the pending-sync markers) ships in
-# scripts/lib/run-probe.sh, a mechanism lib the update installs and refreshes through the keep
-# machinery, NOT in the workspace.sh template, the one file /shiploop:update never regenerates.
-# The workspace.sh template holds only the knobs (GOVERN_RUN_PROBE, GOVERN_POST_MERGE_SYNC), so a
-# fresh scaffold and a workspace scaffolded before the helpers shipped behave identically.
-#   a. fresh scaffold: workspace.sh defines no probe helper; with the lib absent (deleted here to
-#      simulate a pre-1.20.7 workspace whose update never delivered it) the negative control shows
-#      the old bug: a declared probe counts as LIVE forever and no pending-sync marker is written.
-#   b. one /shiploop:update run installs scripts/lib/run-probe.sh.
-#   c. after it: probe exit 0 skips the checkout, writes the marker the SessionStart hook prints;
-#      probe exit 1 lets sync.sh fast-forward and clears the marker; a declared probe whose file is
-#      missing counts as LIVE with the documented warning.
+# Regression: the live-run probe machinery (wsp_run_live and the pending-sync markers) ships in the
+# plugin's lib/run-probe.sh, NOT in the workspace.sh template, the one file /shiploop:update never
+# regenerates. The workspace.sh template holds only the knobs (GOVERN_RUN_PROBE,
+# GOVERN_POST_MERGE_SYNC), and the plugin serves the lib to every workspace.
+#   a. fresh scaffold: workspace.sh defines no probe helper, and no copy of the lib is installed.
+#   c. with sync.sh and the SessionStart hook served from the plugin: probe exit 0 skips the
+#      checkout, writes the marker the SessionStart hook prints; probe exit 1 lets sync.sh
+#      fast-forward and clears the marker; a declared probe whose file is missing counts as LIVE
+#      with the documented warning.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -35,14 +32,16 @@ run_scaffold() { # <workspace> [extra scaffold args...]
 W="$ROOT/ws"; mkdir -p "$W"
 run_scaffold "$W" --pm npm --org testorg --repos "alpha::echo alpha" \
   --merge-allowlist "" --worktree-base "$W.wt" --component workspace-sh
-for c in core-scripts govern; do run_scaffold "$W" --component "$c"; done
+run_scaffold "$W" --component bootstrap
 
-# ── a. fresh scaffold + the lib never arrived = the pre-1.20.7 shape ────────────────────────
+# ── a. fresh scaffold ──────────────────────────────────────────────────────────────────────────
 grep -q '^wsp_run_live()' "$W/scripts/lib/workspace.sh" && defs=yes || defs=no
 assert_eq "$defs" "no" "a. fresh scaffold: workspace.sh defines no probe helper (knobs only)"
-[ -x "$W/scripts/lib/run-probe.sh" ] && lib=yes || lib=no
-assert_eq "$lib" "yes" "a. fresh scaffold: the probe lib is installed"
-mv "$W/scripts/lib/run-probe.sh" "$ROOT/run-probe.stowed"
+[ -e "$W/scripts/lib/run-probe.sh" ] && lib=yes || lib=no
+assert_eq "$lib" "no" "a. fresh scaffold: no copy of the probe lib (the plugin serves it)"
+# sync.sh and the SessionStart hook, served from this hub as npm and the plugin serve them.
+sync_run() { ( cd "$W" && env -u GOVERN_WS_ROOT SHIPLOOP_PLUGIN_ROOT="$HUB" GOVERN_RUN_PROBE=probe.sh bash scripts/lib/hub-resolve.sh --run sync.sh 2>&1 ); }
+hook_run() { ( cd "$W" && env -u GOVERN_WS_ROOT -u SHIPLOOP_PLUGIN_ROOT CLAUDE_PLUGIN_ROOT="$HUB" bash "$HUB/templates/lib/hub-resolve.sh" --hook hooks/check-main-on-main.sh </dev/null 2>&1 ); }
 
 git init -q --bare -b main "$ROOT/origin.git"
 git clone -q "$ROOT/origin.git" "$W/alpha" 2>/dev/null
@@ -61,40 +60,22 @@ PROBE
 chmod +x "$W/probe.sh"
 export PROBE_RC_FILE="$ROOT/probe.rc"
 
-origin_head="$(lag 1)"
-h_before="$(git -C "$W/alpha" rev-parse main)"
-echo 0 > "$PROBE_RC_FILE"
-( cd "$W" && GOVERN_RUN_PROBE=probe.sh bash "$W/scripts/sync.sh" >/dev/null 2>&1 )
-h1="$(git -C "$W/alpha" rev-parse main)"
-[ "$h1" = "$h_before" ] && m1=same || m1=moved
-assert_eq "$m1" "same" \
-  "a. negative control (lib absent, probe declared): the checkout counts as LIVE and is not moved"
-[ -f "$W/governor/.pending-sync/alpha" ] && mk1=yes || mk1=no
-assert_eq "$mk1" "no" "a. ...and the pre-1.20.7 bug shows: no pending-sync marker is written"
-
-# ── b. one /shiploop:update run installs the lib ────────────────────────────────────────────────
-run_scaffold "$W" --component core-scripts
-[ -x "$W/scripts/lib/run-probe.sh" ] && lib2=yes || lib2=no
-assert_eq "$lib2" "yes" "b. one update run installs scripts/lib/run-probe.sh"
-cmp -s "$W/scripts/lib/run-probe.sh" "$TEMPLATES/lib/run-probe.sh" && same=hub || same=other
-assert_eq "$same" "hub" "b. ...byte-identical to the shipped lib"
-
-# ── c. with the lib in place the probe works ────────────────────────────────────────────────────
+# ── c. the probe works, served from the plugin ───────────────────────────────────────────────────
 echo 0 > "$PROBE_RC_FILE"
 origin_head="$(lag 2)"
 h_before="$(git -C "$W/alpha" rev-parse main)"
-out="$( cd "$W" && GOVERN_RUN_PROBE=probe.sh bash "$W/scripts/sync.sh" 2>&1 )"
+out="$(sync_run)"
 h2="$(git -C "$W/alpha" rev-parse main)"
 [ "$h2" = "$h_before" ] && m2=same || m2=moved
 assert_eq "$m2" "same" "c. probe exit 0: sync skips the live checkout"
 assert_contains "$(cat "$W/governor/.pending-sync/alpha" 2>/dev/null || true)" "$origin_head" \
   "c. ...and writes the marker with the origin sha"
-hookout="$( cd "$W" && bash "$W/scripts/check-main-on-main.sh" 2>&1 )"
+hookout="$(hook_run)"
 assert_contains "$hookout" "alpha: local main is behind origin (live-run since" \
   "c. the SessionStart hook prints the pending marker"
 
 echo 1 > "$PROBE_RC_FILE"
-out="$( cd "$W" && GOVERN_RUN_PROBE=probe.sh bash "$W/scripts/sync.sh" 2>&1 )"
+out="$(sync_run)"
 assert_eq "$(git -C "$W/alpha" rev-parse main)" "$origin_head" "c. probe exit 1: sync fast-forwards"
 [ -f "$W/governor/.pending-sync/alpha" ] && mk3=yes || mk3=no
 assert_eq "$mk3" "no" "c. ...and the successful fast-forward clears the marker"
@@ -102,7 +83,7 @@ assert_eq "$mk3" "no" "c. ...and the successful fast-forward clears the marker"
 origin_head="$(lag 3)"
 h_before="$(git -C "$W/alpha" rev-parse main)"
 mv "$W/probe.sh" "$W/probe.stowed"
-out="$( cd "$W" && GOVERN_RUN_PROBE=probe.sh bash "$W/scripts/sync.sh" 2>&1 )"
+out="$(sync_run)"
 h3="$(git -C "$W/alpha" rev-parse main)"
 [ "$h3" = "$h_before" ] && m3=same || m3=moved
 assert_eq "$m3" "same" "c. a declared probe whose file is missing counts as LIVE"

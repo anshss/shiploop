@@ -182,7 +182,7 @@ already_externalized() { grep -qE "^- #$1 " "$EXTERNALIZED_FILE" 2>/dev/null; }
 
 append_ledger() { # N title url
   if [[ ! -f "$EXTERNALIZED_FILE" ]]; then
-    printf '# Externalized tickets\n\nLow-severity `%s` tickets filed as public GitHub Issues by the governor\nexternalization lane (`scripts/govern/externalize-low-tickets.sh`). Local cross-walk only — the\npublic issue carries no internal ticket number. Append-only; doubles as the idempotency ledger.\n\n' \
+    printf '# Externalized tickets\n\nLow-severity `%s` tickets filed as public GitHub Issues by the governor\nexternalization lane (`govern/externalize-low-tickets.sh`, the `govern:externalize` npm script). Local cross-walk only — the\npublic issue carries no internal ticket number. Append-only; doubles as the idempotency ledger.\n\n' \
       "$repo" > "$EXTERNALIZED_FILE"
   fi
   printf -- '- #%s — %s — %s (%s)\n' "$1" "$2" "$3" "$(date +%F)" >> "$EXTERNALIZED_FILE"

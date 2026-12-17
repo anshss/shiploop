@@ -91,21 +91,24 @@ after="$(cat "$W3/.claude/settings.json")"
 assert_eq "$after" "$before" "4. re-running settings-merge is idempotent (no duplicate entries)"
 
 # ── 5. doctor.sh trust line ──────────────────────────────────────────────────────────────────
+# doctor runs from the plugin through the workspace's bootstrap resolver, as `npm run doctor` does.
+doctor_in() { (cd "$1" && SHIPLOOP_PLUGIN_ROOT="$HUB" bash scripts/lib/hub-resolve.sh --run doctor.sh 2>&1); }
 FAKE_HOME_TRUSTED="$ROOT/home-trusted"; mkdir -p "$FAKE_HOME_TRUSTED"
 printf '{"projects":{"%s":{"hasTrustDialogAccepted":true}}}\n' "$W2" > "$FAKE_HOME_TRUSTED/.claude.json"
-out="$(HOME="$FAKE_HOME_TRUSTED" bash "$W2/scripts/doctor.sh" 2>&1)"
+out="$(HOME="$FAKE_HOME_TRUSTED" doctor_in "$W2")"
 assert_contains "$out" "outside the workspace and trusted" "5. outside base + trusted -> ok line names it trusted"
 
 FAKE_HOME_UNTRUSTED="$ROOT/home-untrusted"; mkdir -p "$FAKE_HOME_UNTRUSTED"
 printf '{"projects":{"%s":{"hasTrustDialogAccepted":false}}}\n' "$W2" > "$FAKE_HOME_UNTRUSTED/.claude.json"
-out="$(HOME="$FAKE_HOME_UNTRUSTED" bash "$W2/scripts/doctor.sh" 2>&1)"
+out="$(HOME="$FAKE_HOME_UNTRUSTED" doctor_in "$W2")"
 assert_contains "$out" "NOT trusted yet" "5. outside base + explicit false -> warns NOT trusted (not 'unknown')"
 
 FAKE_HOME_NOFILE="$ROOT/home-nofile"; mkdir -p "$FAKE_HOME_NOFILE"
-out="$(HOME="$FAKE_HOME_NOFILE" bash "$W2/scripts/doctor.sh" 2>&1)"
+out="$(HOME="$FAKE_HOME_NOFILE" doctor_in "$W2")"
 assert_contains "$out" "trust state unknown" "5. outside base + no ~/.claude.json -> unknown, not silently skipped"
 
-out="$(HOME="$FAKE_HOME_TRUSTED" bash "$W1/scripts/doctor.sh" 2>&1)"
+out="$(HOME="$FAKE_HOME_TRUSTED" doctor_in "$W1")"
+assert_contains "$out" "summary" "5. fixture: doctor ran for the inside-root workspace"
 assert_not_contains "$out" "worktree base" "5. inside-root base: no trust line printed at all"
 
 assert_done

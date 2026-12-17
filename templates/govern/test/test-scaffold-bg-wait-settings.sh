@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # The settings the background-task wait depends on:
 #   1. a fresh --component settings writes the three env keys (BASH_DEFAULT_TIMEOUT_MS=1800000,
-#      BASH_MAX_TIMEOUT_MS=3600000, GOVERN_BG_WAIT_GUARD=1), wires bg-task-ledger.sh on PostToolUse
-#      (Bash|Monitor) and worker-report-capture.sh on SubagentStop, and gives agent-progress-guard.sh
-#      a 1800s timeout on SubagentStop and TeammateIdle only;
-#   2. --component settings-merge into an existing file adds the missing env keys and NEVER
-#      clobbers a key already set, wires the two new hooks, and raises the guard's 15s timeout;
+#      BASH_MAX_TIMEOUT_MS=3600000, GOVERN_BG_WAIT_GUARD=1) and no hook entry; the plugin's
+#      hooks/hooks.json wires bg-task-ledger.sh on PostToolUse (Bash|Monitor) and
+#      worker-report-capture.sh on SubagentStop, and gives agent-progress-guard.sh a 1800s timeout on
+#      SubagentStop and TeammateIdle only;
+#   2. --component settings-merge into an existing file adds the missing env keys, NEVER clobbers a
+#      key already set, and never writes or touches a hook entry;
 #   3. a second merge changes nothing.
 # Asserts on the hub's scaffold.sh, so it runs only from a hub checkout (tools/hub-context-tests.txt).
 set -uo pipefail
@@ -30,14 +31,16 @@ scaf "$W1" settings --yes; assert_eq "$?" "0" "1. fresh --component settings exi
 S1="$W1/.claude/settings.json"
 assert_eq "$(jq -r '[.env.BASH_DEFAULT_TIMEOUT_MS, .env.BASH_MAX_TIMEOUT_MS, .env.GOVERN_BG_WAIT_GUARD] | join(",")' "$S1")" \
   "1800000,3600000,1" "1. the three env keys are written"
-assert_eq "$(jq -r '.hooks.PostToolUse[] | select(.matcher == "Bash|Monitor") | .hooks[].command' "$S1")" \
-  "bash $W1/scripts/bg-task-ledger.sh 2>/dev/null || true" "1. the ledger hook is wired on PostToolUse Bash|Monitor"
-assert_not_contains "$(cat "$S1")" "agent-resume-credit.sh" "1. no retired resume credit hook is wired"
-assert_contains "$(jq -r '[.hooks.SubagentStop[].hooks[].command] | join("\n")' "$S1")" "worker-report-capture.sh" \
-  "1. the report capture is wired on SubagentStop"
-assert_eq "$(jq -r '[.hooks.SubagentStop[].hooks[], .hooks.TeammateIdle[].hooks[] | select(.command | test("agent-progress-guard")) | .timeout] | join(",")' "$S1")" \
+assert_eq "$(jq -r '.hooks // {} | length' "$S1")" "0" "1. a fresh settings.json registers no hook entry"
+HJ="$HUB/hooks/hooks.json"
+assert_contains "$(jq -r '.hooks.PostToolUse[] | select(.matcher == "Bash|Monitor") | .hooks[].command' "$HJ")" \
+  "--hook hooks/bg-task-ledger.sh 2>/dev/null || true" "1. the plugin wires the ledger hook on PostToolUse Bash|Monitor"
+assert_not_contains "$(cat "$HJ")" "agent-resume-credit.sh" "1. no retired resume credit hook is wired"
+assert_contains "$(jq -r '[.hooks.SubagentStop[].hooks[].command] | join("\n")' "$HJ")" "worker-report-capture.sh" \
+  "1. the plugin wires the report capture on SubagentStop"
+assert_eq "$(jq -r '[.hooks.SubagentStop[].hooks[], .hooks.TeammateIdle[].hooks[] | select(.command | test("agent-progress-guard")) | .timeout] | join(",")' "$HJ")" \
   "1800,1800" "1. the guard holds up to 1800s on SubagentStop and TeammateIdle"
-assert_eq "$(jq -r '[.hooks[][].hooks[] | select(.timeout == 1800)] | length' "$S1")" "2" \
+assert_eq "$(jq -r '[.hooks[][].hooks[] | select(.timeout == 1800)] | length' "$HJ")" "2" \
   "1. no other hook gets the long timeout"
 
 # ── 2. merge into an existing file ──
@@ -54,12 +57,9 @@ assert_eq "$(jq -r '.env.BASH_DEFAULT_TIMEOUT_MS' "$S2")" "600000" "2. an env ke
 assert_eq "$(jq -r '.env.MY_OWN' "$S2")" "keep" "2. an unrelated env key survives"
 assert_eq "$(jq -r '[.env.BASH_MAX_TIMEOUT_MS, .env.GOVERN_BG_WAIT_GUARD] | join(",")' "$S2")" "3600000,1" \
   "2. the missing env keys are added"
-assert_eq "$(jq -r '[.hooks.SubagentStop[].hooks[] | select(.command | test("agent-progress-guard")) | .timeout] | join(",")' "$S2")" \
-  "1800" "2. the existing guard's 15s timeout is raised to 1800"
-assert_contains "$(jq -r '[.hooks.PostToolUse[]?.hooks[].command] | join("\n")' "$S2")" "bg-task-ledger.sh" "2. the ledger hook is added"
-assert_not_contains "$(cat "$S2")" "agent-resume-credit.sh" "2. no retired resume credit hook is added"
-assert_contains "$(jq -r '[.hooks.SubagentStop[].hooks[].command] | join("\n")' "$S2")" "worker-report-capture.sh" \
-  "2. the report capture is added"
+assert_eq "$(jq -c '.hooks' "$S2")" \
+  "$(printf '{ "hooks": { "SubagentStop": [ { "matcher": "*", "hooks": [ { "type": "command", "command": "bash %s/scripts/agent-progress-guard.sh 2>/dev/null || true", "timeout": 15 } ] } ] } }' "$W2" | jq -c '.hooks')" \
+  "2. settings-merge leaves the hook block exactly as it was (the migration owns copy-era entries)"
 
 # ── 3. idempotent ──
 before="$(cat "$S2")"

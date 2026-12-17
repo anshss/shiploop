@@ -64,9 +64,8 @@
 #                                 "dispatching a worker on ticket N", and so never calls this
 #                                 script at all. Nothing here needs to distinguish the two; the
 #                                 non-overlap is structural, not a runtime check.
-#   7. upstream-drift pregate    (govern::pregate_hub_ahead, lib/pregate.sh) stderr warning only
-#   8. overlap nudge             (govern::overlap_nudge) advisory only, stderr, never a verdict
-#   9. preserved-worktree note   a registered worktree named t<N> or t<N>-<slug> still on disk,
+#   7. overlap nudge             (govern::overlap_nudge) advisory only, stderr, never a verdict
+#   8. preserved-worktree note   a registered worktree named t<N> or t<N>-<slug> still on disk,
 #                                 stderr only, never a verdict; worktree/new.sh --adopt is what
 #                                 acts on it
 #
@@ -251,18 +250,7 @@ pdc_gate_one() {
     fi
   fi
 
-  # ── 7. upstream-drift pregate ───────────────────────────────────────────────────────────────
-  local DRIFT _dpaths _dpairs
-  if declare -F govern::pregate_hub_ahead >/dev/null 2>&1; then
-    DRIFT="$(govern::pregate_hub_ahead "$N" "$TICKETS_FILE" 2>/dev/null || true)"
-    if [[ -n "$DRIFT" ]]; then
-      _dpaths="$(printf '%s' "$DRIFT" | cut -f1 | paste -sd' ' -)"
-      _dpairs="$(printf '%s' "$DRIFT" | awk -F'\t' 'NF>=2{printf "%s%s -> %s", (n++?"; ":""), $1, $2}')"
-      echo "warning: #$N targets file(s) the HUB is AHEAD on ($_dpaths); consider porting the hub diff down instead of a fresh-fix worker ($_dpairs)" >&2
-    fi
-  fi
-
-  # ── 8. dispatch-time overlap nudge (zero model calls, stderr only) ─────────────────────────
+  # ── 7. dispatch-time overlap nudge (zero model calls, stderr only) ─────────────────────────
   # A non-blocking hint that some OTHER queued-but-unnamed ticket touches the files this one does, so
   # the operator can expect overlapping exploration if both get worked. It never changes the verdict
   # and never touches the queue. GOVERN_OVERLAP_NUDGE=0 silences it.
@@ -272,7 +260,7 @@ pdc_gate_one() {
   # drops out of its plan batch.
   govern::overlap_nudge "$N" "$TICKETS_FILE" >&2 || true
 
-  # ── 9. preserved-worktree note (informational only, stderr; never a verdict) ──────────────
+  # ── 8. preserved-worktree note (informational only, stderr; never a verdict) ──────────────
   # A prior attempt's worktree survives on disk when that attempt failed or timed out
   # (worker.md has a worker preserve it, and keep appending findings to .governor-notes.md
   # there as it works). Surface one for THIS ticket so the caller can hand it to

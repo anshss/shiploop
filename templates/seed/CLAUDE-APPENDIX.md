@@ -90,8 +90,8 @@ retry), and the plugin's model-router mod decides each spawn's model at spawn: a
 family's model for it, capped at the session's own model (a retry is uncapped), and every other type
 gets the session's model. A prompt whose first line is `Model: <id>` naming one of the family's
 models is the advisor's own choice and is uncapped. The profile is one file per family,
-`scripts/lib/model-profiles/<family>.conf`, holding the family's models, one per role, and the role
-ladder. With the variable unset no profile is read: the definitions' own `model:` lines apply and
+the plugin's `templates/lib/model-profiles/<family>.conf`, holding the family's models, one per role,
+and the role ladder. With the variable unset no profile is read: the definitions' own `model:` lines apply and
 `--model` works as in CONFIGURATION.md.
 
 Anything else you spawn with the `Agent` tool is a **subagent**, never a worker. The distinction is
@@ -199,7 +199,7 @@ past `GOVERN_WORKER_STALE_S` (2h by default) stops being listed as live.
 
 `CLAUDE.md` is re-sent to the model in full on every turn, so a rule that only matters while editing a
 shell script is charged to every session that never opens one. The rules below moved out of the
-always-on file into `scripts/rules-on-touch.sh`, a PreToolUse hook that delivers them at the moment
+always-on file into the plugin's rules-on-touch hook, a PreToolUse hook that delivers them at the moment
 the surface they govern is touched. This is a DELIVERY change, not a deletion: the imperative is in
 the pack, the reasoning is here, and nothing was dropped.
 
@@ -224,8 +224,8 @@ dir, for tests), `GOVERN_RULES_LOCAL` (path to this workspace's own packs).
 **Adding this workspace's own packs without editing the template.** Drop a file at
 `scripts/rules-on-touch.local.sh` defining `rules_local_triggers` (called with `$tool_name`, `$probe`,
 `$search_only` and `$search_is_action` in scope; call `add_pack <name>` for each match) and
-`rules_local_pack_text <name>` (print that pack's text). Nothing in the hub ships that path, so
-`/shiploop:update` never overwrites it, and a broken local file cannot take the built-in packs down.
+`rules_local_pack_text <name>` (print that pack's text). Nothing in the hub ships or writes that path,
+and a broken local file cannot take the built-in packs down.
 Local packs share the same cap, stamping and kill switches. Add each new pack to the index line in
 `CLAUDE.md`.
 
@@ -295,7 +295,7 @@ Cut a PATCH release yourself. Ask the operator before a MINOR or a MAJOR, and ne
 release without them: the version number is a public promise to everyone who has already installed,
 and only the operator makes that promise.
 
-### `govern`: editing anything under `scripts/govern/` or `templates/govern/`
+### `govern`: editing anything under `templates/govern/` or `.shiploop/overrides/govern/`
 
 - Never add a new `claude` flag to the dispatch path unguarded. Gate it on a cached parse probe
   (`claude -p <flag> <value> </dev/null`, read the error; `govern::claude_flag_parses`), never on a
@@ -303,9 +303,10 @@ and only the operator makes that promise.
   not what this binary supports, and the probe reports the thing you actually need. Give the gate an env kill switch, and expose a
   `_GOVERN_<X>_SUPPORTED` pre-seed seam so the test suite can skip the probe (an unbounded probe on
   the dispatch path is also a hang risk, so bound it).
-- Diff the workspace copy against the hub template before fixing a govern-script defect
-  (`bash scripts/govern/sync-templates.sh --check`). The bug is often already fixed upstream, and a
-  local-only fix silently forks the fleet from the hub.
+- A governor script is served from the plugin: change it as an override, never in the plugin's copy.
+  Copy the plugin's file to `.shiploop/overrides/<path>` (its path under the plugin's templates/),
+  edit it there (it is served from then on), and send it upstream with `/shiploop:push`. A plugin
+  update replaces the plugin's copy, and a local-only fix silently forks the fleet from the hub.
 
 ---
 
@@ -318,8 +319,8 @@ quirk" — and it can't reach the moment a worker is DISPATCHED, before it has t
 
 `### <title>` entries in `CLAUDE.md` or `learnings.md` (root or sub-repo) tagged with a `**Paths:**`
 line (space-separated globs) close that gap instead: `govern::gotchas_in_file`
-(`scripts/govern/lib/common.sh`) matches a ticket's named files against every tagged entry in the
-ROOT `CLAUDE.md`/`learnings.md` and in each SUB-REPO's own copies, and `scripts/govern/gotchas-for-paths.sh`
+(the plugin's `govern/lib/common.sh`) matches a ticket's named files against every tagged entry in the
+ROOT `CLAUDE.md`/`learnings.md` and in each SUB-REPO's own copies, and `govern/gotchas-for-paths.sh`
 surfaces every match for the worker to read as its own first step, before it touches anything: a
 sub-repo's own `CLAUDE.md` is never auto-loaded by a worker (its cwd at session start is the
 meta-repo worktree root), so this is the only channel that reaches it at all. Match is dir-boundary,
@@ -371,9 +372,6 @@ Recognized Disposition tokens (case-insensitive, tolerant of common synonyms and
   tracks the shell it started, and that shell exits at once, so the real work finishes unobserved and
   nothing wakes the session. Run the command itself as the background call, or in the foreground with
   an explicit `timeout`.
-- **The sync-templates marker lives only in the main checkout.** In a worktree, `sync-templates.sh
-  --check` reports "no marker", and re-marking there discards the drift the marker was tracking. Run
-  sync commands from the main checkout.
 - **Keep advisor commits out of a worker's worktree.** `govern:ship` pushes every sub-repo that has
   commits on the ticket branch, so a commit the advisor makes inside the worker's worktree ships a
   second time inside the worker's PR. Advisor edits belong in the main checkout.

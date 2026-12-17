@@ -18,22 +18,23 @@
 #     --yes
 #
 # Usage (refresh one component in place):
-#   scaffold.sh --workspace-dir . --component govern
+#   scaffold.sh --workspace-dir . --component githooks
 #
-# Mechanism scripts (core-scripts, worktrees, govern) with LOCAL EDITS are never overwritten: the
-# workspace file is kept, the hub version lands beside it as <file>.shiploop-new, every kept file is
-# listed in one summary, and the workspace is not stamped converged. --overwrite-local-edits (off by
-# default) restores the old unconditional overwrite.
+# A workspace holds config and data, never a copy of a mechanism file: the plugin serves every
+# mechanism script, hook, agent and command (templates/lib/hub-resolve.sh, hooks/hooks.json). What
+# this script writes is scripts/lib/workspace.sh (the config), scripts/lib/hub-resolve.sh (the
+# bootstrap resolver every npm script and git hook runs through), one-line .githooks stubs (git
+# needs a file on disk), the seeds, and package.json keys that run through the resolver. A
+# workspace scaffolded before that holds copies; templates/migration/migrate.sh retires them once.
 #
-# Components: core-scripts, worktrees, govern, hooks, githooks, seeds,
-#             gitignore, package-json, settings, commands, agents, workflows, all
-#   merge-tier (additive, idempotent, safe on an existing workspace — what /update runs):
+# Components: workspace-sh, bootstrap, githooks, workflows, seeds, readme, gitignore,
+#             package-json, settings, all
+#   merge-tier (additive, idempotent, safe on an existing workspace, what /update runs):
 #             settings-merge, package-json-merge, workspace-sh-merge, config-merge
 #
-# The script is IDEMPOTENT: re-running it refreshes mechanism scripts from the
-# bundled templates without clobbering scripts/lib/workspace.sh (the ONE file
-# holding per-workspace customization). Seed files (queue/, CLAUDE.md,
-# governor/preferences.md) are never overwritten if present.
+# The script is IDEMPOTENT: re-running it never clobbers scripts/lib/workspace.sh (the ONE file
+# holding per-workspace customization). Seed files (queue/, CLAUDE.md, governor/preferences.md)
+# are never overwritten if present.
 
 set -euo pipefail
 
@@ -68,13 +69,11 @@ DO_VERIFY=0
 YES=0
 VERBOSE=0
 DIFF_ONLY=0
-OVERWRITE_LOCAL=0      # --overwrite-local-edits: restore the old unconditional-overwrite of mechanism scripts
-LIST_MECH=0
 SKIP_SUBREPO_HOOKS=0   # wrap.sh sets this: it must not mutate the moved sub-repo's
                        # .git/hooks before its byte-identical rollback point retires.
 
 usage() {
-  sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -99,8 +98,6 @@ while [ "$#" -gt 0 ]; do
     --yes|-y)            YES=1; shift ;;
     --verbose|-v)        VERBOSE=1; shift ;;
     --diff-only)         DIFF_ONLY=1; shift ;;
-    --overwrite-local-edits) OVERWRITE_LOCAL=1; shift ;;
-    --list-mechanism-files) LIST_MECH=1; shift ;;
     --skip-subrepo-hooks) SKIP_SUBREPO_HOOKS=1; shift ;;
     --version)           hub_version; exit 0 ;;
     -h|--help)           usage ;;
@@ -121,67 +118,13 @@ fi
 [ -d "$TEMPLATES_DIR" ] || die "templates dir does not exist: $TEMPLATES_DIR"
 T="$TEMPLATES_DIR"
 
-# mechanism_map: component -> lines "template-relative-path<TAB>installed-path" for every
-# mechanism script and shipped hook, command and agent file the components below install.
-# ONE list drives the installer, `--list-mechanism-files`, tools/gen-mechanism-hashes.sh and the
-# `mechanism-hashes-current` check, so a file can never be installed without being hash-tracked.
-mechanism_map() {
-  local s f
-  case "$1" in
-    core-scripts)
-      for s in doctor dev sync; do
-        printf '%s.sh\tscripts/%s.sh\n' "$s" "$s"
-      done
-      for s in check-main-on-main ticket-sweep-reminder router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
-        printf 'hooks/%s.sh\tscripts/%s.sh\n' "$s" "$s"
-      done
-      for s in session-state hub-resolve workspace-lib preflight githooks run-probe; do
-        printf 'lib/%s.sh\tscripts/lib/%s.sh\n' "$s" "$s"
-      done
-      # Model profiles: one <family>.conf per model family, read by the govern scripts and by the
-      # model-router mod. Data, not scripts, but installed and hash-tracked the same way so
-      # /shiploop:update refreshes them and a locally edited one is kept.
-      for f in "$T"/lib/model-profiles/*.conf; do
-        [ -f "$f" ] && printf 'lib/model-profiles/%s\tscripts/lib/model-profiles/%s\n' "$(basename "$f")" "$(basename "$f")"
-      done ;;
-    worktrees)
-      for s in new rm reap status session-end-cleanup; do
-        printf 'worktree/%s.sh\tscripts/worktree/%s.sh\n' "$s" "$s"
-      done
-      for s in registry base-ref; do
-        printf 'worktree/lib/%s.sh\tscripts/worktree/lib/%s.sh\n' "$s" "$s"
-      done ;;
-    githooks)
-      for s in pre-push prepare-commit-msg pre-commit; do
-        printf 'githooks/%s\t.githooks/%s\n' "$s" "$s"
-      done ;;
-    commands)
-      for f in "$T"/.claude/commands/*.md; do
-        [ -f "$f" ] && printf '.claude/commands/%s\t.claude/commands/%s\n' "$(basename "$f")" "$(basename "$f")"
-      done ;;
-    agents)
-      for f in "$T"/.claude/agents/*.md; do
-        [ -f "$f" ] && printf '.claude/agents/%s\t.claude/agents/%s\n' "$(basename "$f")" "$(basename "$f")"
-      done ;;
-    govern)
-      # The Node helpers (request-capture proxy + reporter) come along too. A glob that matches
-      # nothing is skipped, so an older template tree without the .mjs helpers still scaffolds.
-      for f in "$T"/govern/*.sh; do
-        [ -f "$f" ] && printf 'govern/%s\tscripts/govern/%s\n' "$(basename "$f")" "$(basename "$f")"
-      done
-      for f in "$T"/govern/lib/*.sh "$T"/govern/lib/*.mjs; do
-        [ -f "$f" ] && printf 'govern/lib/%s\tscripts/govern/lib/%s\n' "$(basename "$f")" "$(basename "$f")"
-      done ;;
-  esac
-  return 0
+# The one-line stub each .githooks/<hook> holds: git runs a file on disk, the resolver serves the
+# hook from the plugin. Relative to the stub, so it works in the main checkout and in every
+# worktree of the workspace.
+GITHOOKS="pre-commit pre-push prepare-commit-msg"
+githook_stub() { # <hook>
+  printf '#!/usr/bin/env bash\nexec bash "$(dirname "$0")/../scripts/lib/hub-resolve.sh" --run githooks/%s "$@"\n' "$1"
 }
-
-# Maintainer introspection (tools/gen-mechanism-hashes.sh, check-manifests.sh): print
-# "template-path<TAB>installed-path" for every hash-tracked mechanism file, then exit.
-if [ "$LIST_MECH" -eq 1 ]; then
-  for _c in core-scripts worktrees govern githooks commands agents; do mechanism_map "$_c"; done
-  exit 0
-fi
 
 # ── Read-only mode detection ────────────────────────────────────────────────
 # --verify or --diff-only, standalone (no fresh-scaffold flags), against an
@@ -298,39 +241,12 @@ wt_base_outside_root() { # <wt_base> <root>
 # ── Component implementations ───────────────────────────────────────────────
 
 component_dirs() {
-  mkdir -p scripts/lib scripts/worktree/lib scripts/govern/lib
-  mkdir -p governor .worktrees .claude/commands .claude/workflows .claude/skills .claude/agents .githooks queue
+  mkdir -p scripts/lib governor .worktrees .claude .githooks queue
   touch .worktrees/.gitkeep
 }
 
 component_workspace_sh() {
   log "component: workspace.sh (config file)"
-
-  # ── Knob-type migration guard (v1.1.0 → v1.2.0): the string knobs
-  # GOVERN_MERGE_REPOS and GOVERN_LOCAL_FIRST_REPOS used to be bash arrays
-  # (VAR=(...)). A stale workspace.sh with the old array shape *coincidentally*
-  # keeps working for the single-element case (`$VAR` yields the first token)
-  # so silent migration is a real footgun. On any legacy shape here, WARN
-  # loudly with the exact mechanical translation and refuse to touch the file
-  # (unless --yes overrides). No --yes = no regen either way, but the guard
-  # runs first so the operator sees the migration before deciding.
-  if [ -f scripts/lib/workspace.sh ]; then
-    local legacy_hit=""
-    if grep -Eq '^[[:space:]]*GOVERN_MERGE_REPOS=\(' scripts/lib/workspace.sh; then
-      legacy_hit+="GOVERN_MERGE_REPOS "
-    fi
-    if grep -Eq '^[[:space:]]*GOVERN_LOCAL_FIRST_REPOS=\(' scripts/lib/workspace.sh; then
-      legacy_hit+="GOVERN_LOCAL_FIRST_REPOS "
-    fi
-    if [ -n "$legacy_hit" ]; then
-      warn "workspace.sh uses LEGACY bash-array form for: $legacy_hit"
-      warn "  v1.1.0 changed these knobs from array to space-separated STRING."
-      warn "  Mechanical migration (single-element arrays keep working by accident, multi-element BREAK):"
-      warn '    GOVERN_MERGE_REPOS=(foo bar)         → GOVERN_MERGE_REPOS="foo bar"'
-      warn '    GOVERN_LOCAL_FIRST_REPOS=(baz)       → GOVERN_LOCAL_FIRST_REPOS="baz"'
-      warn "  Do the rewrite by hand OR re-run with --component workspace-sh --yes to regenerate."
-    fi
-  fi
 
   [ -n "$ORG" ] || die "--org is required for workspace.sh"
   [ "${#REPO_NAMES[@]}" -gt 0 ] || die "--repos required (at least one)"
@@ -381,144 +297,38 @@ component_workspace_sh() {
 
 }
 
-# mechanism_pristine: is $1 (an installed mechanism script) byte-identical to SOME version of
-# template path $2 that shiploop has shipped? Consults templates/lib/mechanism-hashes.txt.
-# Same contract as seed_pristine: a hit proves the file was never edited, so replacing it is
-# lossless; a miss (or no manifest) means "assume locally edited" and is always safe.
-mechanism_pristine() {
-  local file="$1" rel="$2"
-  local manifest="$T/lib/mechanism-hashes.txt"
-  [ -f "$file" ] || return 1
-  [ -f "$manifest" ] || return 1
-  local h
-  h="$(shasum -a 256 "$file" 2>/dev/null | cut -d' ' -f1)" || return 1
-  [ -n "$h" ] || return 1
-  grep -Fq "$h  $rel" "$manifest"
-}
-
-# Files a run kept because their component carries local edits (see mechanism_install_component).
-KEPT_COUNT=0
-KEPT_LIST=""       # one "<dest>" per line
-KEPT_SUMMARY=""    # one pre-formatted line per component
-
-# mechanism_state <template> <dest> <rel>: absent | identical | pristine | local
-#   pristine = differs from the hub but is byte-identical to a version shiploop shipped.
-mechanism_state() {
-  local template="$1" dest="$2" rel="$3" st
-  if [ ! -e "$dest" ]; then echo absent; return 0; fi
-  if cmp -s "$dest" "$template"; then st=identical
-  elif mechanism_pristine "$dest" "$rel"; then st=pristine
-  else st=local
-  fi
-  echo "$st"
-  return 0
-}
-
-# mechanism_keep <template> <dest>: leave dest alone, write the hub copy beside it, record it.
-mechanism_keep() {
-  local template="$1" dest="$2"
-  cp "$template" "$dest.shiploop-new"
-  if [ -x "$dest" ] || [ -x "$template" ]; then chmod +x "$dest.shiploop-new"; fi
-  KEPT_COUNT=$((KEPT_COUNT+1))
-  KEPT_LIST="${KEPT_LIST}${dest}"$'\n'
-}
-
-# mechanism_install_component <component>: the keep decision is PER FILE.
-#   A file with local edits (not identical, not a shipped version) is KEPT and gets its
-#   <dest>.shiploop-new; every other file of the component upgrades normally (absent -> copy,
-#   identical -> skip, shipped version -> overwrite). --overwrite-local-edits overwrites everything.
-mechanism_install_component() {
-  local comp="$1" rel dest st local_names="" kept=0
-  while IFS=$'\t' read -r rel dest; do
-    [ -n "$rel" ] || continue
-    [ -f "$T/$rel" ] || continue
-    st="$(mechanism_state "$T/$rel" "$dest" "$rel")"
-    mkdir -p "$(dirname "$dest")"
-    case "$st" in
-      absent)    cp "$T/$rel" "$dest" ;;
-      identical) rm -f "$dest.shiploop-new" ;;
-      *)
-        if [ "$st" = local ] && [ "$OVERWRITE_LOCAL" -ne 1 ]; then
-          mechanism_keep "$T/$rel" "$dest"; kept=$((kept+1))
-          local_names="${local_names}${local_names:+, }$(basename "$dest")"
-        else
-          cp "$T/$rel" "$dest"; rm -f "$dest.shiploop-new"
-        fi ;;
-    esac
-  done < <(mechanism_map "$comp")
-  if [ "$kept" -gt 0 ]; then
-    KEPT_SUMMARY="${KEPT_SUMMARY}${comp}: kept ${kept} file(s) with local edits (${local_names})"$'\n'
+# component_bootstrap: scripts/lib/hub-resolve.sh, the workspace's one copy of a mechanism file.
+# Every npm script and git hook stub runs `bash scripts/lib/hub-resolve.sh --run <path>`, and the
+# resolver finds the plugin from there, so it must sit in the workspace itself. Refreshed to the
+# plugin's copy on every run.
+component_bootstrap() {
+  log "component: bootstrap resolver (scripts/lib/hub-resolve.sh)"
+  mkdir -p scripts/lib
+  if ! cmp -s "$T/lib/hub-resolve.sh" scripts/lib/hub-resolve.sh; then
+    cp "$T/lib/hub-resolve.sh" scripts/lib/hub-resolve.sh
+    info "wrote scripts/lib/hub-resolve.sh"
   fi
   return 0
 }
 
-# mechanism_kept_summary: one loud block naming every kept component and file. Called at the end of every run.
-mechanism_kept_summary() {
-  [ "$KEPT_COUNT" -gt 0 ] || return 0
-  {
-    printf '\n'
-    printf '!! ============================================================\n'
-    printf '!! KEPT %d file(s) with LOCAL EDITS (not overwritten):\n' "$KEPT_COUNT"
-    printf '%s' "$KEPT_SUMMARY" | while IFS= read -r l; do [ -n "$l" ] && printf '!!   %s\n' "$l"; done
-    printf '%s' "$KEPT_LIST" | while IFS= read -r f; do
-      [ -n "$f" ] && printf '!!     %s   (hub version in %s.shiploop-new)\n' "$f" "$f"
-    done
-    case "$KEPT_SUMMARY" in *"retired by the hub"*)
-      printf '!! A retired file is no longer shipped: port it with /shiploop:push or delete it by\n'
-      printf '!! hand (check package.json and hooks for callers first).\n' ;;
-    esac
-    printf '!! The keep is per file: only a file with local edits is kept, every other file of its\n'
-    printf '!! component upgrades normally.\n'
-    printf '!! Merge each (diff <file> <file>.shiploop-new), or port your edit upstream with\n'
-    printf '!! /shiploop:push, then delete the .shiploop-new. The workspace is NOT stamped as\n'
-    printf '!! converged while any file is kept. Re-run with --overwrite-local-edits to discard\n'
-    printf '!! the local edits instead.\n'
-    printf '!! ============================================================\n'
-  } >&2
-}
-
-component_core_scripts() {
-  log "component: core scripts"
-  mechanism_install_component core-scripts
-  chmod +x scripts/*.sh
-  info "installed core scripts + hooks + libs"
-}
-
-component_worktrees() {
-  log "component: worktrees"
-  mechanism_install_component worktrees
-  chmod +x scripts/worktree/*.sh
-  info "installed worktree scripts"
-}
-
-component_govern() {
-  log "component: govern"
-  mechanism_install_component govern
-  # NOTE: govern/test/ is deliberately NOT installed. The suite is hub-only — nothing in a
-  # fleet workspace executes it (sync-port.sh builds its own scratch copy from the hub tree,
-  # and hub CI scaffolds a throwaway workspace and copies the suite in itself).
-  chmod +x scripts/govern/*.sh
-  # governor/*.md — refresh prompt templates only; preserve operator data.
-  local mf
-  for mf in README.md sync-porter-prompt.md; do
-    [ -f "$T/governor/$mf" ] && cp "$T/governor/$mf" "governor/$mf"
-  done
-  # Never clobber the operator's data. decisions-log.md and improvements.md stopped being seeded
-  # (#301: nothing in the hub reads or writes either); copies already in a workspace are
-  # workspace-owned and stay.
-  local pref
-  for pref in preferences.md escalations.md; do
-    if [ ! -f "governor/$pref" ]; then
-      cp "$T/governor/$pref" "governor/$pref"
-    fi
-  done
-  info "installed govern scripts + governor prompts"
-}
-
+# component_githooks: the one-line .githooks stubs, and core.hooksPath. A stub that differs from
+# the current one is rewritten: it holds nothing but the call.
 component_githooks() {
-  log "component: git-hooks enforcement"
-  mechanism_install_component githooks
-  chmod +x .githooks/pre-push .githooks/prepare-commit-msg .githooks/pre-commit
+  log "component: git hooks (.githooks stubs that run the plugin's hooks)"
+  mkdir -p .githooks
+  local h
+  for h in $GITHOOKS; do
+    # A full hook here is a copy an older scaffold installed: the migration parks it if it carries
+    # local edits, so it is never overwritten from here.
+    if [ -f ".githooks/$h" ] && ! grep -q 'hub-resolve.sh" --run githooks/' ".githooks/$h"; then
+      warn ".githooks/$h is a copied hook, left as-is: run templates/migration/migrate.sh (/shiploop:update) first"
+      continue
+    fi
+    githook_stub "$h" > ".githooks/$h.tmp"
+    if cmp -s ".githooks/$h.tmp" ".githooks/$h"; then rm -f ".githooks/$h.tmp"
+    else mv ".githooks/$h.tmp" ".githooks/$h"; fi
+    chmod +x ".githooks/$h"
+  done
   # Activate hooks in the harness root (idempotent).
   if [ -d .git ]; then
     git config core.hooksPath .githooks
@@ -526,27 +336,6 @@ component_githooks() {
   else
     info "no .git yet — core.hooksPath activation deferred to first git init"
   fi
-}
-
-component_project_commands() {
-  log "component: project-local slash commands"
-  mechanism_install_component commands
-  info "installed .claude/commands/"
-}
-
-# component_agents — shipped agent definitions: lookup and investigator (subagents), plus
-# worker (the only ticket lane: a subagent the driver dispatches in-session). These give
-# the interactive driver lane pre-sized destinations for the routing posture
-# (router-posture hooks + CLAUDE.md) that already tells it to delegate:
-# without them "delegate this" had no pre-sized, cheap-model destination, so haiku
-# delegation stayed near zero in practice, and ticket-shaped work had nowhere to go but a
-# generic subagent. Copies by glob, so a new definition needs no edit here. Installed through
-# mechanism_install_component like the mechanism scripts: a locally edited definition is kept.
-component_agents() {
-  log "component: shipped subagent definitions (.claude/agents/)"
-  mkdir -p .claude/agents
-  mechanism_install_component agents
-  info "installed .claude/agents/"
 }
 
 # Workspace-shadowing workflows + skill. The tiered `deep-research.js` file ships with
@@ -559,6 +348,7 @@ component_agents() {
 component_workflows() {
   log "component: workflows + skill (model-tiered .claude/workflows/ + .claude/skills/deep-research-tiered/)"
   if [ -d "$T/workflows" ]; then
+    mkdir -p .claude/workflows
     cp "$T"/workflows/*.js .claude/workflows/ 2>/dev/null || true
     info "installed .claude/workflows/"
   else
@@ -622,6 +412,12 @@ component_seeds() {
   # where reference tables and rule rationale live. Seeded even on an existing fleet whose CLAUDE.md
   # predates the split — an absent appendix is what makes operators keep growing the always-on file.
   seed_install "$T/seed/CLAUDE-APPENDIX.md" CLAUDE-APPENDIX.md     CLAUDE-APPENDIX.md
+  # The governor's operator data, filled when absent and never touched after.
+  local pref
+  mkdir -p governor
+  for pref in preferences.md escalations.md; do
+    [ -f "governor/$pref" ] || cp "$T/governor/$pref" "governor/$pref"
+  done
   info "seeds present"
 }
 
@@ -676,10 +472,10 @@ Just say what you want worked, in plain language:
   "work on 42 51 63 while I'm out"     the same set, unattended
 \`\`\`
 
-That maps onto \`scripts/govern/pre-dispatch-check.sh <N>\` (the pre-spawn gates: dependencies,
-upstream drift, ...), a worker (\`Agent(subagent_type: "worker")\`), then
-\`scripts/govern/resolve-ticket.sh <N>\` once the worker's PR is open: it awaits CI, merges, and
-lands the resolution.
+That maps onto \`$PM run govern:dispatch -- <N>\` (the pre-spawn gates: dependencies, failure
+streak, ...), a worker (\`Agent(subagent_type: "shiploop:worker")\`), then
+\`$PM run govern:resolve -- <N>\` once the worker's PR is open: it awaits CI, merges, and lands
+the resolution.
 
 Everyday commands:
 
@@ -696,27 +492,11 @@ EOF
   info "wrote README.md"
 }
 
-# version_ge A B — true when dotted version A is >= B (absent components are 0). A non-numeric
-# component returns false: the caller treats that as "cannot compare" and keeps the conservative
-# branch. Pure bash, no subshells per component.
-version_ge() {
-  local a="$1" b="$2" ra rb
-  while [ -n "$a" ] || [ -n "$b" ]; do
-    ra=${a%%.*}; rb=${b%%.*}
-    ra=${ra:-0}; rb=${rb:-0}
-    case "${ra}${rb}" in *[!0-9]*) return 1 ;; esac
-    if [ "$ra" -ne "$rb" ]; then [ "$ra" -gt "$rb" ] && return 0 || return 1; fi
-    case "$a" in *.*) a="${a#*.}" ;; *) a="" ;; esac
-    case "$b" in *.*) b="${b#*.}" ;; *) b="" ;; esac
-  done
-  return 0
-}
-
 component_gitignore() {
   log "component: .gitignore"
   # Same reason as component_readme: an update-driven run knows the repos + PM only
-  # through workspace.sh. Without hydration the merge would append the wrong lockfile
-  # ignores and no sub-repo lines at all.
+  # through workspace.sh. Without hydration the file and the report would carry the wrong
+  # lockfile ignores and no sub-repo lines at all.
   hydrate_from_workspace_sh
   local subrepo_lines=""
   local i
@@ -744,86 +524,25 @@ component_gitignore() {
     esac
   done < "$T/gitignore"
 
-  # State the update owns: every template pattern this workspace has been offered. A pattern in
-  # the record but absent from .gitignore was removed on purpose and is never re-added; only
-  # patterns the record has not seen are appended.
-  local rec="scripts/lib/.gitignore-applied" base="$T/lib/gitignore-baseline.txt"
-  local basev="$T/lib/gitignore-baseline-versions.txt"
-  # The workspace's previous stamp: a baseline-listed pattern that first shipped after it was
-  # never received (append); one offered at or before it that is now absent was removed on
-  # purpose (leave out). Empty when the workspace has never been stamped.
-  local ws_stamp=""
-  if [ -f scripts/lib/.harness-version ]; then
-    ws_stamp="$(awk 'NF && $0 !~ /^#/ {print $1; exit}' scripts/lib/.harness-version)"
-  fi
-  local template_lines=""
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    case "$line" in \#*) continue ;; esac
-    template_lines+="$line"$'\n'
-  done <<<"$content"
-
   if [ -f .gitignore ]; then
-    local have_rec=0 known missing="" removed="" dyn
-    [ -f "$rec" ] && have_rec=1
-    dyn=$'\n'"$subrepo_lines"$'\n'"$lockfile_lines"$'\n'
+    # An existing .gitignore is the operator's: a template pattern it lacks may have been removed
+    # on purpose, so nothing is appended. The missing patterns are named; add any you want by hand.
+    local missing="" n=0
     while IFS= read -r line; do
       [ -n "$line" ] || continue
-      if grep -Fxq -- "$line" .gitignore 2>/dev/null; then continue; fi
-      known=0
-      if [ "$have_rec" -eq 1 ]; then
-        if grep -Fxq -- "$line" "$rec" 2>/dev/null; then known=1; fi
-      else
-        # First run with no record: a pattern that shipped before the record existed, or one
-        # derived from this workspace's repos and package manager, and is absent here was
-        # either removed on purpose or never wanted, so it is recorded and left out. A
-        # baseline-listed pattern absent here is told apart by the workspace's previous stamp
-        # against the pattern's first-shipped version: stamped after it (offered and deleted)
-        # it stays out; stamped before it (never received) it is appended. A pattern the
-        # baseline never listed, or one whose version or stamp cannot be compared, keeps the
-        # removed treatment: never resurrect a removal on a guess.
-        case "$dyn" in *$'\n'"$line"$'\n'*) known=1 ;; esac
-        if [ "$known" -eq 0 ]; then
-          if [ ! -f "$base" ]; then known=1
-          elif grep -Fxq -- "$line" "$base" 2>/dev/null; then
-            local shipped=""
-            if [ -f "$basev" ]; then
-              shipped="$(awk -F'\t' -v p="$line" '$1 == p {print $2; exit}' "$basev")"
-            fi
-            if [ -z "$ws_stamp" ] || [ -z "$shipped" ]; then known=1
-            else
-              case "${ws_stamp}${shipped}" in
-                *[!0-9.]*) known=1 ;;
-                *) if version_ge "$ws_stamp" "$shipped"; then known=1; fi ;;
-              esac
-            fi
-          fi
-        fi
-      fi
-      if [ "$known" -eq 1 ]; then removed+="${removed:+, }$line"; else missing+="$line"$'\n'; fi
-    done <<<"$template_lines"
-
-    if [ -z "$missing" ]; then
-      info ".gitignore already covers every scaffolded pattern — no changes (idempotent)"
+      case "$line" in \#*) continue ;; esac
+      grep -Fxq -- "$line" .gitignore 2>/dev/null && continue
+      missing+="${missing:+, }$line"; n=$((n+1))
+    done <<<"$content"
+    if [ "$n" -eq 0 ]; then
+      info ".gitignore already covers every template pattern"
     else
-      local tmp; tmp="$(mktemp)"
-      {
-        cat .gitignore
-        printf '\n# — shiploop scaffolded additions (v%s) —\n' "$(hub_version)"
-        printf '%s' "$missing"
-      } > "$tmp"
-      mv "$tmp" .gitignore
-      info "appended $(printf '%s' "$missing" | grep -c '') missing .gitignore line(s)"
+      info ".gitignore lacks $n template pattern(s), left out (add any you want by hand): $missing"
     fi
-    [ -z "$removed" ] || info ".gitignore: left out template line(s) this workspace removed: $removed"
   else
     printf '%s\n' "$content" > .gitignore
     info "wrote .gitignore"
   fi
-
-  mkdir -p scripts/lib
-  { [ -f "$rec" ] && cat "$rec"; printf '%s' "$template_lines"; } | sort -u > "$rec.tmp" \
-    && mv "$rec.tmp" "$rec"
   return 0
 }
 
@@ -1033,6 +752,8 @@ component_settings() {
   # (<wt_base>/<name>/<subrepo>/CLAUDE.md), which still needs to load.
   extra_props="$extra_props,
   \"claudeMdExcludes\": [\"$wt_base/*/CLAUDE.md\"]"
+  # No "hooks" block: the plugin registers every shiploop hook (hooks/hooks.json). The workspace's
+  # own hooks go here by hand.
   local content
   content=$(cat <<EOF
 {
@@ -1040,67 +761,24 @@ component_settings() {
     "BASH_DEFAULT_TIMEOUT_MS": "1800000",
     "BASH_MAX_TIMEOUT_MS": "3600000",
     "GOVERN_BG_WAIT_GUARD": "1"
-  },
-  "hooks": {
-    "SessionStart": [{ "matcher": "*", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/learnings-digest.sh 2>/dev/null || true", "timeout": 10 },
-      { "type": "command", "command": "bash $root/scripts/check-main-on-main.sh 2>/dev/null || true", "timeout": 10 },
-      { "type": "command", "command": "bash $root/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 },
-      { "type": "command", "command": "bash $root/scripts/model-family-line.sh 2>/dev/null || true", "timeout": 10 }
-    ]}],
-    "UserPromptSubmit": [{ "matcher": "*", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/router-posture-reminder.sh 2>/dev/null || true", "timeout": 10 },
-      { "type": "command", "command": "bash $root/scripts/child-usage-line.sh 2>/dev/null || true", "timeout": 10 }
-    ]}],
-    "PostToolUse": [{ "matcher": "Bash|Monitor", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/bg-task-ledger.sh 2>/dev/null || true", "timeout": 10 }
-    ]}, { "matcher": "Agent", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/child-usage-line.sh 2>/dev/null || true", "timeout": 10 }
-    ]}],
-    "PreToolUse": [{ "matcher": "Read|Bash|Agent", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/router-posture-guard.sh 2>/dev/null || true", "timeout": 10 }
-    ]}, { "matcher": "Write|Edit|Bash", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/rules-on-touch.sh 2>/dev/null || true", "timeout": 10 }
-    ]}, { "matcher": "*", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/advisor-steer-guard.sh 2>/dev/null || true", "timeout": 10 }
-    ]}],
-    "Stop": [{ "matcher": "*", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/ticket-sweep-reminder.sh", "timeout": 15 }
-    ]}],
-    "SubagentStop": [{ "matcher": "*", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/agent-progress-guard.sh 2>/dev/null || true", "timeout": 1800 },
-      { "type": "command", "command": "bash $root/scripts/worker-report-capture.sh 2>/dev/null || true", "timeout": 30 }
-    ]}],
-    "TeammateIdle": [{ "matcher": "*", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/agent-progress-guard.sh", "timeout": 1800 }
-    ]}],
-    "SessionEnd": [{ "matcher": "*", "hooks": [
-      { "type": "command", "command": "bash $root/scripts/worktree/session-end-cleanup.sh 2>/dev/null || true", "timeout": 90 }
-    ]}]
   }$extra_props
 }
 EOF
 )
   if [ -f .claude/settings.json ] && [ "$YES" -eq 0 ]; then
-    warn ".claude/settings.json exists — leaving as-is (pass --yes to overwrite, or use --component settings-merge to add just the harness hooks)"
+    warn ".claude/settings.json exists — leaving as-is (pass --yes to overwrite, or use --component settings-merge to add just the missing env and worktree keys)"
   else
     printf '%s\n' "$content" > .claude/settings.json
     info "wrote .claude/settings.json"
   fi
 }
 
-# component_settings_merge — idempotently insert the harness hook stanzas into
-# an EXISTING .claude/settings.json using jq, without touching anything else in
-# that file. Solves the "merge missing hook entries yourself" hand-edit from
-# setup.md's B2 (adopter-friction #3 from the tokenjam convergence).
-#
-# Insertion rule per event (SessionStart/UserPromptSubmit/PreToolUse/Stop/
-# SubagentStop/TeammateIdle/SessionEnd): if a matcher entry exists that references any of the harness
-# scripts, leave it alone (idempotent — re-run is a no-op). Otherwise APPEND a
-# new matcher block carrying just the harness's own hooks. Never delete or
-# re-order existing entries.
+# component_settings_merge — add what an EXISTING .claude/settings.json lacks, touching nothing
+# else: the env keys the background-task wait depends on, and the worktree-base grant. No hook
+# entry is written or touched: the plugin registers shiploop's hooks (hooks/hooks.json), and a
+# workspace scaffolded before that sheds its copies of them through templates/migration/migrate.sh.
 component_settings_merge() {
-  log "component: settings-merge (idempotent hook stanzas into existing .claude/settings.json)"
+  log "component: settings-merge (missing env and worktree keys into existing .claude/settings.json)"
   command -v jq >/dev/null 2>&1 || die "settings-merge needs jq (brew install jq)"
   mkdir -p .claude
   local target=".claude/settings.json"
@@ -1109,210 +787,6 @@ component_settings_merge() {
     return 0
   fi
   local root="$WORKSPACE_DIR"
-  # Individual harness hook commands — same commands as component_settings, but each carries its OWN
-  # script marker and is checked + appended INDIVIDUALLY per event. The old design tested ONE marker
-  # alternation for the whole event and skipped the ENTIRE event if ANY marker matched — so a NEWLY
-  # introduced hook added after an install already had another hook never got appended to an
-  # existing settings.json. Per-hook checking fixes that:
-  # a hook lands iff its own marker is absent, and re-running is idempotent (all markers then present).
-  local ss_learn ss_main ss_reconcile ss_family up_reminder pt_guard pt_rules stop_hook agent_guard se_cleanup
-  local post_ledger agent_guard_idle report_capture
-  ss_learn=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/learnings-digest.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
-  ss_main=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/check-main-on-main.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
-  ss_reconcile=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 }
-EOF
-)
-  ss_family=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/model-family-line.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
-  up_reminder=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/router-posture-reminder.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
-  child_usage=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/child-usage-line.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
-  pt_guard=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/router-posture-guard.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
-  pt_rules=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/rules-on-touch.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
-  pt_steer=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/advisor-steer-guard.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
-  stop_hook=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/ticket-sweep-reminder.sh", "timeout": 15 }
-EOF
-)
-  # 1800s: the guard may hold a stop while it waits for a child's background task to finish (its
-  # own budget, GOVERN_BG_WAIT_MAX_S, stays under this so it always answers first). Its other checks
-  # return in well under a second. On TeammateIdle the command keeps stderr and the exit status,
-  # because exit 2 with the reason on stderr is the only answer that keeps a teammate working.
-  agent_guard=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/agent-progress-guard.sh 2>/dev/null || true", "timeout": 1800 }
-EOF
-)
-  agent_guard_idle=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/agent-progress-guard.sh", "timeout": 1800 }
-EOF
-)
-  post_ledger=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/bg-task-ledger.sh 2>/dev/null || true", "timeout": 10 }
-EOF
-)
-  report_capture=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/worker-report-capture.sh 2>/dev/null || true", "timeout": 30 }
-EOF
-)
-  se_cleanup=$(cat <<EOF
-{ "type": "command", "command": "bash $root/scripts/worktree/session-end-cleanup.sh 2>/dev/null || true", "timeout": 90 }
-EOF
-)
-  # Spec: per event, the matcher + the desired hooks each keyed by its own script marker. wire appends
-  # ONLY the hooks whose marker is absent from that event's existing commands (grouped under the
-  # matcher), so a fresh install gets one full stanza per event while an existing install gains only
-  # the newly-missing hooks.
-  local spec
-  spec=$(jq -n \
-    --argjson ss_learn "$ss_learn" \
-    --argjson ss_main "$ss_main" --argjson ss_rec "$ss_reconcile" --argjson ss_fam "$ss_family" \
-    --argjson up "$up_reminder" --argjson cu "$child_usage" --argjson pt "$pt_guard" --argjson ptr "$pt_rules" \
-    --argjson pts "$pt_steer" \
-    --argjson sp "$stop_hook" --argjson ag "$agent_guard" --argjson se "$se_cleanup" \
-    --argjson agi "$agent_guard_idle" --argjson pl "$post_ledger" --argjson rc "$report_capture" \
-    '[
-      {event:"SessionStart", matcher:"*", items:[
-        {marker:"learnings-digest\\.sh",         hook:$ss_learn},
-        {marker:"check-main-on-main\\.sh",       hook:$ss_main},
-        {marker:"session-reconcile\\.sh",        hook:$ss_rec},
-        {marker:"model-family-line\\.sh",        hook:$ss_fam}
-      ]},
-      {event:"UserPromptSubmit", matcher:"*",         items:[{marker:"router-posture-reminder\\.sh", hook:$up},
-                                                        {marker:"child-usage-line\\.sh",       hook:$cu}]},
-      {event:"PreToolUse",       matcher:"Read|Bash|Agent", items:[{marker:"router-posture-guard\\.sh",    hook:$pt}]},
-      {event:"PreToolUse",       matcher:"Write|Edit|Bash", items:[{marker:"rules-on-touch\\.sh",         hook:$ptr}]},
-      {event:"PreToolUse",       matcher:"*",         items:[{marker:"advisor-steer-guard\\.sh",     hook:$pts}]},
-      {event:"Stop",             matcher:"*",         items:[{marker:"ticket-sweep-reminder\\.sh",   hook:$sp}]},
-      {event:"SubagentStop",     matcher:"*",         items:[{marker:"agent-progress-guard\\.sh",    hook:$ag},
-                                                        {marker:"worker-report-capture\\.sh",   hook:$rc}]},
-      {event:"TeammateIdle",     matcher:"*",         items:[{marker:"agent-progress-guard\\.sh",    hook:$agi}]},
-      {event:"PostToolUse",      matcher:"Bash|Monitor", items:[{marker:"bg-task-ledger\\.sh",      hook:$pl}]},
-      {event:"PostToolUse",      matcher:"Agent",        items:[{marker:"child-usage-line\\.sh",     hook:$cu}]},
-      {event:"SessionEnd",       matcher:"*",         items:[{marker:"session-end-cleanup\\.sh",     hook:$se}]}
-    ]') || die "settings-merge: failed to build hook spec (jq error)"
-  # Hook scripts the hub no longer ships; any settings entry naming one is removed on every merge.
-  local retired_hook_re='(agent-watchdog-guard|agent-resume-credit|validations-pending-hook|worker-event-emit|session-snapshot)\.sh'
-  local jq_prog
-  jq_prog=$(cat <<'JQ'
-def event_cmds($ev): [ (.hooks[$ev] // [])[]?.hooks[]?.command ] | join("\n");
-# RETIRED hooks: drop every hook entry whose command names a retired script, wherever it sits and
-# whether or not the script file on disk is an edited copy (the purge keeps edited files, so the
-# settings entry is the only thing that stops one from running). A stanza left with no hooks goes
-# too, and an event left with no stanzas.
-def drop_retired:
-  if (.hooks | type) == "object" then
-    .hooks |= (
-      with_entries(
-        .value |= (
-          if type == "array" then
-            map(if (.hooks | type) == "array"
-                then .hooks |= map(select(((.command? // "") | test($retired)) | not))
-                else . end)
-            | map(select(((.hooks | type) != "array") or ((.hooks | length) > 0)))
-          else . end))
-      | with_entries(select(((.value | type) != "array") or ((.value | length) > 0))))
-  else . end;
-# MIGRATION (in place, not append): the SessionStart learnings slot used to be an inline
-# `head -30 learnings.md`, which injected the file's format preamble instead of its entries and
-# emitted 18 lines of "this file is empty" on a fresh fleet. Rewrite it to the digest script rather
-# than appending alongside it — appending would double the output, and the marker check below would
-# never fire on an existing fleet because the legacy command carries no `learnings-digest.sh`.
-drop_retired
-| ( if .hooks.SessionStart then
-    .hooks.SessionStart |= map(
-      if .hooks then
-        .hooks |= map(
-          if ((.command? // "") | test("head +-n? *[0-9]+ +[^ ]*learnings\\.md"))
-          then (.command = $newlearn | .timeout = 10)
-          else . end)
-      else . end)
-  else . end )
-# MIGRATION (in place, not append): the PreToolUse matcher gained `Agent` when the
-# router-posture guard grew its ticket-route deny. Marker-presence alone would call the
-# existing stanza "already installed" and leave it matching only Read|Bash forever, so the
-# guard would never see an Agent call on any workspace scaffolded before that. Widen the
-# matcher on the entry that actually carries our guard; leave every other entry alone.
-| ( if .hooks.PreToolUse then
-      .hooks.PreToolUse |= map(
-        if ((.matcher? // "") == "Read|Bash")
-           and ([ (.hooks // [])[]?.command ] | join("\n") | test("router-posture-guard\\.sh"))
-        then .matcher = "Read|Bash|Agent"
-        else . end)
-    else . end )
-# REPAIR (in place): a hook already wired under this event but whose command string no
-# longer matches what the hub ships — the workspace path moved, a redirect/flag changed,
-# or the timeout was retuned. A timeout BELOW the hub's is raised to it too (one above it is an
-# operator's choice and stays): a hook killed at its timeout loses its answer. Marker-presence alone would call that "already installed"
-# and leave the stale invocation running forever, so match on the marker and rewrite the
-# command + timeout to the canonical pair. Only harness-owned hooks (ones whose command
-# references OUR script path under the workspace root) are ever touched.
-| reduce $spec[] as $e (
-  .;
-  reduce $e.items[] as $it (
-    .;
-    if (.hooks[$e.event] // null) == null then .
-    else .hooks[$e.event] |= map(
-      if .hooks then
-        .hooks |= map(
-          if (((.command? // "") | test($it.marker))
-              and (((.command? // "") != ($it.hook.command))
-                   or (((.timeout? // 0) | tonumber? // 0) < $it.hook.timeout))
-              and ((.command? // "") | contains($root)))
-          then (.command = $it.hook.command | .timeout = $it.hook.timeout)
-          else . end)
-      else . end)
-    end
-  )
-)
-| reduce $spec[] as $e (
-  (if .hooks == null then .hooks = {} else . end);
-  event_cmds($e.event) as $have
-  | ($e.items | map(. as $it | select(($have | test($it.marker)) | not) | $it.hook)) as $missing
-  | if ($missing | length) == 0 then .
-    else .hooks[$e.event] = ((.hooks[$e.event] // []) + [ {matcher: $e.matcher, hooks: $missing} ])
-    end
-)
-JQ
-)
-  local tmp; tmp="$(mktemp)"
-  local newlearn; newlearn="$(printf '%s' "$ss_learn" | jq -r '.command')"
-  if jq --argjson spec "$spec" --arg newlearn "$newlearn" --arg root "$root/scripts/" \
-        --arg retired "$retired_hook_re" \
-        "$jq_prog" "$target" > "$tmp"; then
-    if ! diff -q "$target" "$tmp" >/dev/null 2>&1; then
-      mv "$tmp" "$target"
-      info "merged harness hook stanzas into $target"
-    else
-      rm -f "$tmp"
-      info "$target already carries harness hooks — no changes needed (idempotent)"
-    fi
-  else
-    rm -f "$tmp"
-    die "jq failed to merge into $target (invalid JSON?)"
-  fi
 
   # ── env: the keys the background-task wait depends on, added only where absent ── A value the
   # operator already set (for the same key) is never touched. BASH_DEFAULT_TIMEOUT_MS sets how long a
@@ -1371,108 +845,59 @@ JQ
   fi
 }
 
-# The mechanism components whose installed files are byte-comparable against
-# templates. Shared by --diff-only AND the stamp gate so the two can never drift
-# apart (N5: a component tracked by one but not the other loops "behind" forever).
-MECH_COMPONENTS="core-scripts worktrees govern githooks commands agents workflows"
-
-# probe_files — component -> lines "installed-path<TAB>template-path".
-# Top-level so both diff_only and workspace_converged share one source of truth.
+# probe_files: "installed-path<TAB>expected" for every file a run keeps byte-identical to what the
+# plugin ships: the bootstrap resolver, the .githooks stubs (expected "stub:<hook>") and the
+# workflows. Shared by --diff-only and the stamp gate so the two can never disagree.
 probe_files() {
-  case "$1" in
-    core-scripts)
-      for s in doctor dev sync; do
-        printf 'scripts/%s.sh\t%s/%s.sh\n' "$s" "$T" "$s"
-      done
-      for s in check-main-on-main ticket-sweep-reminder router-posture-reminder router-posture-guard rules-on-touch learnings-digest session-reconcile model-family-line child-usage-line agent-progress-guard advisor-steer-guard bg-task-ledger worker-report-capture; do
-        printf 'scripts/%s.sh\t%s/hooks/%s.sh\n' "$s" "$T" "$s"
-      done
-      for s in session-state hub-resolve workspace-lib preflight githooks run-probe; do
-        printf 'scripts/lib/%s.sh\t%s/lib/%s.sh\n' "$s" "$T" "$s"
-      done ;;
-    worktrees)
-      for s in new rm reap status session-end-cleanup; do
-        printf 'scripts/worktree/%s.sh\t%s/worktree/%s.sh\n' "$s" "$T" "$s"
-      done
-      for s in registry base-ref; do
-        printf 'scripts/worktree/lib/%s.sh\t%s/worktree/lib/%s.sh\n' "$s" "$T" "$s"
-      done ;;
-    govern)
-      local f
-      for f in "$T"/govern/*.sh; do
-        [ -f "$f" ] || continue
-        printf 'scripts/govern/%s\t%s\n' "$(basename "$f")" "$f"
-      done
-      for f in "$T"/govern/lib/*.sh; do
-        [ -f "$f" ] || continue
-        printf 'scripts/govern/lib/%s\t%s\n' "$(basename "$f")" "$f"
-      done
-      ;;
-    githooks)
-      for h in pre-push prepare-commit-msg pre-commit; do
-        printf '.githooks/%s\t%s/githooks/%s\n' "$h" "$T" "$h"
-      done ;;
-    commands)
-      local f
-      for f in "$T"/.claude/commands/*.md; do
-        [ -f "$f" ] || continue
-        printf '.claude/commands/%s\t%s\n' "$(basename "$f")" "$f"
-      done ;;
-    agents)
-      local f
-      for f in "$T"/.claude/agents/*.md; do
-        [ -f "$f" ] || continue
-        printf '.claude/agents/%s\t%s\n' "$(basename "$f")" "$f"
-      done ;;
-    workflows)
-      local f skdir
-      for f in "$T"/workflows/*.js; do
-        [ -f "$f" ] || continue
-        printf '.claude/workflows/%s\t%s\n' "$(basename "$f")" "$f"
-      done
-      for skdir in "$T"/skills/*/; do
-        [ -d "$skdir" ] || continue
-        local skname; skname="$(basename "$skdir")"
-        [ -f "$skdir/SKILL.md" ] && \
-          printf '.claude/skills/%s/SKILL.md\t%s/SKILL.md\n' "$skname" "$skdir"
-      done ;;
-    *) : ;;
-  esac
-}
-
-# workspace_converged — return 0 iff every mechanism component's installed files
-# match the current templates byte-for-byte (i.e. --diff-only would exit 0).
-# Read-only; no logging. Used to gate the version stamp.
-workspace_converged() {
-  local c installed template
-  for c in $MECH_COMPONENTS; do
-    while IFS=$'\t' read -r installed template; do
-      [ -n "$installed" ] || continue
-      if [ ! -f "$installed" ] || ! diff -q "$installed" "$template" >/dev/null 2>&1; then
-        return 1
-      fi
-    done < <(probe_files "$c")
+  local h f skdir skname
+  printf 'scripts/lib/hub-resolve.sh\t%s\n' "$T/lib/hub-resolve.sh"
+  for h in $GITHOOKS; do printf '.githooks/%s\tstub:%s\n' "$h" "$h"; done
+  for f in "$T"/workflows/*.js; do
+    [ -f "$f" ] && printf '.claude/workflows/%s\t%s\n' "$(basename "$f")" "$f"
+  done
+  for skdir in "$T"/skills/*/; do
+    [ -f "$skdir/SKILL.md" ] || continue
+    skname="$(basename "$skdir")"
+    printf '.claude/skills/%s/SKILL.md\t%s/SKILL.md\n' "$skname" "$skdir"
   done
   return 0
 }
 
-# component_stamp — write scripts/lib/.harness-version so doctor
-# can compare it against the installed hub's VERSION for the update-channel
-# staleness warning. Called at the end of every scaffold run (fresh + bump).
-#
-# N7: only stamp when the workspace is FULLY converged against the templates. A
-# partial --component run that leaves another mechanism component behind must NOT
-# advance the stamp — otherwise doctor (which compares stamp==VERSION)
-# false-report "up to date" while a component is still stale. A full --component all
-# run, a fresh scaffold, or the converging final bump of an /update loop all leave
-# zero drift and DO stamp.
+# migration_pending: 0 when the workspace still holds copied mechanism files (or registers
+# shiploop's hooks by workspace path), as templates/migration/migrate.sh --check reports.
+migration_pending() {
+  [ -f "$T/migration/migrate.sh" ] || return 1
+  local rc=0
+  bash "$T/migration/migrate.sh" --workspace-dir "$WORKSPACE_DIR" --check >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 3 ]
+}
+
+# probe_current <installed> <expected>: 0 when the installed file is what probe_files expects.
+probe_current() {
+  [ -f "$1" ] || return 1
+  case "$2" in
+    stub:*) githook_stub "${2#stub:}" | cmp -s - "$1" ;;
+    *)      cmp -s "$1" "$2" ;;
+  esac
+}
+
+# workspace_converged: 0 iff every probe file is current and no migration is pending.
+workspace_converged() {
+  local installed expected
+  while IFS=$'\t' read -r installed expected; do
+    [ -n "$installed" ] || continue
+    probe_current "$installed" "$expected" || return 1
+  done < <(probe_files)
+  ! migration_pending
+}
+
+# component_stamp: write scripts/lib/.harness-version, the hub VERSION this workspace was last
+# converged against, which doctor compares with the installed plugin's. Only a whole run (all,
+# config-merge) that leaves the workspace converged stamps it.
 component_stamp() {
-  if [ "$KEPT_COUNT" -gt 0 ]; then
-    [ "$VERBOSE" -eq 1 ] && info "not stamping .harness-version: $KEPT_COUNT mechanism file(s) kept with local edits"
-    return 0
-  fi
+  case "$COMPONENT" in all|config-merge) ;; *) return 0 ;; esac
   if ! workspace_converged; then
-    [ "$VERBOSE" -eq 1 ] && info "not stamping .harness-version — mechanism drift remains (partial/non-converged run)"
+    [ "$VERBOSE" -eq 1 ] && info "not stamping .harness-version — not converged (see --diff-only)"
     return 0
   fi
   local v; v="$(hub_version)"
@@ -1486,14 +911,13 @@ component_stamp() {
   return 0
 }
 
-# ── Purge (retired files an older shiploop installed) ───────────────────────
+# ── Purge (dead workspace state) ────────────────────────────────────────────
 
-# purge_removed — delete paths the hub used to ship and no longer does. Reads
-# templates/lib/purge.txt (one workspace-relative path per non-comment line; a
-# trailing `/` means "directory, remove recursively"). This is what lets an
-# ALREADY-installed fleet shed a retired file: scaffold's components only copy
-# IN, they never remove, so without this a purged template lives forever in
-# every workspace that ever installed it.
+# purge_removed — delete runtime state files nothing in the hub writes or reads any more. Reads
+# templates/lib/purge.txt (one workspace-relative path per non-comment line; a trailing `/` means
+# a directory, walked file by file). A file goes only when its bytes match the copy recorded in
+# templates/migration/mechanism-hashes.txt; any other copy is kept and named. Copied mechanism
+# files are not listed here: templates/migration/migrate.sh retires those.
 #
 # Two modes: "apply" (writer runs) removes; "warn" (standalone --verify, which
 # must not write) only reports. Paths are relative to the workspace root, and
@@ -1509,29 +933,19 @@ purge_removed() {
     [ -z "$line" ] && continue
     case "$line" in /*|*..*) warn "purge: ignoring unsafe manifest path: $line"; continue ;; esac
     [ -e "$line" ] || continue
-    if [ "$count" -eq 0 ]; then log "purge: removing files retired by the hub"; fi
+    if [ "$count" -eq 0 ]; then log "purge: removing dead workspace state"; fi
     count=$((count+1))
     if [ "$mode" = "warn" ]; then
       warn "retired-but-present: $line (a writer run — scaffold/update — removes it)"
       continue
     fi
-    if [ "$OVERWRITE_LOCAL" -eq 1 ]; then
-      rm -rf -- "$line"
-      info "removed $line"
-      continue
-    fi
-    # Delete only what is provably an unedited shipped version (sha256 in mechanism-hashes.txt,
-    # keyed by the installed path). A retired file carrying local edits may still be wired into
-    # the workspace (a package.json script, a hook), so it is KEPT and named in the KEPT summary.
-    # A directory is walked file by file; anything non-pristine inside it, including a file the
-    # workspace added itself, is kept and the directory stays.
     if [ -d "$line" ] && [ ! -L "$line" ]; then
       local removed=0 kept_here=0
       while IFS= read -r f; do
         if purge_pristine "$f"; then
           rm -f -- "$f"; removed=$((removed+1))
         else
-          purge_keep "$f"; kept_here=$((kept_here+1))
+          warn "retired by the hub but kept (unrecognized content): $f"; kept_here=$((kept_here+1))
         fi
       done < <(find "$line" \( -type f -o -type l \) 2>/dev/null)
       find "$line" -depth -type d -empty -delete 2>/dev/null || true
@@ -1540,7 +954,7 @@ purge_removed() {
       rm -f -- "$line"
       info "removed $line"
     else
-      purge_keep "$line"
+      warn "retired by the hub but kept (unrecognized content): $line"
     fi
   done < "$manifest"
   if [ "$count" -gt 0 ] && [ "$mode" != "warn" ]; then
@@ -1549,11 +963,10 @@ purge_removed() {
   return 0
 }
 
-# purge_pristine <installed-path>: is the file byte-identical to a version shiploop shipped?
-# Consults templates/lib/mechanism-hashes.txt (entries keyed by the installed path). A symlink,
-# a missing manifest or a miss all mean "not provably unedited".
+# purge_pristine <installed-path>: are the bytes a copy the hub recorded? A symlink, a missing
+# record or a miss all mean "keep".
 purge_pristine() {
-  local file="$1" manifest="$T/lib/mechanism-hashes.txt" h
+  local file="$1" manifest="$T/migration/mechanism-hashes.txt" h
   [ -f "$file" ] && [ ! -L "$file" ] || return 1
   [ -f "$manifest" ] || return 1
   h="$(shasum -a 256 "$file" 2>/dev/null | cut -d' ' -f1)" || return 1
@@ -1561,38 +974,7 @@ purge_pristine() {
   grep -Fq "$h  $file" "$manifest"
 }
 
-purge_keep() {
-  KEPT_COUNT=$((KEPT_COUNT+1))
-  KEPT_LIST="${KEPT_LIST}${1}"$'\n'
-  KEPT_SUMMARY="${KEPT_SUMMARY}retired by the hub, kept because it carries local edits: ${1}"$'\n'
-  warn "retired by the hub but kept (local edits): $1"
-}
-
 # ── Verification ────────────────────────────────────────────────────────────
-
-# verify_relocations — warn about files the hub moved (from-path → to-path) but
-# the workspace still carries at the old path. Reads templates/lib/relocations.txt
-# (from<space>to per non-comment line); each entry that still exists at the OLD
-# path in the installed workspace becomes a warning. Non-fatal: relocated files
-# rarely BREAK anything (govern's test loop only picks up test-*.sh files under
-# the current path), but the old copy is a maintainability hazard.
-verify_relocations() {
-  local manifest="$T/lib/relocations.txt"
-  [ -f "$manifest" ] || return 0
-  log "verify: file relocations (workspace still carries files moved by the hub)"
-  local from to count=0
-  while IFS= read -r line || [ -n "$line" ]; do
-    line="${line%%#*}"; line="${line#"${line%%[![:space:]]*}"}"; line="${line%"${line##*[![:space:]]}"}"
-    [ -z "$line" ] && continue
-    from="${line%% *}"; to="${line##* }"
-    [ -n "$from" ] && [ -n "$to" ] || continue
-    if [ -e "$from" ]; then
-      warn "stale-relocated: $from → $to (delete $from; the hub moved it)"
-      count=$((count+1))
-    fi
-  done < "$manifest"
-  [ "$count" -eq 0 ] && info "no stale relocated files"
-}
 
 verify_scripts() {
   log "verify: bash -n over installed scripts"
@@ -1616,12 +998,10 @@ verify_scripts() {
 }
 
 # ── --diff-only mode ────────────────────────────────────────────────────────
-# Report per-component whether the installed files match the current templates,
-# without writing anything. Useful for a mid-bump adopter to see which
-# components are already in sync (skip re-running them) and which are behind.
-# Output: per component, prints "in-sync" (all installed files == template) or
-# "behind (N file(s) drift)" with a short per-file list. Exit 0 if nothing is
-# behind, exit 3 (drift) if anything is.
+# Report, without writing anything, whether the bootstrap resolver, the .githooks stubs and the
+# workflows match what the plugin ships, whether copied mechanism files still await the
+# migration, and what config the merge tier would add. Exit 0 if nothing is behind, exit 3 if
+# anything is.
 # config_drift_report — read-only report on the components that are NOT byte-comparable
 # (config + seeds). Deliberately does NOT set the exit-3 drift flag and does NOT gate the
 # version stamp: a customized CLAUDE.md or an operator-added npm script is a permanent,
@@ -1685,26 +1065,28 @@ config_drift_report() {
 }
 
 diff_only() {
-  local behind=0
-  # probe_files + the mechanism-component list are defined at top level so this
-  # report and the stamp gate (workspace_converged) share one source of truth.
-  for c in $MECH_COMPONENTS; do
-    local drift=0 details=""
-    while IFS=$'\t' read -r installed template; do
-      [ -n "$installed" ] || continue
-      if [ ! -f "$installed" ] || ! diff -q "$installed" "$template" >/dev/null 2>&1; then
-        drift=$((drift+1))
-        details+="$installed "
-      fi
-    done < <(probe_files "$c")
-    if [ "$drift" -eq 0 ]; then
-      log "$c: in-sync"
-    else
-      log "$c: behind ($drift file(s) drift)"
-      [ "$VERBOSE" -eq 1 ] && info "  $details"
+  local behind=0 drift=0 details="" installed expected line
+  while IFS=$'\t' read -r installed expected; do
+    [ -n "$installed" ] || continue
+    probe_current "$installed" "$expected" && continue
+    drift=$((drift+1)); details+="$installed "
+  done < <(probe_files)
+  if [ "$drift" -eq 0 ]; then
+    log "resolver, git hook stubs, workflows: in-sync"
+  else
+    log "resolver, git hook stubs, workflows: behind ($drift file(s))"
+    [ "$VERBOSE" -eq 1 ] && info "  $details"
+    behind=1
+  fi
+  if [ -f "$T/migration/migrate.sh" ]; then
+    line="$(bash "$T/migration/migrate.sh" --workspace-dir "$WORKSPACE_DIR" --check 2>/dev/null)" && rc=0 || rc=$?
+    if [ "$rc" -eq 3 ]; then
+      log "copied mechanism files: $line (templates/migration/migrate.sh --dry-run shows the plan)"
       behind=1
+    else
+      log "copied mechanism files: none"
     fi
-  done
+  fi
   config_drift_report
   local stamp="scripts/lib/.harness-version" workspace_v="unknown"
   if [ -f "$stamp" ]; then workspace_v="$(awk 'NF && $0 !~ /^#/ {print $1; exit}' "$stamp")"; fi
@@ -1725,7 +1107,6 @@ fi
 if [ "$VERIFY_ONLY" -eq 1 ]; then
   log "verify-only mode (no writes) — probing existing scaffold at $WORKSPACE_DIR"
   verify_scripts
-  verify_relocations
   purge_removed warn
   log "verify: standalone check complete"
   exit 0
@@ -1742,12 +1123,8 @@ purge_removed apply
 case "$COMPONENT" in
   all)
     component_workspace_sh
-    component_core_scripts
-    component_worktrees
-    component_govern
+    component_bootstrap
     component_githooks
-    component_project_commands
-    component_agents
     component_workflows
     component_seeds
     component_readme
@@ -1756,12 +1133,8 @@ case "$COMPONENT" in
     component_settings
     ;;
   workspace-sh)   component_workspace_sh ;;
-  core-scripts)   component_core_scripts ;;
-  worktrees)      component_worktrees ;;
-  govern)         component_govern ;;
+  bootstrap)      component_bootstrap ;;
   githooks)       component_githooks ;;
-  commands)       component_project_commands ;;
-  agents)         component_agents ;;
   workflows)      component_workflows ;;
   seeds)          component_seeds ;;
   readme)         component_readme ;;
@@ -1769,12 +1142,15 @@ case "$COMPONENT" in
   package-json)   component_package_json ;;
   settings)       component_settings ;;
   settings-merge) component_settings_merge ;;
-  # The merge-tier trio: additive, idempotent, never clobber operator content. These are
-  # what /shiploop:update runs so an EXISTING workspace converges on config too, not just
-  # on the byte-comparable mechanism scripts.
+  # The merge tier: additive, idempotent, never clobber operator content. config-merge is what
+  # /shiploop:update runs so an existing workspace converges on everything the plugin does not
+  # serve itself.
   package-json-merge) component_package_json_merge ;;
   workspace-sh-merge) component_workspace_sh_merge ;;
-  config-merge)   # convenience bundle: everything /update needs beyond MECH_COMPONENTS
+  config-merge)
+    component_bootstrap
+    component_githooks
+    component_workflows
     component_seeds
     component_readme
     component_gitignore
@@ -1782,17 +1158,11 @@ case "$COMPONENT" in
     component_workspace_sh_merge
     component_settings_merge
     ;;
-  stamp)          : ;;    # component_stamp runs below unconditionally
-  hooks)          # convenience: hooks-related bundle
-    component_core_scripts
-    component_settings
-    ;;
+  stamp)          : ;;    # component_stamp runs below
   *) die "unknown component: $COMPONENT" ;;
 esac
 
-# Update-channel stamp — written on every scaffold invocation so doctor / govern-
-# health can compare against the hub VERSION.
-mechanism_kept_summary
+# Update-channel stamp, which doctor compares against the plugin's VERSION.
 component_stamp
 
 # ── Optional git init + initial commit ──────────────────────────────────────
@@ -1834,14 +1204,14 @@ fi
 # the rollback point retires. Isolated in a subshell (source + set changes never
 # leak) and best-effort. worktree/new.sh re-runs the same installers per worktree.
 if [ "$SKIP_SUBREPO_HOOKS" -eq 0 ] && [ "$COMPONENT" = "all" ] \
-   && [ -f scripts/lib/workspace.sh ] && [ -f scripts/lib/githooks.sh ]; then
+   && [ -f scripts/lib/workspace.sh ] && [ -f "$T/lib/githooks.sh" ]; then
   log "propagating sub-repo commit hooks"
   (
     set +e
     # shellcheck disable=SC1091
     . scripts/lib/workspace.sh
     # shellcheck disable=SC1091
-    . scripts/lib/githooks.sh
+    . "$T/lib/githooks.sh"
     for _r in "${REPOS[@]}"; do
       [ -d "$META_ROOT/$_r/.git" ] || [ -f "$META_ROOT/$_r/.git" ] || continue
       if install_subrepo_attribution_hook "$META_ROOT" "$META_ROOT/$_r" >/dev/null 2>&1; then
@@ -1861,7 +1231,6 @@ fi
 # ── Verify (bash -n over the installed tree) ────────────────────────────────
 if [ "$DO_VERIFY" -eq 1 ]; then
   verify_scripts
-  verify_relocations
 fi
 
 log "scaffold: done (component=$COMPONENT workspace=$WORKSPACE_DIR)"

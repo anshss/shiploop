@@ -6,10 +6,17 @@ allowed-tools: Bash, Read, Edit, Write, Agent
 # /shiploop:compress
 
 > **The ONLY thing that compresses `CLAUDE.md`.** Nothing automatic ever edits that file.
-> `scripts/govern/claudemd-trim.sh` (operator-invoked, as `govern:trim`; `doctor` reports what it classifies)
+> `govern/claudemd-trim.sh` (operator-invoked, as `govern:trim`; `doctor` reports what it classifies)
 > detects and reports only (`trim: CLAUDE.md <size>/<budget> chars, <N> compression candidate(s)
-> - run /shiploop:compress`), and `scripts/govern/claudemd-trim.sh --apply <hash>` moves one
-> pre-approved block. Everything else happens here, with an operator watching.
+> - run /shiploop:compress`), and `bash scripts/lib/hub-resolve.sh --run govern/claudemd-trim.sh
+> --apply <hash>` moves one pre-approved block. Everything else happens here, with an operator watching.
+
+The rules-on-touch hook runs from the plugin. The file it runs (the plugin's, or this workspace's
+override of it) is:
+
+```bash
+ROT="$(bash -c 'source scripts/lib/hub-resolve.sh && shiploop_resolve "$PWD" hooks/rules-on-touch.sh')"
+```
 
 `CLAUDE.md` is re-sent to the model in full on every turn, so a rule that only matters while editing a
 shell script is charged to every session that never opens one. This command reduces that per-turn tax
@@ -18,7 +25,7 @@ shell script is charged to every session that never opens one. This command redu
 **The lever is delivery, not prose.** On the workspace this method came from, a wording-only pass over
 the whole file bought 759 chars (2.9%) because the file was already at its hand-compressed floor. The
 same file then dropped 26,511 -> 18,830 chars (-29%) with no rule removed, purely by moving
-mechanically-triggered rules into `scripts/rules-on-touch.sh`. Do not open this command by rewriting
+mechanically-triggered rules into the rules-on-touch hook. Do not open this command by rewriting
 sentences.
 
 **Sort by DETECTABILITY, never by frequency.** Frequency was tested as a sort key and rejected: a rule
@@ -58,7 +65,7 @@ Not just the proposed ones: every block in the file.
 
 1. **Automatic already** - a hook or a guard already enforces it and the resident prose merely
    restates it. This is the strongest cut: the rule is not moving, it is already mechanical.
-2. **Mechanically detectable trigger** - can become a pack in `scripts/rules-on-touch.sh`, keyed off
+2. **Mechanically detectable trigger** - can become a rules-on-touch pack, keyed off
    something readable from the tool call itself (a `*.sh` path, a `git` command, `gh pr`, a `VERSION`
    write, a path under `scripts/govern/`).
 3. **Pure judgment, no trigger** - **STAYS RESIDENT.** Name every one of these explicitly in your
@@ -71,7 +78,7 @@ For each candidate, grep the hook text AND `CLAUDE-APPENDIX.md` and confirm the 
 somewhere recoverable:
 
 ```bash
-grep -n "<distinctive token>" scripts/rules-on-touch.sh CLAUDE-APPENDIX.md
+grep -n "<distinctive token>" "$ROT" scripts/rules-on-touch.local.sh CLAUDE-APPENDIX.md
 ```
 
 If a rule has no long form anywhere, **write the long form first, in its own commit, then cut.**
@@ -89,13 +96,15 @@ a silently missing rule, which is worse than the noise.
 
 A rule that is specific to THIS workspace does not belong in the template. Put it in
 `scripts/rules-on-touch.local.sh` (`rules_local_triggers` + `rules_local_pack_text`), which the hook
-sources if present and `/shiploop:update` never overwrites.
+sources if present and nothing in shiploop ever writes. A rule for every workspace goes in the
+plugin's hook through a PR against the hub (an override of `hooks/rules-on-touch.sh` and
+`/shiploop:push`).
 
 ## Step 6 - Leave the one-line pack index in `CLAUDE.md`
 
 Load-bearing. Without it, a session on a turn where no pack fires does not know the rules exist:
 
-> **N rule packs are delivered JUST-IN-TIME by `scripts/rules-on-touch.sh` (PreToolUse), not resident
+> **N rule packs are delivered JUST-IN-TIME by the rules-on-touch hook (PreToolUse), not resident
 > here**: `shell` · `worklist` · ... They fire when you touch that surface, in workers too (a worker
 > loads this file, but not the appendix or a sub-repo's CLAUDE.md, and a pack carries text this file
 > does not). Assume they exist; read the script if you need one early.
@@ -114,7 +123,7 @@ core. Print `OK` or `LOST` per rule and require a final `ALL COVERED` line:
 ```bash
 lost=0
 while IFS= read -r tok; do
-  if grep -qF "$tok" scripts/rules-on-touch.sh CLAUDE-APPENDIX.md CLAUDE.md 2>/dev/null; then
+  if grep -qF "$tok" "$ROT" scripts/rules-on-touch.local.sh CLAUDE-APPENDIX.md CLAUDE.md 2>/dev/null; then
     printf 'OK   - %s\n' "$tok"
   else
     printf 'LOST - %s\n' "$tok"; lost=1
@@ -127,7 +136,7 @@ No `ALL COVERED` line means no commit.
 
 ## Step 8 - Run the hook against real recent traffic
 
-Replay actual recent tool calls through `scripts/rules-on-touch.sh` before shipping. All three known
+Replay actual recent tool calls through `"$ROT"` before shipping. All three known
 false-positive defenses were found this way and only this way:
 
 - Five packs fired on one call and buried the one that mattered -> a per-call cap of 2, and a pack the

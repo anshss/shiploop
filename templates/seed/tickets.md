@@ -8,7 +8,7 @@ Each ticket is its own numbered `## #N — Title` block. **Numbers are stable ID
 open** — never renumber an open ticket (in-flight PRs/commits reference it). Gaps from
 resolved-and-deleted tickets are expected. Numbering is **per-queue**: this file and the parked queue
 (`queue/tickets-parked.md`) are each their own serial `## #N` list. A new ticket's number comes from
-`scripts/govern/file-ticket.sh`: **the higher of this file's highest `## #N` and `governor/.ticket-seq`,
+`bash scripts/lib/hub-resolve.sh --run govern/file-ticket.sh`: **the higher of this file's highest `## #N` and `governor/.ticket-seq`,
 plus one**, allocated under a lock, so a resolved number never comes back. Edit a ticket's field with
 `npm run govern:ticket-set -- <N> <Label>` (the value on stdin): it takes the same lock, rewrites only
 that field of that ticket, and commits and pushes.
@@ -49,7 +49,7 @@ Any other retired field on an existing ticket reads as plain text.
 ---
 
 <!--
-Shape of a ticket (file one with scripts/govern/file-ticket.sh, which numbers it):
+Shape of a ticket (file one with `bash scripts/lib/hub-resolve.sh --run govern/file-ticket.sh`, which numbers it):
 
   ## #N — Title
 

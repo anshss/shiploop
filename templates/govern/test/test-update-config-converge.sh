@@ -18,15 +18,15 @@
 #      hub checkout has no usable history.
 #   6. seeds: a file with ONE byte appended to a known-pristine seed is NEVER
 #      touched — this is the critical safety invariant behind seed_pristine().
-#   7. settings-merge repairs a stale harness hook (wrong flags + wrong timeout) to
-#      canonical, while an operator hook whose command matches the same script
-#      NAME but lives OUTSIDE the workspace root is left byte-for-byte untouched
-#      (the contains($root) guard).
-#   8. gitignore merge is idempotent — second run is byte-identical and only ONE
-#      "shiploop scaffolded additions" banner ever appears.
-#   9. --diff-only exits 0 when the byte-comparable mechanism components are in
-#      sync even though config_drift_report has real (non-byte-comparable) drift
-#      to report — config drift must never flip the exit code.
+#   7. settings-merge writes and touches no hook entry: a copy-era entry, an operator entry and a
+#      same-named entry outside the workspace all stay byte-for-byte (the migration owns copy-era
+#      entries; the plugin registers shiploop's hooks).
+#   8. gitignore on an existing .gitignore appends nothing and names the template patterns it lacks
+#      (one may have been removed on purpose), and a second run is byte-identical.
+#   9. --diff-only exits 0 when the served-file probes are in sync even though
+#      config_drift_report has real (non-byte-comparable) drift to report — config
+#      drift must never flip the exit code.
+#  11. a full scaffold installs no agent definition (the plugin serves them).
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -171,68 +171,43 @@ bash "$SCAFFOLD" --workspace-dir "$W6" --templates "$TEMPLATES" \
 after_edit="$(cat "$W6/CLAUDE.md")"
 assert_eq "$after_edit" "$before_edit" "6. CRITICAL SAFETY: a seed with ONE unrecorded byte is left completely untouched by component_seeds"
 
-# ── 7. settings-merge: repair a stale harness hook; leave a same-named foreign hook alone ──
+# ── 7. settings-merge: no hook entry is written or touched ───────────────────
 W7="$ROOT/ws7"; mkdir -p "$W7/.claude"
 cat > "$W7/.claude/settings.json" <<EOF
 { "hooks": { "SessionStart": [ { "matcher": "*", "hooks": [
   { "type": "command", "command": "bash $W7/scripts/session-reconcile.sh --wrong-flag 2>/dev/null || true", "timeout": 999 },
-  { "type": "command", "command": "bash /opt/other-workspace/scripts/session-reconcile.sh --custom 2>/dev/null || true", "timeout": 5 }
+  { "type": "command", "command": "bash /opt/other-workspace/scripts/session-reconcile.sh --custom 2>/dev/null || true", "timeout": 5 },
+  { "type": "command", "command": "bash $W7/scripts/my-own-hook.sh", "timeout": 7 }
 ] } ] } }
 EOF
+hooks_before="$(jq -c '.hooks' "$W7/.claude/settings.json")"
 bash "$SCAFFOLD" --workspace-dir "$W7" --templates "$TEMPLATES" \
-  --component settings-merge --yes >/tmp/scaf-cfg-w7.log 2>&1
-rc=$?
-assert_eq "$rc" "0" "7. settings-merge exits 0"
-if jq empty "$W7/.claude/settings.json" >/dev/null 2>&1; then
-  printf 'ok   - 7. resulting settings.json is valid JSON\n'
-else
-  printf 'FAIL - 7. resulting settings.json is INVALID JSON\n'
-  ASSERT_FAILS=$((ASSERT_FAILS+1))
-fi
-canonical_cmd="bash $W7/scripts/session-reconcile.sh 2>/dev/null || true"
-repaired="$(jq -r --arg root "$W7" \
-  '.hooks.SessionStart[].hooks[] | select(.command | contains($root)) | select(.command | contains("session-reconcile.sh")) | .command' \
-  "$W7/.claude/settings.json")"
-assert_eq "$repaired" "$canonical_cmd" "7. stale in-workspace hook command repaired to canonical"
-repaired_timeout="$(jq -r --arg root "$W7" \
-  '.hooks.SessionStart[].hooks[] | select(.command | contains($root)) | select(.command | contains("session-reconcile.sh")) | .timeout' \
-  "$W7/.claude/settings.json")"
-assert_eq "$repaired_timeout" "15" "7. stale in-workspace hook timeout repaired to canonical"
-foreign_cmd="$(jq -r '.hooks.SessionStart[].hooks[] | select(.command | contains("/opt/other-workspace")) | .command' "$W7/.claude/settings.json")"
-assert_eq "$foreign_cmd" "bash /opt/other-workspace/scripts/session-reconcile.sh --custom 2>/dev/null || true" \
-  "7. same-named but OUT-OF-WORKSPACE operator hook command untouched"
-foreign_timeout="$(jq -r '.hooks.SessionStart[].hooks[] | select(.command | contains("/opt/other-workspace")) | .timeout' "$W7/.claude/settings.json")"
-assert_eq "$foreign_timeout" "5" "7. same-named but OUT-OF-WORKSPACE operator hook timeout untouched"
+  --component settings-merge --yes >"$ROOT/scaf-cfg-w7.log" 2>&1
+assert_eq "$?" "0" "7. settings-merge exits 0"
+assert_eq "$(jq -c '.hooks' "$W7/.claude/settings.json")" "$hooks_before" "7. the hook block is byte-for-byte unchanged"
+assert_eq "$(jq -r '.env.BASH_MAX_TIMEOUT_MS' "$W7/.claude/settings.json")" "3600000" "7. the missing env keys are still added"
 
-# ── 8. gitignore merge: idempotent, exactly ONE banner ──────────────────────
+# ── 8. gitignore on an existing file: nothing appended, the gap named ───────
 W8="$ROOT/ws8"; mkdir -p "$W8"
 echo "node_modules/" > "$W8/.gitignore"
-# An empty record: the update has offered nothing yet, so every template pattern is unrecorded.
-mkdir -p "$W8/scripts/lib"; : > "$W8/scripts/lib/.gitignore-applied"
 bash "$SCAFFOLD" --workspace-dir "$W8" --templates "$TEMPLATES" \
-  --component gitignore --yes >/tmp/scaf-cfg-w8.log 2>&1
-first_gi="$(cat "$W8/.gitignore")"
-banner_count_1=$(grep -c "shiploop scaffolded additions" "$W8/.gitignore")
-assert_eq "$banner_count_1" "1" "8. exactly one banner after first (appending) run"
-assert_eq "$(grep -cxF 'governor/agents/' "$W8/.gitignore")" "1" "8. the merged gitignore ignores the per-machine worker usage records"
-
+  --component gitignore --yes >"$ROOT/scaf-cfg-w8.log" 2>&1
+assert_eq "$(cat "$W8/.gitignore")" "node_modules/" "8. an existing .gitignore gets nothing appended"
+assert_contains "$(cat "$ROOT/scaf-cfg-w8.log")" "governor/agents/" "8. the run names a template pattern the file lacks"
 bash "$SCAFFOLD" --workspace-dir "$W8" --templates "$TEMPLATES" \
-  --component gitignore --yes >>/tmp/scaf-cfg-w8.log 2>&1
-second_gi="$(cat "$W8/.gitignore")"
-assert_eq "$second_gi" "$first_gi" "8. second run is byte-identical (idempotent)"
-banner_count_2=$(grep -c "shiploop scaffolded additions" "$W8/.gitignore")
-assert_eq "$banner_count_2" "1" "8. still exactly one banner after second (no-op) run"
+  --component gitignore --yes >>"$ROOT/scaf-cfg-w8.log" 2>&1
+assert_eq "$(cat "$W8/.gitignore")" "node_modules/" "8. second run is byte-identical (idempotent)"
 
 # ── 9. --diff-only: config drift reported, but exit code stays 0 ────────────
 W9="$ROOT/ws9"; mkdir -p "$W9"
 bash "$SCAFFOLD" --workspace-dir "$W9" --templates "$TEMPLATES" \
   --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "alpha" \
-  --worktree-base "$W9.wt" --yes >/tmp/scaf-cfg-w9.log 2>&1
-rm -f "$W9/README.md"        # config drift: README absent — NOT a MECH_COMPONENTS file
+  --worktree-base "$W9.wt" --yes >"$ROOT/scaf-cfg-w9.log" 2>&1
+rm -f "$W9/README.md"        # config drift: README absent — not a served-file probe
 out="$(bash "$SCAFFOLD" --workspace-dir "$W9" --templates "$TEMPLATES" --diff-only 2>&1)"; rc=$?
 assert_eq "$rc" "0" "9. --diff-only exit 0 even though config drift exists"
 assert_contains "$out" "README.md" "9. config drift report names README.md as absent"
-assert_not_contains "$out" "behind (" "9. no mechanism component reports drift"
+assert_not_contains "$out" "behind (" "9. no served-file probe reports drift"
 
 # ── 10. config_drift_report: a missing 'vf' package.json key is surfaced ────
 command -v jq >/dev/null 2>&1 && {
@@ -242,19 +217,8 @@ command -v jq >/dev/null 2>&1 && {
   assert_contains "$out10" "vf" "10. config drift report names 'vf' as a missing package.json script"
 }
 
-# ── 11. agents component: shipped subagent defs install to .claude/agents/ ──
-W11="$ROOT/ws11"; mkdir -p "$W11"
-bash "$SCAFFOLD" --workspace-dir "$W11" --templates "$TEMPLATES" \
-  --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "alpha" \
-  --worktree-base "$W11.wt" --component agents --yes >/tmp/scaf-cfg-w11.log 2>&1
-rc11=$?
-assert_eq "$rc11" "0" "11. --component agents exits 0"
-[ -f "$W11/.claude/agents/lookup.md" ] && printf 'ok   - 11. lookup.md installed\n' || \
-  { printf 'FAIL - 11. lookup.md missing\n'; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
-[ -f "$W11/.claude/agents/investigator.md" ] && printf 'ok   - 11. investigator.md installed\n' || \
-  { printf 'FAIL - 11. investigator.md missing\n'; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
-diff -q "$W11/.claude/agents/lookup.md" "$TEMPLATES/.claude/agents/lookup.md" >/dev/null 2>&1 && \
-  printf 'ok   - 11. installed lookup.md is byte-identical to the template\n' || \
-  { printf 'FAIL - 11. installed lookup.md differs from the template\n'; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
+# ── 11. a full scaffold installs no agent definition ─────────────────────────
+[ ! -e "$W9/.claude/agents" ] && printf 'ok   - 11. no .claude/agents/ in a fresh scaffold (the plugin serves the agents)\n' || \
+  { printf 'FAIL - 11. a fresh scaffold installed .claude/agents/\n'; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
 
 assert_done

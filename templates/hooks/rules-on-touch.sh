@@ -167,7 +167,7 @@ if [ "$tool_name" != "Bash" ]; then
     *.sh|*.bash) add_pack shell ;;
   esac
   case "$probe" in
-    */scripts/govern/*|scripts/govern/*|*/templates/govern/*|templates/govern/*) add_pack govern ;;
+    */scripts/govern/*|scripts/govern/*|*/templates/govern/*|templates/govern/*|*/.shiploop/overrides/govern/*|.shiploop/overrides/govern/*) add_pack govern ;;
   esac
   # Writing the VERSION file through the Write/Edit tool. The Bash side cannot
   # catch this one: `echo 1.2.0 > VERSION` and `printf ... > VERSION` both lead
@@ -273,7 +273,7 @@ EOF
 [RULES/worklist] Editing queue/tickets.md:
 - Work items only, one `## #N` each. Scope: this workspace's sub-repos and the harness, nothing external.
 - **Consolidate by default:** two tickets one worker would fix in one PR should have been one ticket.
-- **Numbering:** never hand-append a `## #N` block or hand-pick a number: file through `scripts/govern/file-ticket.sh`, whose allocator prints the number (max of live `## #N` headings and `governor/.ticket-seq`, +1, bookkeep-locked) and commits + pushes. The seq file is the high-water mark; the session-end lint flags a heading above it as a hand-mint. Numbers are never reused after resolve; gaps are expected; hub-space numbers never count. Blocks are NOT number-ordered.
+- **Numbering:** never hand-append a `## #N` block or hand-pick a number: file through `bash scripts/lib/hub-resolve.sh --run govern/file-ticket.sh`, whose allocator prints the number (max of live `## #N` headings and `governor/.ticket-seq`, +1, bookkeep-locked) and commits + pushes. The seq file is the high-water mark; the session-end lint flags a heading above it as a hand-mint. Numbers are never reused after resolve; gaps are expected; hub-space numbers never count. Blocks are NOT number-ordered.
 - **Editing a field:** `npm run govern:ticket-set -- <N> <Label>` with the value on stdin (label without bold or colon, e.g. `'Proposed solution'`). It takes the bookkeep lock, rewrites only that field of that ticket, checks the line delta, then commits and pushes. Never hand-edit or script a replace: labels like `**Done when:**` repeat across tickets, and an unlocked edit races a filing or a resolve.
 EOF
 ;;
@@ -302,7 +302,7 @@ EOF
 - **Never add a new `claude` flag to the dispatch path unguarded.** Gate it on a CACHED `--help` probe, never on a version compare (a version reports what shipped, not what this binary supports), give it an env kill switch, and expose a `_GOVERN_<X>_SUPPORTED` pre-seed seam so tests can skip the probe. An unbounded probe on the dispatch path is also a hang risk: bound it.
 - **`local x` (declared, unset) + `$x` under `set -u` is "unbound variable", and if it dies inside a `$(...)` feeding an assignment the WHOLE script exits silently.** Pre-initialize every flag-like local (`local seen=""`).
 - **BSD `tr -s '[:space:]' ' '` EATS the trailing newline**, so a `while read` fed by such a stage runs its body ZERO times, silently. Trim with `sed -E 's/^[[:space:]]+|[[:space:]]+$//g'` instead.
-- **Diff the workspace copy against the hub template before fixing a govern-script defect** (`bash scripts/govern/sync-templates.sh --check`). The bug is often already fixed upstream, and a local-only fix silently forks the fleet.
+- **A governor script is served from the plugin: change it as an override, never in the plugin's copy.** Copy the plugin's file to `.shiploop/overrides/<path>` (its path under the plugin's templates/), edit it there (it is served from then on), and send it upstream with `/shiploop:push`. A plugin update replaces the plugin's copy, and a local-only fix silently forks the fleet.
 EOF
 ;;
     *)

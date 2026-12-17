@@ -59,8 +59,8 @@ is not a detached process making its own connection.
 - `improvements.md` and `decisions-log.md` are no longer seeded on a fresh scaffold (#301: nothing
   in the hub reads or writes either). A copy an existing workspace holds is workspace-owned and
   stays: operator-maintained notes, no automated pipeline writes to them.
-- `scripts/govern/*.sh`: the mechanism (gate / dispatch-packet / ship / await-ci / merge /
-  land-resolution / escalation lifecycle).
+- `govern/*.sh` (served from the plugin): the mechanism (gate / dispatch-packet / ship / await-ci /
+  merge / land-resolution / escalation lifecycle).
 - `queue/tickets-parked.md` — manual defer queue the governor ignores. A `defer` escalation answer
   auto-migrates a ticket here.
 - `claudemd-trim-proposals.md`: ranked, classified CLAUDE.md compression candidates awaiting your verdict (output;
@@ -128,7 +128,7 @@ Backward compat: a workspace.sh predating this knob has no `GOVERN_AUTONOMY` lin
   family) the model is not chosen per dispatch at all. The agent type is the role (`worker` for a
   first attempt, `worker-retry` for the retry, `lookup`, `investigator`) and the plugin's
   model-router mod hands each spawn the model the family's profile assigns to that role
-  (`scripts/lib/model-profiles/<family>.conf`). `govern:dispatch` takes `--role <worker|worker-retry>`
+  (the plugin's `templates/lib/model-profiles/<family>.conf`). `govern:dispatch` takes `--role <worker|worker-retry>`
   instead of `--model`, and the ceiling reads the profile's
   `TIER_ORDER` instead of the Claude ladder. With the variable unset none of this is read.
 
@@ -186,34 +186,6 @@ files an escalation and stops re-spawning that ONE ticket rather than retrying i
   `GOVERN_WORKER_SILENCE_GRACE_S`) or repeats the same failing Bash command (`GOVERN_WORKER_REPEAT_N`).
   The advisor can `SendMessage`, `TaskStop` or leave it. These alerts also cover Claude Code's built-in
   agent types, which carry no turn limit.
-## Upstream-drift pre-gate (`GOVERN_PREGATE_DRIFT`, default `1` = on)
-
-If your workspace dogfoods this harness as one of its own sub-repos, a mechanism script under
-`scripts/govern/` has a counterpart in the hub `templates/` — and another fleet may have already
-ported the fix a ticket is asking for *up*. Nothing used to enforce the "diff the workspace copy
-against the hub template first" rule, so a worker could spend a whole session re-deriving a fix that
-was one `/shiploop:update` away. `lib/pregate.sh` closes that with pure file/git reads before the
-worker is spawned — no LLM call, no network, no writes.
-
-- **The direction test.** `live != template` alone would fire on every unported *local* improvement.
-  `sync-templates.sh --paths` already lists the mirrored files this workspace changed since the sync
-  marker, i.e. unported local work. Differs **and** in `--paths` → we moved → spawn. Differs and
-  **not** in `--paths` → the hub moved → surface it.
-- **It can never resolve a ticket.** Its only outcome is park + escalate ("port the hub diff down"),
-  strictly weaker than what a worker could have done. The operator decides whether the hub version
-  actually covers the ticket.
-- **Fail-open everywhere.** Missing marker, missing `sync-templates.sh`, unparseable `Where:`,
-  unmirrored path, any ambiguity → emit nothing → spawn exactly as before. A false negative costs one
-  session; a false positive would silently stall a real ticket.
-- **Narrow by construction.** Only literal, glob-free paths under `GOVERN_PREGATE_PREFIXES`
-  (`scripts/ governor/ .githooks/ .claude/commands/`) are even considered, so a product-repo ticket
-  can't trip it. It runs on named dispatch too: "another fleet already shipped this exact fix" is
-  worth the same zero-cost check whoever picked the ticket, and its only outcome is park + escalate,
-  never a resolve.
-
-Codemod auto-detection is deliberately **not** implemented: a false positive that "resolves" a ticket
-without fixing it is far worse than a missed opportunity, and no narrow, safe detector was found.
-
 ## Batching several tickets into one worker
 
 Exploration is the dominant cost of a resolved ticket (~98% cacheRead): two tickets that touch the
@@ -352,8 +324,8 @@ the type runs on the profile's model for its role, capped at the session's own m
   through the system. Contract: verdict first, evidence after as `file:line` references, max 30
   lines, no file dumps.
 
-All three are copy-only templates (`templates/.claude/agents/*.md`), installed by `scaffold.sh
---component agents` on fresh scaffold and on `/shiploop:update`; they are not workspace-customized.
+All of them are served by the plugin (`templates/.claude/agents/*.md`, listed in the plugin
+manifest, named `shiploop:<name>`); a workspace holds no copy.
 
 ## Constraints to respect
 - Workers never write `queue/tickets.md` — `land-resolution.sh` does, in the main checkout.

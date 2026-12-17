@@ -6,8 +6,9 @@
 #      and output ratios agree within 10%, all three when they do not, none for an unpriced model);
 #      then the operator's /model hint. A profile with no prices prints two lines;
 #   2. with no profile, an unreadable profile or a name that is no plain name it prints nothing;
-#   3. a scaffolded workspace installs the hook, wires it at SessionStart, and installs the
-#      investigator-retry agent definition.
+#   3. the plugin wires the hook at SessionStart and serves the investigator-retry agent; a
+#      scaffolded workspace copies neither and registers no hook, and the served hook prints the
+#      family line there.
 # Asserts on the hub's templates and scaffold.sh, so it runs only from a hub checkout
 # (tools/hub-context-tests.txt).
 set -uo pipefail
@@ -63,20 +64,12 @@ assert_eq "$(run SHIPLOOP_MODEL_PROFILE=../etc)" "" "2. a name that is not a pla
 S="$ROOT/ws"; mkdir -p "$S"
 scaf() { bash "$HUB/scaffold.sh" --workspace-dir "$S" --templates "$HUB/templates" --pm npm --org testorg \
   --repos "alpha::echo alpha" --merge-allowlist "" --worktree-base "$S.wt" --component "$1" --yes >"$ROOT/scaf.log" 2>&1; }
-scaf core-scripts; assert_eq "$?" "0" "3. --component core-scripts exits 0"
-[ -f "$S/scripts/model-family-line.sh" ] && printf 'ok   - 3. the hook is installed to scripts/\n' || { echo "FAIL - 3. the hook is installed to scripts/"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
-scaf agents; assert_eq "$?" "0" "3. --component agents exits 0"
-[ -f "$S/.claude/agents/investigator-retry.md" ] && printf 'ok   - 3. investigator-retry.md is installed\n' || { echo "FAIL - 3. investigator-retry.md is installed"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
-scaf settings; assert_eq "$?" "0" "3. --component settings exits 0"
-assert_contains "$(jq -r '[.hooks.SessionStart[].hooks[].command] | join("\n")' "$S/.claude/settings.json")" "bash $S/scripts/model-family-line.sh 2>/dev/null || true" "3. the hook is wired at SessionStart"
-W2="$ROOT/ws2"; mkdir -p "$W2/.claude"
-printf '{ "hooks": { "SessionStart": [ { "matcher": "*", "hooks": [ { "type": "command", "command": "bash %s/scripts/session-reconcile.sh 2>/dev/null || true", "timeout": 15 } ] } ] } }\n' "$W2" > "$W2/.claude/settings.json"
-bash "$HUB/scaffold.sh" --workspace-dir "$W2" --templates "$HUB/templates" --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" --worktree-base "$W2.wt" --component settings-merge >"$ROOT/scaf2.log" 2>&1
-assert_eq "$?" "0" "3. settings-merge exits 0"
-assert_contains "$(jq -r '[.hooks.SessionStart[].hooks[].command] | join("\n")' "$W2/.claude/settings.json")" "model-family-line.sh" "3. settings-merge wires the hook into an existing file"
-if [ -f "$S/scripts/govern/lib/common.sh" ] || scaf govern; then
-  mkdir -p "$S/scripts/lib/model-profiles"; cp "$HUB/templates/lib/model-profiles/"*.conf "$S/scripts/lib/model-profiles/"
-  assert_contains "$(env -u GOVERN_WS_ROOT SHIPLOOP_MODEL_PROFILE=glm bash "$S/scripts/model-family-line.sh")" "Model family: glm." "3. the installed hook prints the family line under the glm profile"
-  assert_eq "$(env -u GOVERN_WS_ROOT -u SHIPLOOP_MODEL_PROFILE bash "$S/scripts/model-family-line.sh")" "" "3. ...and nothing without a profile"
-fi
+assert_contains "$(jq -r '[.hooks.SessionStart[].hooks[].command] | join("\n")' "$HUB/hooks/hooks.json")" "--hook hooks/model-family-line.sh 2>/dev/null || true" "3. the plugin wires the hook at SessionStart"
+assert_contains "$(jq -r '.agents | join(",")' "$HUB/.claude-plugin/plugin.json")" "investigator-retry.md" "3. the plugin serves the investigator-retry agent"
+scaf all; assert_eq "$?" "0" "3. a full scaffold exits 0"
+[ ! -e "$S/scripts/model-family-line.sh" ] && [ ! -e "$S/.claude/agents/investigator-retry.md" ] && printf 'ok   - 3. the scaffold copies neither the hook nor the agent\n' || { echo "FAIL - 3. the scaffold copies neither the hook nor the agent"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
+assert_eq "$(jq -r '.hooks // {} | length' "$S/.claude/settings.json")" "0" "3. the scaffolded settings.json registers no hook"
+MF="$(jq -r '[.hooks.SessionStart[].hooks[].command | select(test("model-family-line"))][0]' "$HUB/hooks/hooks.json")"
+assert_contains "$(cd "$S" && env -u GOVERN_WS_ROOT -u SHIPLOOP_PLUGIN_ROOT CLAUDE_PLUGIN_ROOT="$HUB" SHIPLOOP_MODEL_PROFILE=glm bash -c "$MF" </dev/null)" "Model family: glm." "3. the served hook prints the family line under the glm profile"
+assert_eq "$(cd "$S" && env -u GOVERN_WS_ROOT -u SHIPLOOP_PLUGIN_ROOT -u SHIPLOOP_MODEL_PROFILE CLAUDE_PLUGIN_ROOT="$HUB" bash -c "$MF" </dev/null)" "" "3. ...and nothing without a profile"
 assert_done

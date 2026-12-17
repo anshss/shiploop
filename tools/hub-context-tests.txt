@@ -34,16 +34,14 @@ test-scaffold-bg-wait-settings
 test-wrap-in-place
 test-vocab-worker-pairing
 test-recursive-grep-doctrine
-test-mechanism-local-edits
-test-update-keeps-local-hooks-and-ignores
 test-update-run-probe
 test-pipefail-shape-guard
 test-model-router
 test-model-family-line
 test-child-usage-line
 test-launcher-setup
-test-scaffold-retired-hooks
 test-fleet-monitor-stuck
 test-retry-agents-generated
 test-override-lifecycle
 test-plugin-serving
+test-migrate-off-copies

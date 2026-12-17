@@ -1,8 +1,8 @@
 # Configuration
 
 Every knob shiploop reads lives in one file: `templates/lib/workspace.sh` in this hub repo, seeded
-into each workspace as `scripts/lib/workspace.sh` by `/shiploop:setup` and refreshed (never
-clobbered) by `/shiploop:update`. Advanced lanes that change dispatch behaviour ship **off** so a
+into each workspace as `scripts/lib/workspace.sh` by `/shiploop:setup`; `/shiploop:update` appends a
+knob the workspace lacks and never rewrites one it has. Advanced lanes that change dispatch behaviour ship **off** so a
 fresh install is inert until you opt in.
 
 | Knob | Default | Turns on |
@@ -103,8 +103,11 @@ workspace lacks into every fleet on update, and each of these is a per-workspace
 
 ### Where the mechanism is served from
 
-Hooks and the harness npm scripts are served from the plugin through `lib/hub-resolve.sh`. Two
-things change where a file comes from:
+Every hook, npm script and git hook is served from the plugin through `lib/hub-resolve.sh`; the
+workspace holds no copy (a workspace scaffolded before that sheds its copies once through
+`templates/migration/migrate.sh`, which parks an edited copy in `.shiploop/overrides-pending/<path>`,
+served by nothing until the operator moves it to `.shiploop/overrides/`). Two things change where a
+file comes from:
 
 | Knob | Default | Effect |
 |---|---|---|

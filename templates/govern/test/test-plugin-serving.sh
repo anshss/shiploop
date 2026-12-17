@@ -2,11 +2,12 @@
 # The plugin serves shiploop's hooks and scripts through templates/lib/hub-resolve.sh.
 #
 # Contract:
-#   1. hooks/hooks.json carries the same hooks the scaffolded settings.json registers: per event,
-#      the same matcher, script, timeout and `2>/dev/null || true` wrapping (Stop and TeammateIdle
-#      unwrapped), every one through `hub-resolve.sh --hook`.
+#   1. hooks/hooks.json registers all 16 shiploop hooks, every one through `hub-resolve.sh --hook`,
+#      and a scaffolded settings.json registers none; every hook the plugin serves is one the
+#      migration (templates/migration/migrate.sh) strips from a copy-era settings.json.
 #   2. Outside a shiploop workspace every plugin hook exits 0 with no output.
-#   3. In a scaffolded workspace whose settings.json still registers a hook's copy, the plugin's
+#   3. In a workspace whose settings.json still registers a hook's copy (as scaffolds through 1.20.53
+#      did), the plugin's
 #      hook stays silent; once the entry is gone, the plugin's hook runs, from the plugin (the
 #      workspace copy deleted).
 #   4. An override (<ws>/.shiploop/overrides/<path>) takes precedence over the plugin file, for a
@@ -56,15 +57,18 @@ runhook() {
     | ( cd "$d" && env CLAUDE_PLUGIN_ROOT="$HUB" "$@" bash -c "$c" 2>/dev/null )
 }
 
-# ── 1. hooks.json mirrors the scaffolded settings ───────────────────────────────────────────
-norm_settings="$(jq -r '.hooks | to_entries[] | .key as $e | .value[] | .matcher as $m | .hooks[]
-  | [$e, $m, (.command | capture("scripts/(?<s>[^ ]+\\.sh)").s), (.timeout|tostring), (if (.command|test("\\|\\| true$")) then "wrapped" else "bare" end)] | @tsv' \
-  "$WS/.claude/settings.json" | LC_ALL=C sort)"
+# ── 1. hooks.json is the one registration ───────────────────────────────────────────────────
 norm_plugin="$(jq -r '.hooks | to_entries[] | .key as $e | .value[] | .matcher as $m | .hooks[]
   | [$e, $m, (.command | capture("--hook (?<p>[^ ]+)").p | sub("^hooks/"; "")), (.timeout|tostring), (if (.command|test("\\|\\| true$")) then "wrapped" else "bare" end)] | @tsv' \
   "$HUB/hooks/hooks.json" | LC_ALL=C sort)"
 assert_eq "$(printf '%s\n' "$norm_plugin" | wc -l | tr -d ' ')" "16" "1. hooks.json registers 16 hook entries"
-assert_eq "$norm_plugin" "$norm_settings" "1. every event, matcher, script, timeout and wrapping matches the scaffolded settings.json"
+assert_eq "$(jq -r '.hooks // {} | length' "$WS/.claude/settings.json")" "0" "1. a scaffolded settings.json registers no hook entry"
+our="$(sed -n "s/^OUR_HOOKS='\(.*\)'\$/\1/p" "$HUB/templates/migration/migrate.sh")"
+unstripped=""
+while IFS=$'\t' read -r _e _m script _t _w; do
+  case "|$our|" in *"|${script%.sh}|"*) ;; *) unstripped="$unstripped $script" ;; esac
+done <<< "$norm_plugin"
+assert_eq "$unstripped" "" "1. every hook the plugin serves is one the migration strips from a copy-era settings.json"
 assert_eq "$(jq -r '[.hooks[][].hooks[].command | select(test("hub-resolve.sh\" --hook ") | not)] | length' "$HUB/hooks/hooks.json")" "0" \
   "1. every plugin hook runs through hub-resolve.sh --hook"
 assert_contains "$(jq -c '.modules' "$HUB/hooks/hooks.json")" "model-router.js" "1. the router module still sits beside the hooks"
@@ -86,6 +90,17 @@ The digest prints this line when the hook runs.
 EOF
 LD="$(hookcmd SessionStart hooks/learnings-digest.sh)"
 SW="$(hookcmd Stop hooks/ticket-sweep-reminder.sh)"
+# A copy-era workspace: the two hooks copied in and registered by workspace path, as scaffolds
+# through 1.20.53 wrote them.
+cp "$HUB/templates/hooks/learnings-digest.sh" "$HUB/templates/hooks/ticket-sweep-reminder.sh" "$WS/scripts/"
+mkdir -p "$WS/scripts/govern/lib"
+cp "$HUB/templates/govern/lib/tickets.sh" "$HUB/templates/govern/lib/common.sh" "$WS/scripts/govern/lib/"
+cp "$HUB/templates/govern/lint-tickets.sh" "$WS/scripts/govern/"
+for l in workspace-lib session-state run-probe; do cp "$HUB/templates/lib/$l.sh" "$WS/scripts/lib/"; done
+jq --arg ld "bash $WS/scripts/learnings-digest.sh 2>/dev/null || true" --arg sw "bash $WS/scripts/ticket-sweep-reminder.sh" \
+  '.hooks = {SessionStart: [{matcher: "*", hooks: [{type: "command", command: $ld, timeout: 10}]}],
+             Stop: [{matcher: "*", hooks: [{type: "command", command: $sw, timeout: 15}]}]}' \
+  "$WS/.claude/settings.json" > "$T/s.json" && mv "$T/s.json" "$WS/.claude/settings.json"
 assert_contains "$LD" "learnings-digest.sh" "3. fixture: hooks.json names the digest hook"
 assert_eq "$(runhook "$WS/api" "$LD")" "" "3. settings.json still registers learnings-digest.sh: the plugin's copy stays silent"
 

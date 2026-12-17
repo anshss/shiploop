@@ -4,20 +4,14 @@ allowed-tools: Bash, Read
 ---
 # /shiploop:validated
 
-> **Defer to the workspace-local copy.** If the current workspace has installed its own
-> `.claude/commands/validated.md` (every scaffolded shiploop workspace at 1.19.2+ does), follow THAT
-> copy: it is pinned to the workspace's harness version and its `scripts/govern/validation-record.sh`.
-> This global copy is the fallback for a workspace that predates the extracted sink writer; the
-> playbook below is identical in shape, but always run the workspace's own script, never a hub path.
-
-
 Record a ticket as validated: write the durable, git-tracked evidence summary at
 `.claude/shiploop/validation/ticket-<N>-<slug>.md` so this session's proof survives after the ticket
 block is gone. `$ARGUMENTS` is the ticket number `<N>` (optionally followed by free-text context,
-e.g. `/validated 94 the restore round-tripped clean`).
+e.g. `/shiploop:validated 94 the restore round-tripped clean`).
 
 **Load-bearing division of labor:** you gather and state the evidence; the write itself goes through
-`scripts/govern/validation-record.sh`, the SAME script the governor's resolve path calls on a
+`govern/validation-record.sh` (the workspace's `validation:record` npm script runs it through the
+resolver), the SAME script the governor's resolve path calls on a
 passing autonomous validation. This command is the interactive twin: before it existed, a
 ticket you validated BY HAND in a live session recorded nothing durable, since only a
 governor-dispatched resolve ever populated the committed sink founder-os context cites as proof.
@@ -45,7 +39,7 @@ misrepresent what happened. Go run the thing first, or leave the ticket unvalida
    scratch file and pass `--evidence-file` instead of trying to cram it into one shell argument.
 5. **Call the script**:
    ```bash
-   bash scripts/govern/validation-record.sh \
+   bash scripts/lib/hub-resolve.sh --run govern/validation-record.sh \
      --ticket <N> --title "<title>" \
      --evidence "<what you actually observed, PASS/FAIL and all>" \
      --pr <repo>#<number> \

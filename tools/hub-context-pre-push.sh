@@ -16,8 +16,8 @@
 # picks the scope:
 #   - doc-only push (every changed path is a *.md or VERSION): run the doc-guard subset listed in
 #     tools/hub-context-doc-tests.txt (cheap vocab guards, the exact defect class of a prose
-#     regression), plus tools/check-version-consistency.sh when VERSION or CHANGELOG.md changed
-#     (a manifest rollback breaks it and costs well under a second);
+#     regression). Version consistency is not checked here: make-release.sh checks it before it
+#     commits a release, and CI checks it on every push;
 #   - any other gated push (templates/, tools/, commands/, ... changed): structural, rare, worth
 #     the full list.
 # Tests run from THIS checkout (the script's own root), so the list's $DIR/../../.. hub
@@ -132,33 +132,7 @@ if [ "$doc_only" = "1" ]; then
     quarantined+=("$q")
   done < "$doc_list"
 
-  # A VERSION/CHANGELOG rollback is a doc-path push too, and tools/check-version-consistency.sh
-  # rejects it in well under a second. Missing tool: nothing to run.
-  version_rc=0
-  if [ "${1:-}" != "--run-doc-checks" ]; then
-    for p in "${all_paths[@]}"; do
-      case "$p" in
-        VERSION|*/VERSION|CHANGELOG.md|*/CHANGELOG.md)
-          if [ -f "$root/tools/check-version-consistency.sh" ]; then
-            bash "$root/tools/check-version-consistency.sh" >/tmp/hub-pre-push-version.log 2>&1 \
-              || version_rc=$?
-          fi
-          break ;;
-      esac
-    done
-  else
-    if [ -f "$root/tools/check-version-consistency.sh" ]; then
-      bash "$root/tools/check-version-consistency.sh" >/tmp/hub-pre-push-version.log 2>&1 \
-        || version_rc=$?
-    fi
-  fi
-  if [ "$version_rc" != "0" ]; then
-    echo "pre-push: tools/check-version-consistency.sh FAILED (exit $version_rc)" >&2
-    sed 's/^/    /' /tmp/hub-pre-push-version.log >&2
-    rc_all=1
-  else
-    rc_all=0
-  fi
+  rc_all=0
 else
   # ── Structural push: the full list ──
   names=()
