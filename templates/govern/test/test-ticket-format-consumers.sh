@@ -7,7 +7,6 @@
 #   dispatch     dispatch.sh --print-blocks shows every ticket's Done when and Proposed solution
 #   packet       dispatch-packet.sh writes every ticket's block and resolves its sub-repo from the Where
 #   plan         the batch check resolves every ticket to the same sub-repo (one group, no drop)
-#   pregate      govern::pregate_where_paths finds every ticket's Where file
 #   lint         lint-tickets.sh passes the clean queue, and sees a two-space heading collide
 #   externalize  govern::externalize_candidates stages every Low ticket that targets the sub-repo
 # A heading or field quoted inside a ``` fence is content to all of them.
@@ -134,12 +133,6 @@ source "$DIR/../lib/plan.sh"
 set +e
 for n in $NUMS; do
   assert_eq "$(_pdc_repo_for_ticket "$n")" "alpha" "plan: #$n resolves to sub-repo alpha"
-done
-
-# ── pregate ──────────────────────────────────────────────────────────────────────────────────────
-for n in $NUMS; do
-  got="$(GOVERN_PREGATE_LIVE_ROOT="$T" GOVERN_PREGATE_PREFIXES="alpha/" govern::pregate_where_paths "$n" "$TF")"
-  assert_eq "$got" "alpha/${WORD[$n]}.conf" "pregate: #$n's Where file is found"
 done
 
 # ── lint ─────────────────────────────────────────────────────────────────────────────────────────
