@@ -10,7 +10,7 @@ Thanks for looking. This repo is unusual: it is the template source for an auton
 - `templates/lib/hub-resolve.sh`: the runner every plugin hook (`hooks/hooks.json`) and every workspace npm script calls through. A served script gets `GOVERN_WS_ROOT` (the workspace) and `SHIPLOOP_PLUGIN_ROOT` (the plugin) exported, and finds its sibling mechanism files beside itself: never look a mechanism file up under `<workspace>/scripts/`, which a migrated workspace no longer has.
 - `templates/migration/`: the one-time migration that moves a workspace scaffolded through 1.20.53 off its copied mechanism files (`migrate.sh`, run by `/shiploop:update`), and its three FROZEN inputs (`mechanism-hashes.txt`, `retired-paths.txt`, `helper-hashes.txt`). Nothing regenerates or CI-checks them; never edit them.
 - `templates/govern/` — governor driver, ticket selector, merge-PR, escalations.
-- `templates/govern/test/`: 160 hermetic bash tests locking governor invariants.
+- `templates/govern/test/`: hermetic bash tests locking governor invariants.
 - `templates/githooks/`, `templates/hooks/` — enforced git hooks and Claude Code hooks.
 - `.github/workflows/ci.yml`: lint, manifest validation, and the scaffold-and-test job that runs the govern tests against a freshly-scaffolded workspace on every PR (the 15 hub-context tests listed in `tools/hub-context-tests.txt` skip there and run in their own job).
 
@@ -38,6 +38,10 @@ There is no dev server; everything is bash. The realistic dev loop:
      --worktree-base "$WS.wt" \
      --git-init --verify --yes
    ```
+   This scaffolds the thin profile, a new user's default; add `--profile full` for the full one. The
+   suite pins `SHIPLOOP_PROFILE=full` in `templates/govern/test/assert.sh`, so it asserts each
+   mechanism's own behavior under either scaffold; the profile's own behavior is
+   `test-install-profile` and `test-thin-scaffold`.
 
 2. A scaffolded workspace holds no mechanism files and no tests, but every test reaches the script under test by its installed path (`$DIR/../<x>.sh`). `tools/suite-workspace.sh` lays the plugin's mechanism tree and the suite out in the workspace that way (test tooling only, exactly what the CI `scaffold-and-test` job runs), then `tools/run-suite.sh`, the same runner CI's shard job calls, runs it with the ONE definition of the run order (slow-tests-first hint, coverage assertion, shard selection):
    ```bash

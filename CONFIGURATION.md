@@ -5,6 +5,57 @@ into each workspace as `scripts/lib/workspace.sh` by `/shiploop:setup`; `/shiplo
 knob the workspace lacks and never rewrites one it has. Advanced lanes that change dispatch behaviour ship **off** so a
 fresh install is inert until you opt in.
 
+## Install profile and component switches
+
+`SHIPLOOP_PROFILE` picks which shiploop components run in a workspace, and each component's switch
+overrides it. A new install writes `SHIPLOOP_PROFILE="thin"`; a `workspace.sh` with no profile line
+is `full`, so every workspace scaffolded before profiles runs as it did. `templates/lib/profile.sh`
+holds the table below; the hook runner (`lib/hub-resolve.sh`) and `lib/workspace-lib.sh` resolve it
+for every hook and script, and a hook whose component is off exits before it starts. `npm run doctor`
+prints what is on.
+
+Each switch resolves, in order: a non-empty value in the environment (a `settings.json` `env` block,
+the shell), then a literal assignment in `workspace.sh` (`export SHIPLOOP_ROUTER_POSTURE=1`; the
+commented lines `workspace.sh` ships are the list), then the profile's default. The
+`KNOB="${KNOB:-default}"` lines `workspace.sh` carries for the `GOVERN_*` knobs below are the
+template's defaults, not a choice, so they never beat the profile. `/shiploop:update` never writes
+or changes the profile line.
+
+| Component | Switch | thin | full | What it covers |
+|---|---|---|---|---|
+| Worktrees | `SHIPLOOP_WORKTREES` | on | on | `worktree:new/rm/reap/status`, port slots, the SessionEnd cleanup hook |
+| Learnings digest | `SHIPLOOP_LEARNINGS` | on | on | the newest `learnings.md` entries at session start |
+| Ability habit | `SHIPLOOP_ABILITY_HABIT` | on | on | one `[ABILITY]` note per session when the same command runs `SHIPLOOP_ABILITY_REPEAT` times (default 3) or the same file is edited `SHIPLOOP_ABILITY_EDITS` times (default 6); the first session after setup is asked to offer one repeated action as a script or skill; doctor lists the workspace's own scripts, skills and commands nothing calls and no transcript ever shows in use. Never blocks |
+| Model profiles | `SHIPLOOP_MODEL_PROFILE` | on | on | unset = passthrough (see Model choice) |
+| Child-usage line | `GOVERN_CHILD_USAGE_LINE` | on | on | a fact line after each subagent |
+| Background-task hold | `GOVERN_BG_LEDGER`, `GOVERN_BG_WAIT_GUARD` | on | on | the ledger, and the hold that stops a child ending with tasks running |
+| Workers | `SHIPLOOP_WORKERS` | on | on | filing, `ticket-set`, lint; dispatch, gates, packets; the worker agents; resolve/ship/merge; report capture; the one deny (a worker spawning a worker) |
+| Router posture | `SHIPLOOP_ROUTER_POSTURE` | off | on | the reminder banner and the guard's nudges (fan-out count, ticket-route line, verify-filter, inline work) |
+| Stop bookkeeping | `SHIPLOOP_STOP_BOOKKEEPING` | off | on | the end-of-turn reconcile prompt (`ticket-sweep-reminder.sh`) |
+| Rule packs by hook | `GOVERN_RULES_ON_TOUCH` | off | on | `rules-on-touch.sh`. A thin install carries the path packs as native `.claude/rules/shiploop-*.md` instead; with both, the hook leaves a path pack to its native copy |
+| Steer report | `SHIPLOOP_STEER_REPORT` | off | on | `advisor-steer-guard.sh`, a fact line per message the advisor sends a worker |
+| Escalations | `GOVERN_SESSION_RECONCILE` | off | on | the SessionStart reconcile, escalation emit/apply, the stale-queue warning; off, a gate that would file an escalation logs it instead |
+| Lesson pipeline | `SHIPLOOP_LESSONS` | off | on | a report's root `lessonPatch` routed into `CLAUDE.md` at resolve; off, resolve prints it |
+| Main-checkout check | `SHIPLOOP_MAIN_CHECK` | off | on | the SessionStart warning when the main checkout leaves its default branch |
+| Post-merge gate | `GOVERN_POST_MERGE_GATE` | off | as configured | the merged-main check at resolve |
+| Externalize lane | `GOVERN_EXTERNALIZE_LANE` | off | as configured | the public-issue lane |
+| Worktree bootstrap | the file `scripts/lib/worktree-bootstrap.sh` | absent | as configured | absent, `worktree:new` prints each repo's install command and how to make it automatic |
+| Starter pack: incident response | `SHIPLOOP_PACK_INCIDENT_RESPONSE` | off | off | the `incident-response` skill and its cases file |
+| Starter pack: why-failed | `SHIPLOOP_PACK_WHY_FAILED` | off | off | `/why-failed` and `npm run why-failed` (`WHY_FAILED_GH` overrides the gh binary) |
+| Starter pack: deploy drift | `SHIPLOOP_PACK_DEPLOY_DRIFT` | off | off | `npm run deploy-drift` and `scripts/deploy-drift.conf` (`DEPLOY_DRIFT_CONF` and `DEPLOY_DRIFT_TIMEOUT_S`, default 20, override) |
+
+A starter pack installs on the next `/shiploop:update` after its switch is set (`scaffold.sh
+--component packs` does it alone): its files are copied in when absent and its npm script added;
+switched off, its unedited files and its npm script leave. Its scripts run from the plugin.
+
+Always on, no switch: locks, the hook runner, `doctor` (in a thin install, a missing `gh`, missing
+`gh` auth and a missing root remote are information lines), the `lookup`/`investigator` agents, the
+deep-research workflow (passive until invoked), `/shiploop:compress` (manual). Plugin agents load in
+every session whatever the profile, since Claude Code has no per-workspace agent switch; a component
+being off means no hook or seed points at it.
+
+## Every other knob
+
 | Knob | Default | Turns on |
 |---|---|---|
 | `GOVERN_AUTONOMY` | `pr-only` | Trust-ladder rung (`observe` / `pr-only` / `auto`); absent = `auto` for pre-knob installs |
@@ -23,7 +74,7 @@ fresh install is inert until you opt in.
 | `WSP_LINT_FIX_CMD` | empty | Pre-commit lint/format fix across sub-repos |
 | `GOVERN_LOCAL_FIRST_REPOS` | empty | Repos with no prod DB: additive migrations merge instead of parking |
 | `GOVERN_PR_TICKET_REF` | `0` (ids suppressed) | `1` puts the internal ticket id back in PR titles/bodies/commit subjects. By default every worker is told to keep `#N` off the PR and `resolve-ticket.sh` scrubs title+body as a backstop; branches stay `ticket-<N>` either way. The opt-out never applies to a **public** repo |
-| `GOVERN_EXTERNALIZE_LANE` | `1` (on) | Master switch for the externalization lane itself; `0` disables it outright even if the vars below are set. Still a no-op until `GOVERN_EXTERNALIZE_REPO`/`_SUBREPO` are also configured |
+| `GOVERN_EXTERNALIZE_LANE` | `1` (on; off in thin) | Master switch for the externalization lane itself; `0` disables it outright even if the vars below are set. Still a no-op until `GOVERN_EXTERNALIZE_REPO`/`_SUBREPO` are also configured |
 | `GOVERN_EXTERNALIZE_REPO` | empty | `owner/repo` the externalization lane files public "good first issue"s on, only on your approval. The lane no-ops unless this and `GOVERN_EXTERNALIZE_SUBREPO` are both set |
 | `GOVERN_EXTERNALIZE_SUBREPO` | empty | The short sub-repo name matched against each low-severity ticket's `**Where:**` line; only tickets targeting it are staged. A sibling repo whose name merely contains it (`myproject-website` for `myproject`) is excluded |
 | `GOVERN_EXTERNALIZE_LABELS` | empty | Manual label override applied verbatim to filed issues. Empty means auto-decide: the lane fetches the target repo's existing labels and picks from them per issue |
@@ -32,7 +83,7 @@ fresh install is inert until you opt in.
 | `WSP_PR_FOOTER` | on | "shipped by shiploop" attribution line on worker PRs (`off` to suppress) |
 | `GOVERN_VF_NUDGE` | `1` (on) | Driver-session advisory: an unwrapped test/build command (`npm test`, `pytest`, `go test`, `cargo test`, `vitest`, `jest`, `tsc`, ...) gets a one-line nudge toward `npm run vf -- <cmd>`. The runner must be the command word of a pipeline stage (quoted text, heredoc bodies and `echo`/`printf` payloads never match) and its output not already bounded (`| tail`, `| head`, `| grep`, a redirect to a file). Advisory only, capped per session, silent for workers and sub-agents; `0` disables it |
 | `GOVERN_POST_MERGE_CMD` | empty | Post-merge check command: after `resolve-ticket.sh` merges a PR, `post-merge-check.sh` runs it in a fresh temp checkout of the freshly fetched merged `origin/main`, and a failure (or an unbuildable merged checkout) refuses to book the ticket as landed, since the merge itself already happened. A fresh checkout has no `node_modules`, so use a dependency-free command or one that installs its own. Empty means nothing to run and the gate passes |
-| `GOVERN_POST_MERGE_GATE` | `1` (on) | Kill switch for that check: `0` makes it always pass. While `GOVERN_POST_MERGE_CMD` is empty the gate is inert either way |
+| `GOVERN_POST_MERGE_GATE` | `1` (on; off in thin) | Kill switch for that check: `0` makes it always pass. While `GOVERN_POST_MERGE_CMD` is empty the gate is inert either way |
 | `GOVERN_POST_MERGE_CACHE` | `1` (on) | A recorded PASS is reused when repo, merged sha and the full check-command key (command, labs selector, env-strip config) all match and the record is younger than `GOVERN_POST_MERGE_CACHE_TTL`: a landing batch resolves several PRs against the same merged ref, and re-proving an unchanged ref is duplicated wall clock. PASSes only are recorded, one per repo in `governor/.post-merge-cache/` (runtime state, gitignored); a mismatched, expired or corrupt record runs the gate in full, never trusts the record. `0` always runs the gate |
 | `GOVERN_POST_MERGE_CACHE_TTL` | `1800` | Seconds a recorded PASS stays reusable, sized to one landing batch whose resolves land minutes apart |
 | `GOVERN_RM_CLEANUP_GATE` | `0` (off) | `1` makes a failing `scripts/lib/session-cleanup.sh` hook refuse the `worktree:rm` teardown (waive per run with `--force-unclean`) instead of warning and continuing. Opt in only when worktrees hold billable or deployable resources the hook must close. Without the hook it changes nothing |
@@ -75,7 +126,7 @@ prints nothing at all when there is no fleet.
 | `GOVERN_SKIP_BASE_CHECK` | `0` (off) | `1` skips the base-branch CI refusal in `preflight-base-ci.sh` (the ticket being worked IS the fix for the red base) |
 | `GOVERN_BASE_BRANCH` | `main` | Branch name `preflight-base-ci.sh` treats as the base |
 | `GOVERN_RESOLVE_TICKET` | `1` (on) | Kill switch for `resolve-ticket.sh` entirely: `0` refuses to run before any landing |
-| `GOVERN_SESSION_RECONCILE` | `1` (on) | Kill switch for the SessionStart reconcile hook (`templates/hooks/session-reconcile.sh`). `0` disables it |
+| `GOVERN_SESSION_RECONCILE` | `1` (on; off in thin) | Kill switch for the escalations component: the SessionStart reconcile hook (`templates/hooks/session-reconcile.sh`), and the escalations a gate files. `0` disables it |
 | `GOVERN_SEQ_PEEK` | unset | Read-only contract for `govern::next_ticket_number`: set to `1`, the allocator computes and prints the next number WITHOUT bumping `governor/.ticket-seq` (health probes must never mutate the operator's tree) |
 
 ### CI and cadence
@@ -128,13 +179,13 @@ environment variables if you need to change one.
 | `GOVERN_BASE_FETCH_GATE` | `1` (on) | `worktree/new.sh` and `lib/base-ref.sh` fetch from `origin` before deriving a worktree base, and refuse to create the worktree when that fetch fails, because a base taken from a stale ref is how a later merge drops an earlier PR's lines. `0` restores the best-effort fallback (branch off local main) |
 | `GOVERN_SHIP_PRIMARY_GUARD` | `1` (on) | `ship.sh` refuses to run when its workspace root resolves to the primary checkout instead of a linked worktree, since it would stage and push the primary checkout's stale sub-repo HEAD in place of the worker's work. `0` disables the guard |
 | `GOVERN_CI_LOG_MAX_LINES` | `120` | Tail bound on the failing-CI excerpt `templates/govern/ci-log.sh` prints (`gh run view --log-failed`, already filtered to failing steps only). `resolve-ticket.sh` prints this excerpt on stderr alongside a red-CI refusal; raising the bound defeats the point, which is bytes, not completeness |
-| `GOVERN_TICKET_ROUTE_GUARD` | `1` (on) | `templates/hooks/router-posture-guard.sh` and its one deny: a worker spawning another worker, whose call is refused (a worker spawns `lookup` or `investigator` for its own reconnaissance). The same switch silences the one-line ticket advisory on a ticket-shaped `Agent` call that is not a worker. `0` turns both off |
+| `GOVERN_TICKET_ROUTE_GUARD` | `1` (on) | The one-line ticket advisory `templates/hooks/router-posture-guard.sh` adds on a ticket-shaped `Agent` call that is not a worker (Router posture: off in thin). `0` silences it. The guard's one deny, a worker spawning another worker, belongs to Workers and has its own switch, `SHIPLOOP_WORKERS` |
 | `GOVERN_WORKER_ALERTS` | `1` (on) | The stuck-worker alerts in `tools/fleet-monitor.sh`, active only in a session whose directory has a `scripts/lib/workspace.sh` at or above it. For any running subagent of that session, at any depth and of any type, the monitor prints one line per episode when it is silent (inside one tool call longer than that call's timeout plus `GOVERN_WORKER_SILENCE_GRACE_S`, default 300, or, outside a call, nothing written for `GOVERN_WORKER_SILENCE_S`, default 600) or repeating a failure (its last `GOVERN_WORKER_REPEAT_N`, default 5, tool calls are the same Bash command back to back, each with an error result). The line names the subagent and the command or wait, and says the advisor can `SendMessage`, `TaskStop` or leave it. A stopped subagent, a call still inside its timeout, a parent waiting on a running child, and identical commands that succeed never alert. They share the monitor's dedupe and rate limit. A Bash call with no `timeout` is measured against `BASH_DEFAULT_TIMEOUT_MS` (Claude Code's default is 120000 ms), capped at `BASH_MAX_TIMEOUT_MS`. `0` turns off only these alerts |
 | `GOVERN_SWEEP_MIN_AGE` | `86400` (1 day) | The age a worktree must reach before `templates/worktree/rm.sh --sweep` may remove it: a packet-bearing worktree ages by its packet's creation timestamp, a packetless unregistered directory by its mtime. Every other sweep gate (clean, no commits beyond base that did not land through the ticket's merged PR, no live process inside) still applies, so a worktree `govern:resolve` kept because a process was running in it goes once it is idle |
 | `GOVERN_BG_WAIT_GUARD` | `1` (on) | The background-task wait guard (`templates/hooks/agent-progress-guard.sh`, on `SubagentStop` and `TeammateIdle`): a child that stops while a background task it started is still unreported (read from the ledger `bg-task-ledger.sh` writes, through `govern::pending_bg_tasks_for`) is not allowed to lose that result. The hook waits for the task to finish (see `GOVERN_BG_WAIT_HOLD`) and blocks with its id, exit status and last 20 output lines, or blocks with the wait-inside-your-turn remedy. It fires even under `stop_hook_active`; Claude Code's own cap of 8 consecutive stop blocks bounds it. On `TeammateIdle` the reason goes to stderr with exit 2. `0` turns the whole check off. Scaffolded settings also set it in `.claude/settings.json` `env` |
 | `GOVERN_PROPOSAL_GATE` | `1` (on) | `templates/govern/pre-dispatch-check.sh` prints `refuse:` for a ticket that carries no `**Proposed solution:**`, which `govern:dispatch` shows and which the spawn hook reports in `additionalContext` while the spawn proceeds. Deciding what the change is belongs to the advisor session, so a worker handed a bare problem statement re-derives it at the wrong tier. `0` turns the check off |
 | `GOVERN_MERGE_BRANCH_GUARD` | `0` (off) | Opt-in third check of the auto-merge guard (`govern::pr_automerge_allowed`); the author and fork checks always apply. `1` requires the PR head branch must match `GOVERN_MERGE_BRANCH_RE` (default `^(ticket-[0-9]+\|sync-auto-.*)$`), or on a public repo `GOVERN_MERGE_BRANCH_RE_PUBLIC` (default adds `sl-<12 hex>`); a mismatch blocks as `bad-branch` (`merge-pr.sh` exit 5). Unset or `0` leaves only the author and fork checks |
-| `GOVERN_RULES_ON_TOUCH` | `1` (on) | The advisory PreToolUse hook (`templates/hooks/rules-on-touch.sh`) that delivers a rule pack just-in-time when you touch the surface it governs (`shell`, `worklist`, `git`, `pr`, `release`, `govern`). `0` silences it entirely |
+| `GOVERN_RULES_ON_TOUCH` | `1` (on; off in thin) | The advisory PreToolUse hook (`templates/hooks/rules-on-touch.sh`) that delivers a rule pack just-in-time when you touch the surface it governs (`shell`, `worklist`, `git`, `pr`, `release`, `govern`). A path pack whose native copy is in `.claude/rules/` is left to Claude Code. `0` silences it entirely |
 | `GOVERN_RULES_MAX_PACKS` | `2` | Per-call cap on how many rule packs `rules-on-touch.sh` may deliver at once. A pack the cap skips is not stamped, so it still fires on a later call |
 | `GOVERN_RULES_ON_TOUCH_PACKS` | _(unset)_ | Comma-list restricting `rules-on-touch.sh` to the named packs (debugging and tests) |
 | `GOVERN_RULES_STATE_DIR` | `$TMPDIR` | Where `rules-on-touch.sh` writes its per-session, per-pack delivery stamps (tests point this at a scratch dir) |

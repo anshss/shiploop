@@ -1,6 +1,6 @@
 ---
 name: shiploop
-description: Self-improving multi-agent harness: wraps N git sub-repos as one workspace, dispatches named tickets to workers, each a single-ticket session run as a subagent (its model comes from the session's family, another named by the advisor when the work needs it), promoting lessons into CLAUDE.md. Use when working in or scaffolding a meta-repo workspace (sub-folders each own .git; root has scripts/ + queue/tickets.md + governor/). Scaffold via /shiploop:setup.
+description: Runs a product's git repos as one Claude Code workspace with worktrees per task, worker subagents you steer that implement the work you name and stop at an open PR, a learnings digest, and the ability habit (a need met twice becomes a script, skill or scoped rule). A new workspace starts on the thin profile; each other component switches on with one setting. Use when working in or scaffolding a shiploop workspace (root has scripts/lib/workspace.sh). Scaffold via /shiploop:setup.
 ---
 
 # shiploop — self-improving multi-agent harness
@@ -24,6 +24,40 @@ default `npm`). Root `package.json` holds only thin `bash scripts/<x>.sh` aliase
 and what `doctor` checks. Each sub-repo keeps its own PM independently. Rule: never mix two PMs at
 the root (a stray second lockfile diverges from the real one); root `.gitignore` ignores the
 off-PM lockfiles.
+
+## Install profile: thin and full
+
+`SHIPLOOP_PROFILE` in `scripts/lib/workspace.sh` picks which components run; each component's own
+switch overrides it (`templates/lib/profile.sh` holds the table, the hook runner and
+`workspace-lib.sh` resolve it, and a hook whose component is off exits before it starts).
+
+| Component | Switch | thin | full |
+|---|---|---|---|
+| Worktrees (worktree:new/rm/reap/status, port slots, SessionEnd cleanup) | `SHIPLOOP_WORKTREES` | on | on |
+| Learnings digest | `SHIPLOOP_LEARNINGS` | on | on |
+| Ability habit (an `[ABILITY]` note on a repeat; doctor's never-used list) | `SHIPLOOP_ABILITY_HABIT` | on | on |
+| Model profiles | `SHIPLOOP_MODEL_PROFILE` (unset = passthrough) | on | on |
+| Child-usage line | `GOVERN_CHILD_USAGE_LINE` | on | on |
+| Background-task hold | `GOVERN_BG_LEDGER`, `GOVERN_BG_WAIT_GUARD` | on | on |
+| Workers (filing, dispatch, gates, packets, worker agents, resolve/ship/merge, report capture, the worker-spawns-worker deny) | `SHIPLOOP_WORKERS` | on | on |
+| Router posture (the reminder, the guard's nudges) | `SHIPLOOP_ROUTER_POSTURE` | off | on |
+| Stop bookkeeping | `SHIPLOOP_STOP_BOOKKEEPING` | off | on |
+| Rule packs by hook (thin uses native `.claude/rules/shiploop-*.md` for the path packs) | `GOVERN_RULES_ON_TOUCH` | off | on |
+| Steer report | `SHIPLOOP_STEER_REPORT` | off | on |
+| Escalations | `GOVERN_SESSION_RECONCILE` | off | on |
+| Lesson pipeline | `SHIPLOOP_LESSONS` | off | on |
+| Main-checkout check | `SHIPLOOP_MAIN_CHECK` | off | on |
+| Post-merge gate | `GOVERN_POST_MERGE_GATE` | off | as configured |
+| Externalize lane | `GOVERN_EXTERNALIZE_LANE` | off | as configured |
+| Worktree bootstrap | the file `scripts/lib/worktree-bootstrap.sh` | absent; worktree:new prints the install commands | as configured |
+| Starter packs | `SHIPLOOP_PACK_INCIDENT_RESPONSE`, `SHIPLOOP_PACK_WHY_FAILED`, `SHIPLOOP_PACK_DEPLOY_DRIFT` | off | off |
+
+A new install writes `thin`; a workspace.sh with no profile line is full, so every workspace set up
+before profiles runs as it did. Always on, no switch: locks, the hook runner, `doctor`, the
+`lookup`/`investigator` agents, the deep-research workflow, `/shiploop:compress`. Plugin agents load
+in every session whatever the profile (Claude Code has no per-workspace agent switch); a component
+being off means no hook or seed points at it. The thin seed `CLAUDE.md` carries the ability habit and
+no advisor posture; the full seed is the advisor seed.
 
 ## When to use this pattern
 
@@ -225,21 +259,28 @@ outside a shiploop workspace (no `scripts/lib/workspace.sh` at or above the sess
 hook exits at once with no output, and while the workspace's own `.claude/settings.json` still
 registers that hook's copy (a workspace the one-time migration, `templates/migration/migrate.sh`, has
 not reached yet) the plugin's hook stays silent so nothing fires twice. The hooks:
+Each hook belongs to a component of the install profile (above); the runner skips a hook whose
+component is off.
 - **SessionStart:** `learnings-digest.sh` (inject newest `learnings.md` entries, nothing if none) ·
-  `check-main-on-main.sh` (warn on drift) · optional project drift check.
+  `check-main-on-main.sh` (warn on drift) · `ability-habit.sh` (the first session after setup is
+  asked to offer one repeated action as a script or skill) · optional project drift check.
 - **UserPromptSubmit:** `router-posture-reminder.sh` (prime delegate-heavy-work-to-a-child posture
   once per session).
-- **PreToolUse (Read|Bash|Agent):** `router-posture-guard.sh` (catch a router-posture violation in
-  the moment; on `Agent` it DENIES a ticket-shaped call that is not
-  `subagent_type: "shiploop:worker"` (or a workspace's own bare `worker`), kill switch
-  `GOVERN_TICKET_ROUTE_GUARD=0`).
+- **PostToolUse (Bash|Edit|Write|MultiEdit):** `ability-habit.sh` (the same command run three times,
+  or the same file edited six times, adds one `[ABILITY]` note per session; never blocks).
+- **PreToolUse (Read|Bash|Agent):** `router-posture-guard.sh`. Workers: it DENIES a worker spawning
+  another worker and prepares a worker spawn's packet (`SHIPLOOP_WORKERS=0` turns both off). Router
+  posture: it adds the fan-out count, the ticket-route line (`GOVERN_TICKET_ROUTE_GUARD=0`), and the
+  verify-filter and inline-work advisories (`SHIPLOOP_ROUTER_POSTURE=0` silences them all).
 - **PreToolUse (Write|Edit|Bash):** `rules-on-touch.sh` (deliver the rule pack for the surface being
   touched, so a rule that only matters while editing a shell script is not resident in `CLAUDE.md`
   for every session that never opens one; advisory only, at most 2 packs per call, kill switch
   `GOVERN_RULES_ON_TOUCH=0`). It deliberately fires in workers too: a worker loads the main checkout's root
   `CLAUDE.md`, not its worktree's copy, the appendix or a sub-repo's `CLAUDE.md`, and a pack carries
   text that lives outside the root file, at the moment of the touch. A workspace adds its own packs in `scripts/rules-on-touch.local.sh` without editing the
-  template.
+  template. A path pack whose native copy (`.claude/rules/shiploop-<pack>.md`, what a thin install
+  gets) is in the workspace is left to Claude Code, which loads it when a session reads, writes or
+  edits a matching file.
 - **Stop:** `ticket-sweep-reminder.sh` (reconcile tickets once per code-touching session).
 - **SessionEnd:** `worktree/session-end-cleanup.sh` (project cleanup, then kill this worktree's
   stack ports).
@@ -275,16 +316,19 @@ PRs land independently — don't expect atomicity.
 ## Setup / upgrade a workspace
 
 Invoke **`/shiploop:setup`**. Detects the mode (`wrap.sh --detect`), idempotent:
-- **Inside an existing repo (wrap-in-place):** `cd your-project && /shiploop:setup`. Offers to move
-  the repo into a subfolder and scaffold the workspace root where it used to be, so the `cd` path is
-  unchanged. One guarded script (`templates/lib/wrap.sh`): fail-closed preflight → rename-only move →
-  byte-identical verify → scaffold with the repo pre-registered → final verify, with a `trap` rollback
-  and a manifest-based `.wrap-undo.sh` removed only once verified.
+- **Inside an existing repo (wrap):** `cd your-project && /shiploop:setup`. The folder stays where it
+  is and becomes the workspace root; the repo's contents move into a `<name>/` subfolder under it, so
+  the `cd` path is unchanged and the repo's files now sit one level down. One guarded script
+  (`templates/lib/wrap.sh`): fail-closed preflight → rename-only move → byte-identical verify →
+  scaffold with the repo pre-registered → final verify, with a `trap` rollback and a manifest-based
+  `.wrap-undo.sh` written first and removed only once verified.
 - **Fresh folder:** detects sub-repos (`.git/` folders), ports, dev commands; asks the root PM; writes
-  `package.json` (every key runs through the resolver), `.gitignore`, `scripts/lib/workspace.sh`, the
-  bootstrap `scripts/lib/hub-resolve.sh`, one-line `.githooks` stubs, seeds `queue/tickets.md`/
-  `learnings.md`/`CLAUDE.md`; writes `.claude/settings.json` (env and worktree keys, no hook entries);
-  optionally installs + runs doctor. No mechanism file is copied: the plugin serves them.
+  `package.json` (every key runs through the resolver), `.gitignore`, `scripts/lib/workspace.sh` (with
+  `SHIPLOOP_PROFILE="thin"`, or `full` when chosen), the bootstrap `scripts/lib/hub-resolve.sh`,
+  one-line `.githooks` stubs, seeds `queue/tickets.md`/`learnings.md`/`CLAUDE.md` (rendered with the
+  repo's name and its detected dev, test and run commands; the workspace takes the name of its one
+  repo), the native path rules in thin; writes `.claude/settings.json` (env and worktree keys, no
+  hook entries); optionally installs + runs doctor. No mechanism file is copied: the plugin serves them.
 - **Existing meta-repo (bump):** `/shiploop:update` converges the seeds and config, and once retires
   the copied mechanism files an older scaffold installed (`templates/migration/migrate.sh`: unedited
   copies deleted, edited ones parked in `.shiploop/overrides-pending/`, `--dry-run` first).
@@ -325,7 +369,9 @@ applies changes from it automatically.
 
 ## Skill location
 
-`~/.claude/skills/shiploop/`. Templates for everything above are under `templates/` — `lib/workspace.sh`
+The marketplace install, or a clone loaded with `claude --plugin-dir <clone>` and linked at
+`~/.claude/skills/shiploop/` so npm scripts and git hooks find it outside a session. Templates for
+everything above are under `templates/` — `lib/workspace.sh`
 (config contract), `lib/workspace-lib.sh` (the helpers that read it), core workspace scripts,
 `worktree/`, `govern/`, `governor/` (prompt scaffolds), `hooks/`, `seed/`.
 
