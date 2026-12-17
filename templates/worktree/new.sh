@@ -468,8 +468,32 @@ if [ "$SKIP_BOOTSTRAP" -eq 0 ]; then
     echo "[worktree] running scripts/lib/worktree-bootstrap.sh ..."
     bash "$ROOT/scripts/lib/worktree-bootstrap.sh" "$NAME" "$SLOT" "$WORKTREE_PATH" || true
   else
-    echo "[worktree] no scripts/lib/worktree-bootstrap.sh found — skipping bootstrap"
-    echo "  (create it to install deps, run codegen, wire the per-slot DB, etc.)"
+    # No bootstrap: say how to install each checked-out repo's dependencies (from its lockfile),
+    # and how to make every new worktree do it, instead of leaving a tree that cannot run.
+    install_hint=""
+    for repo in ${CREATED_REPOS[@]+"${CREATED_REPOS[@]}"}; do
+      d="$WORKTREE_PATH/$repo"; ic=""
+      if   [ -f "$d/pnpm-lock.yaml" ]; then ic="pnpm install --frozen-lockfile"
+      elif [ -f "$d/yarn.lock" ];      then ic="yarn install --frozen-lockfile"
+      elif [ -f "$d/bun.lockb" ] || [ -f "$d/bun.lock" ]; then ic="bun install"
+      elif [ -f "$d/package-lock.json" ]; then ic="npm ci"
+      elif [ -f "$d/package.json" ];   then ic="npm install"
+      elif [ -f "$d/Cargo.toml" ];     then ic="cargo fetch"
+      elif [ -f "$d/go.mod" ];         then ic="go mod download"
+      elif [ -f "$d/requirements.txt" ]; then ic="pip install -r requirements.txt"
+      elif [ -f "$d/pyproject.toml" ]; then ic="pip install -e ."
+      fi
+      [ -n "$ic" ] && install_hint="${install_hint}    cd $d && $ic"$'\n'
+    done
+    if [ -n "$install_hint" ]; then
+      echo "[worktree] no scripts/lib/worktree-bootstrap.sh, so no dependencies were installed. Install them now:"
+      printf '%s' "$install_hint"
+      echo "  To have every new worktree do it, put the same commands in scripts/lib/worktree-bootstrap.sh"
+      echo "  (chmod +x; it is called with <name> <slot> <worktree-path>, so write the path as \"\$3\")."
+    else
+      echo "[worktree] no scripts/lib/worktree-bootstrap.sh: nothing installed (no lockfile found to name an install command)."
+      echo "  Create it (args: <name> <slot> <worktree-path>) to install deps, run codegen or wire a per-slot DB."
+    fi
   fi
 
   # RE-ASSERT the commit hooks AFTER bootstrap. The bootstrap step commonly runs `npm install`,

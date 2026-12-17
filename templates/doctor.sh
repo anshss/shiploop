@@ -24,19 +24,28 @@ if [ -f "$MECH/lib/workspace-lib.sh" ]; then source "$MECH/lib/workspace-lib.sh"
 
 SLOT="${WORKTREE_SLOT:-0}"
 
-PASS=0; WARN=0; FAIL=0
+PASS=0; WARN=0; FAIL=0; INFO=0
 ok()      { echo "  ✓ $1"; PASS=$((PASS+1)); }
 warn()    { echo "  ⚠ $1"; WARN=$((WARN+1)); }
 fail()    { echo "  ✗ $1"; FAIL=$((FAIL+1)); }
+info()    { echo "  · $1"; INFO=$((INFO+1)); }
 section() { echo ""; echo "── $1 ──"; }
+
+# The install profile (lib/profile.sh, resolved when workspace-lib.sh was sourced above). A thin
+# install needs neither gh nor a root remote for what it runs (worktrees, learnings, the ability
+# habit), so their absence there is information, not a warning.
+PROFILE="${SHIPLOOP_PROFILE:-full}"
+thin_info_or() { # <warn|fail> <message>: info in a thin install, else the given level
+  if [ "$PROFILE" = "thin" ]; then info "$2"; else "$1" "$2"; fi
+}
 
 # ── Tooling ──
 section "tooling"
 command -v node >/dev/null   && ok "node $(node -v)"        || warn "node missing"
 command -v git  >/dev/null   && ok "git $(git --version | awk '{print $3}')" || fail "git missing"
 if command -v gh >/dev/null; then
-  if gh auth status >/dev/null 2>&1; then ok "gh authenticated"; else warn "gh installed but not authenticated (run 'gh auth login')"; fi
-else fail "gh missing (brew install gh / https://cli.github.com)"; fi
+  if gh auth status >/dev/null 2>&1; then ok "gh authenticated"; else thin_info_or warn "gh installed but not authenticated (run 'gh auth login'; workers need it to open PRs)"; fi
+else thin_info_or fail "gh missing (brew install gh / https://cli.github.com; workers need it to open PRs)"; fi
 command -v curl >/dev/null && ok "curl" || fail "curl missing"
 command -v jq   >/dev/null && ok "jq"   || warn "jq missing: hard-required by every govern script (resolve-ticket.sh, pre-dispatch-check.sh, ... fail closed at startup); also used by the worktree registry"
 
@@ -48,6 +57,19 @@ case "$ROOT_PM" in
   bun)  command -v bun  >/dev/null && ok "bun"             || warn "bun missing" ;;
   *)    warn "unknown ROOT_PM '$ROOT_PM'" ;;
 esac
+
+# ── Install profile and components ──
+section "shiploop components (profile: $PROFILE)"
+if [ -f "$MECH/lib/profile.sh" ] && command -v shiploop_components >/dev/null 2>&1; then
+  _on=""; _off=""
+  while read -r _sw _t _f; do
+    [ -n "$_sw" ] || continue
+    if shiploop_switch_on "$_sw"; then _on="$_on ${_sw}"; else _off="$_off ${_sw}"; fi
+  done < <(shiploop_components)
+  info "on: ${_on# }"
+  info "off: ${_off# }"
+  info "switch one with a line in scripts/lib/workspace.sh (the commented switches there), or SHIPLOOP_PROFILE=full for every component"
+fi
 
 # ── Sub-repos ──
 section "sub-repos"
@@ -70,7 +92,7 @@ check_env() {
   elif [ -f "$ROOT/$env_dir/.env.example" ]; then
     warn "$sub/.env missing (copy $env_dir/.env.example)"
   else
-    warn "$sub/.env missing and no .env.example"
+    thin_info_or warn "$sub/.env missing and no .env.example (nothing to copy; fine for a repo that reads no env)"
   fi
 }
 # Check each sub-repo's root for an env file (convention: .env at sub-repo root).
@@ -120,7 +142,7 @@ if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   if [ -n "$(git -C "$ROOT" remote 2>/dev/null)" ]; then
     ok "root has a git remote ($(git -C "$ROOT" remote | tr '\n' ' '))"
   else
-    warn "root has no remote: governor CAS pushes and cross-driver ticket sync are DISABLED"
+    thin_info_or warn "root has no remote: governor CAS pushes and cross-driver ticket sync are DISABLED"
   fi
 else
   warn "root is not a git repo yet — run setup's git-init step"
@@ -226,8 +248,12 @@ if command -v jq >/dev/null 2>&1 && [ -f "$WT_REGISTRY" ]; then
       fi
     done < <(wt_registry_read | jq -r '.slots | to_entries[] | select(.key != "0") | [.key, .value.name, .value.path] | @tsv')
   fi
+elif command -v jq >/dev/null 2>&1 && [ -z "$(ls -A "${WORKTREE_BASE:-/nonexistent}" 2>/dev/null)" ]; then
+  # No registry and nothing under the worktree base: no worktree:new has run yet (it creates the
+  # registry), which is a new workspace's normal state.
+  ok "no worktrees yet (the first worktree:new creates the registry)"
 else
-  warn "registry missing or jq unavailable — worktree state unknown"
+  warn "jq unavailable — worktree state unknown"
 fi
 
 # Worktree base trust: outside the workspace root, a worker's Read/Write/Edit under it need
@@ -321,7 +347,7 @@ if [ -f "$ROOT/CLAUDE.md" ]; then
     END { if (h != "" && n > cap) over++; print over + 0 }
   ' "$ROOT/CLAUDE.md" 2>/dev/null || echo 0)"
   if [ "${_cb_over:-0}" -gt 0 ]; then
-    warn "$_cb_over CLAUDE.md section(s) exceed GOVERN_LESSON_MAX_CHARS=$_cb_cap chars (informational): run '/shiploop:compress'"
+    thin_info_or warn "$_cb_over CLAUDE.md section(s) exceed GOVERN_LESSON_MAX_CHARS=$_cb_cap chars (informational): run '/shiploop:compress'"
   fi
 fi
 
@@ -330,7 +356,7 @@ fi
 # nothing else surfaces the count outside a run. Read through govern::escalations_open_ndjson
 # (the same parser escalations-emit-pending.sh uses, so the two can never disagree) in a subshell,
 # so common.sh's `set -e` never leaks into this script's continue-on-error flow.
-if [ -f "$ROOT/governor/escalations.md" ]; then
+if [ -f "$ROOT/governor/escalations.md" ] && [ "${GOVERN_SESSION_RECONCILE:-1}" != "0" ]; then
   section "escalations"
   # The count runs in a subshell so common.sh's `set -e` can never leak into this script's
   # continue-on-error flow; every failure mode degrades to a count of 0.
@@ -373,7 +399,13 @@ if command -v jq >/dev/null 2>&1 && [ -f "$ROOT/package.json" ]; then
     while IFS= read -r rkey; do
       [ -n "$rkey" ] || continue
       case "$_claude_ignore" in *" $rkey "*) continue ;; esac
-      jq -e --arg k "$rkey" '.scripts // {} | has($k)' "$ROOT/package.json" >/dev/null 2>&1 || \
+      jq -e --arg k "$rkey" '.scripts // {} | has($k)' "$ROOT/package.json" >/dev/null 2>&1 && continue
+      # A sub-repo's own script, named where CLAUDE.md lists each repo's commands, is a real one.
+      _sub_has=0
+      for _sr in "${REPOS[@]}"; do
+        [ -f "$ROOT/$_sr/package.json" ] && jq -e --arg k "$rkey" '.scripts // {} | has($k)' "$ROOT/$_sr/package.json" >/dev/null 2>&1 && { _sub_has=1; break; }
+      done
+      [ "$_sub_has" = 1 ] || \
         { fail "CLAUDE.md references 'npm run $rkey' but package.json has no such script (declare it in GOVERN_CLAUDE_SCRIPT_IGNORE in workspace.sh if deliberate)"; _gov_problems=1; }
     done < <(grep -ohE '(npm|pnpm|yarn) run [A-Za-z0-9:_-]+' "$ROOT/CLAUDE.md" | awk '{print $3}' | sort -u)
   fi
@@ -389,10 +421,17 @@ if command -v jq >/dev/null 2>&1 && command -v hub_resolve_dir >/dev/null 2>&1; 
 fi
 if [ -n "$_hub_ws" ]; then
   _drift_ack=" ${GOVERN_CONFIG_DRIFT_ACK:-} "
+  # A knob the install profile sets (lib/profile.sh) takes the profile's value, not the template's;
+  # the components section above reports those.
+  _profile_knobs=" "
+  if command -v shiploop_components >/dev/null 2>&1; then
+    while read -r _sw _t _f; do _profile_knobs="$_profile_knobs$_sw "; done < <(shiploop_components)
+  fi
   while IFS=$'\t' read -r kname kdefault; do
     [ -n "$kname" ] || continue
     case "$kdefault" in __*__) continue ;; esac
     case "$_drift_ack" in *" $kname "*) continue ;; esac
+    case "$_profile_knobs" in *" $kname "*) continue ;; esac
     eval "cur=\${$kname:-$kdefault}"
     [ "$cur" = "$kdefault" ] || warn "knob '$kname' diverges from hub default: local='$cur' hub default='$kdefault' — if deliberate, add it to GOVERN_CONFIG_DRIFT_ACK in workspace.sh to stop this warning"
   done < <(sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)="\$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]+)\}".*/\1\t\2/p' "$_hub_ws" 2>/dev/null)
@@ -463,8 +502,31 @@ if [ -f "$_migrate" ]; then
   esac
 fi
 
+# ── Abilities nothing uses ──
+# The other side of the ability habit (lib/abilities.sh): the workspace's own scripts, skills and
+# commands that nothing calls and no session transcript on disk ever shows in use. Information only;
+# nothing is deleted, and there is no time window.
+if [ -f "$MECH/lib/abilities.sh" ] && [ "${SHIPLOOP_ABILITY_HABIT:-1}" != "0" ]; then
+  # shellcheck source=/dev/null
+  . "$MECH/lib/abilities.sh"
+  section "abilities never used"
+  _plug="${SHIPLOOP_PLUGIN_ROOT:-}"
+  [ -n "$_plug" ] || { command -v shiploop_plugin_root >/dev/null 2>&1 && _plug="$(shiploop_plugin_root 2>/dev/null || true)"; }
+  _wtb=""; wt_base_outside="${WORKTREE_BASE:-}"
+  case "$wt_base_outside" in "$ROOT"|"$ROOT"/*) ;; *) _wtb="$wt_base_outside" ;; esac
+  _never="$(shiploop_never_used "$ROOT" "$_plug" "" "$_wtb" 2>/dev/null || true)"
+  if [ -z "$_never" ]; then
+    info "every script, skill and command of this workspace is called somewhere or has been used"
+  else
+    while IFS=$'\t' read -r _kind _path; do
+      [ -n "$_path" ] || continue
+      info "never used: $_path ($_kind: nothing calls it, and no session transcript shows it in use)"
+    done <<< "$_never"
+  fi
+fi
+
 # ── Summary ──
 echo ""
 echo "── summary ──"
-echo "  ✓ pass: $PASS    ⚠ warn: $WARN    ✗ fail: $FAIL"
+echo "  ✓ pass: $PASS    ⚠ warn: $WARN    ✗ fail: $FAIL    · info: $INFO"
 if [ $FAIL -gt 0 ]; then exit 1; fi

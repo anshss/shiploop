@@ -83,6 +83,7 @@ REPOS_SPEC=""
 MERGE_ALLOWLIST=""
 WORKTREE_BASE=""
 SCAFFOLD=""
+PROFILE=""             # --profile thin|full, passed to scaffold.sh (its default: thin for a new workspace)
 TEMPLATES_DIR=""
 KEEP_UNDO=0
 DETECT=0
@@ -108,6 +109,7 @@ while [ "$#" -gt 0 ]; do
     --repos)             REPOS_SPEC="$2"; shift 2 ;;
     --merge-allowlist)   MERGE_ALLOWLIST="$2"; shift 2 ;;
     --worktree-base)     WORKTREE_BASE="$2"; shift 2 ;;
+    --profile)           PROFILE="$2"; shift 2 ;;
     --scaffold)          SCAFFOLD="$2"; shift 2 ;;
     --templates)         TEMPLATES_DIR="$2"; shift 2 ;;
     --keep-undo)         KEEP_UNDO=1; shift ;;
@@ -804,6 +806,7 @@ run_scaffold() {
   )
   [ -n "$WORKTREE_BASE" ] && sc_args+=(--worktree-base "$WORKTREE_BASE")
   [ -n "$TEMPLATES_DIR" ] && sc_args+=(--templates "$TEMPLATES_DIR")
+  [ -n "$PROFILE" ] && sc_args+=(--profile "$PROFILE")
   bash "$SCAFFOLD" "${sc_args[@]}" || abort "scaffold.sh failed — rolling back"
 
   # Reconcile: append any top-level scaffold output not already predicted.
