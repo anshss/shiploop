@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.20.54 - 2026-12-17
+
+### Changed
+
+**Serve every mechanism file from the plugin; retire workspace copies once.**
+
+- Scaffold installs no mechanism file and writes no shiploop hook entry into `settings.json`. A workspace holds its config (`scripts/lib/workspace.sh`), the bootstrap `scripts/lib/hub-resolve.sh` that every npm script runs through, one-line `.githooks` stubs, seeds, and its own scripts and hooks; a mechanism change reaches every workspace with the plugin update.
+- `/shiploop:update` shrinks to seeds and config, plus a one-time migration (`templates/migration/migrate.sh`) for a workspace an older scaffold filled with copies. It deletes each copy whose bytes match a version shiploop shipped, parks any edited copy in `.shiploop/overrides-pending/` (not served, so the plugin's current file runs; promote one to `.shiploop/overrides/` or drop it), rewrites `package.json` harness keys to run through the resolver, removes shiploop's own hook entries from settings while keeping the workspace's, strips `workspace.sh` helpers that match a shipped version, and clears leftovers such as `governor/index/` and an empty flows registry. `--dry-run` prints the whole plan and writes nothing, `--check` reports whether work remains, and a second run is a no-op.
+- The machinery that kept copies honest is gone: the generated hash manifest (kept only as the migration's frozen input), its generator and CI check, keep-local-edit logic, mechanism entries in the purge and relocation lists, copy-drift reporting, and the per-version shims for workspaces older than 1.20.36. `/validated` is served from one place.
+- Shipped agent and command texts name scripts through the resolver, so they work in a migrated workspace.
+
 ## 1.20.53 - 2026-12-16
 
 ### Changed
