@@ -695,7 +695,7 @@ component_workspace_sh_merge() {
     return 0
   fi
   # Identity fields are per-workspace and are NEVER appended — they are answers, not knobs.
-  local identity=" META_NAME ROOT_PM GITHUB_ORG REPOS REPO_CMDS REPO_PORTS WORKTREE_BASE SLOT_PORT_STEP "
+  local identity=" META_NAME ROOT_PM GITHUB_ORG REPOS REPO_CMDS REPO_PORTS WORKTREE_BASE SLOT_PORT_STEP SHIPLOOP_PROFILE "
   local added="" line var
   local pending=""            # comment lines immediately above a knob travel with it
   while IFS= read -r line || [ -n "$line" ]; do
@@ -1031,7 +1031,7 @@ config_drift_report() {
       case "$kline" in \#*|"") continue ;; *__*__*) continue ;; esac
       kvar="$(printf '%s' "$kline" | sed -nE 's/^(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p')"
       [ -n "$kvar" ] || continue
-      case " META_NAME ROOT_PM GITHUB_ORG REPOS REPO_CMDS REPO_PORTS WORKTREE_BASE SLOT_PORT_STEP " in
+      case " META_NAME ROOT_PM GITHUB_ORG REPOS REPO_CMDS REPO_PORTS WORKTREE_BASE SLOT_PORT_STEP SHIPLOOP_PROFILE " in
         *" $kvar "*) continue ;;
       esac
       grep -qE "^[[:space:]]*(export[[:space:]]+)?$kvar=" scripts/lib/workspace.sh || knobs+="$kvar "

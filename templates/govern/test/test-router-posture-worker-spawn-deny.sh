@@ -16,7 +16,9 @@
 #   4. subagent_type "worker" spawned by a NON-worker caller (agent_type absent, i.e. the driver)
 #      is untouched by this lever (still subject to the ticket-route/proposal-gate levers, not
 #      this one).
-#   5. GOVERN_TICKET_ROUTE_GUARD=0 silences this lever too (it shares that switch, not a new one).
+#   5. The deny belongs to Workers: SHIPLOOP_WORKERS=0 silences it, and the ticket-route advisory's
+#      switch (GOVERN_TICKET_ROUTE_GUARD=0) and Router posture (SHIPLOOP_ROUTER_POSTURE=0, a thin
+#      install's default) leave it on.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -81,9 +83,15 @@ assert_not_contains "$out" '"permissionDecision": "deny"' \
 
 # ── 5. kill switch ────────────────────────────────────────────────────────────────────────────
 payload "worker" "worker" "/tmp/fake-transcript.jsonl"
-out="$(GOVERN_RUN=1 GOVERN_TICKET_ROUTE_GUARD=0 bash "$GUARD" < "$PL" 2>&1)"
+out="$(GOVERN_RUN=1 SHIPLOOP_WORKERS=0 bash "$GUARD" < "$PL" 2>&1)"
 assert_not_contains "$out" '"permissionDecision": "deny"' \
-  "5. GOVERN_TICKET_ROUTE_GUARD=0 silences the worker-spawns-worker deny too"
+  "5a. SHIPLOOP_WORKERS=0 silences the worker-spawns-worker deny"
+out="$(GOVERN_RUN=1 GOVERN_TICKET_ROUTE_GUARD=0 bash "$GUARD" < "$PL" 2>&1)"
+assert_contains "$out" '"permissionDecision": "deny"' \
+  "5b. GOVERN_TICKET_ROUTE_GUARD=0 (the ticket-route advisory's switch) leaves the deny on"
+out="$(GOVERN_RUN=1 SHIPLOOP_ROUTER_POSTURE=0 bash "$GUARD" < "$PL" 2>&1)"
+assert_contains "$out" '"permissionDecision": "deny"' \
+  "5c. SHIPLOOP_ROUTER_POSTURE=0 (thin) leaves the deny on"
 
 # ── 6. worker-retry is a worker on both sides of the call ────────────────────────────────────
 # It is the same worker dispatched again for its one retry, so it neither nests nor may be nested.

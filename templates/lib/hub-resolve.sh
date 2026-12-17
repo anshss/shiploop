@@ -13,6 +13,9 @@
 #                                              script, run for the workspace this copy sits in
 #                                              (<workspace>/scripts/lib/hub-resolve.sh)
 #
+# Both modes resolve the workspace's install profile and component switches (lib/profile.sh) into
+# the environment first; a hook whose component is switched off exits before it starts.
+#
 # <path> is a mechanism path relative to the plugin's templates/ (hooks/<x>.sh, govern/<x>.sh,
 # worktree/<x>.sh, dev.sh, ...). It resolves to <workspace>/.shiploop/overrides/<path> when that
 # file exists, else to <plugin>/templates/<path>. The resolved script runs with GOVERN_WS_ROOT (the
@@ -285,6 +288,21 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   fi
 
   _plugin="$(shiploop_plugin_root)"
+
+  # The install profile (lib/profile.sh): resolve the workspace's profile and component switches
+  # into the environment the served script inherits, and leave before a hook whose component is
+  # off starts at all.
+  _profile_lib=""
+  [ -n "$_plugin" ] && _profile_lib="$(shiploop_resolve "$_ws" lib/profile.sh)"
+  if [ -n "$_profile_lib" ] && [ -f "$_profile_lib" ]; then
+    # shellcheck source=/dev/null
+    . "$_profile_lib"
+    shiploop_profile_env "$_ws"
+    if [ "$_mode" = "--hook" ]; then
+      shiploop_hook_on "$_rel" || exit 0
+    fi
+  fi
+
   _target="$(shiploop_resolve "$_ws" "$_rel")"
   if [ -z "$_target" ]; then
     # No plugin resolves (CI, a bare clone): the workspace's installed copy, while it still has one.

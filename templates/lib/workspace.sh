@@ -60,6 +60,27 @@ SLOT_PORT_STEP=10                    # port offset per worktree slot
 # so editor/file-watchers don't index it as a subdir of the workspace).
 WORKTREE_BASE="${WORKTREE_BASE:-__WORKTREE_BASE__}"   # e.g. $HOME/code/aquanode.wt
 
+# ── Install profile and component switches ───────────────────────────────────
+# SHIPLOOP_PROFILE picks which shiploop components run here: `thin` (what a new install gets) or
+# `full` (every component; a workspace.sh with no SHIPLOOP_PROFILE line is full). A component's own
+# switch overrides the profile: uncomment one line below, set it to 1 or 0. CONFIGURATION.md says
+# what each one covers. Hooks read these through the plugin's hook runner, so no restart is needed.
+SHIPLOOP_PROFILE="__SHIPLOOP_PROFILE__"   # thin | full
+# export SHIPLOOP_WORKTREES=1           # worktree:new/rm/reap/status, port slots, SessionEnd cleanup (thin on, full on)
+# export SHIPLOOP_LEARNINGS=1           # the newest learnings.md entries at session start (thin on, full on)
+# export SHIPLOOP_ABILITY_HABIT=1       # one suggestion per session when a command or edit repeats (thin on, full on)
+# export SHIPLOOP_WORKERS=1             # tickets, dispatch, worker agents, resolve/ship (thin on, full on)
+# export SHIPLOOP_ROUTER_POSTURE=1      # the routing reminder and the guard's nudges (thin off, full on)
+# export SHIPLOOP_STOP_BOOKKEEPING=1    # the end-of-turn ticket reconcile prompt (thin off, full on)
+# export SHIPLOOP_STEER_REPORT=1        # a fact line per message the advisor sends a worker (thin off, full on)
+# export SHIPLOOP_LESSONS=1             # a worker report's lessonPatch routed into CLAUDE.md at resolve (thin off, full on)
+# export SHIPLOOP_MAIN_CHECK=1          # session-start warning when the main checkout leaves main (thin off, full on)
+# export GOVERN_RULES_ON_TOUCH=1        # rule packs delivered by hook as surfaces are touched (thin off, full on)
+# export GOVERN_SESSION_RECONCILE=1     # escalations: reconcile at session start, emit/apply, stale-queue warning (thin off, full on)
+# export SHIPLOOP_PACK_INCIDENT_RESPONSE=1   # starter pack: incident-response skill (off in both; /shiploop:update installs it)
+# export SHIPLOOP_PACK_WHY_FAILED=1          # starter pack: /why-failed and its CI-failure reader (off in both)
+# export SHIPLOOP_PACK_DEPLOY_DRIFT=1        # starter pack: deployed-vs-main drift check (off in both)
+
 # ── Merge policy (pre-dispatch gates, workers, resolve-ticket.sh) ───────────
 # Repos resolve-ticket.sh may AUTO-MERGE once CI is green-or-no-checks. Everything
 # else is PR-only (the worker opens the PR and stops). Put repos whose CI runs
