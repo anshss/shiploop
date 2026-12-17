@@ -84,7 +84,7 @@ repo_pm() { # <repo-dir>
 # A package.json script body, by key ("" when absent).
 pkg_script() { # <repo-dir> <key>
   [ -f "$1/package.json" ] || { echo ""; return; }
-  grep -o "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$1/package.json" 2>/dev/null | sed -n '1p' \
+  grep -oE "\"$2\"[[:space:]]*:[[:space:]]*\"([^\"\\\\]|\\\\.)*\"" "$1/package.json" 2>/dev/null | sed -n '1p' \
     | sed -E 's/^"[^"]*"[[:space:]]*:[[:space:]]*"(.*)"$/\1/'
 }
 
