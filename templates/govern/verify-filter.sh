@@ -74,6 +74,12 @@ total_lines="$(awk 'END{print NR+0}' "$VF_TMP" 2>/dev/null || printf '0')"
 
 if [[ "$rc" -eq 0 ]]; then
   printf 'PASS: %s — %s lines suppressed, %ss\n' "$CMD_LABEL" "$total_lines" "$elapsed"
+  # A pipe in the label means the exit code above is the LAST stage's: head/tail/grep exit 0 on
+  # output they produced, so a failing first stage reads as PASS. The suppressed output cannot tell
+  # the two apart, so a pipe in the label is always worth one caution line (stderr, exit unchanged).
+  if [[ "$CMD_LABEL" == *"|"* ]]; then
+    printf 'CAUTION: the wrapped command contains a pipe, so this PASS is the LAST stage'"'"'s exit code, not the first stage'"'"'s. Re-run without the pipe, or with `set -o pipefail`, to check the first stage.\n' >&2
+  fi
   exit 0
 fi
 

@@ -60,6 +60,19 @@ GOVERN_VERIFY_FILTER=0 "$VF" -- bash -c 'exit 7' >/dev/null 2>&1; rc6=$?
 set -e
 assert_eq "$rc6" "7" "kill switch preserves a failing exit code"
 
+# ── pipe caution: a PASS from a piped command says it is the last stage's exit code ──────────────
+out_pipe="$("$VF" -- bash -c 'false | cat' 2>&1)"; rc_pipe=$?
+assert_eq "$rc_pipe" "0" "a piped pass keeps exit 0 (caution never changes the exit code)"
+assert_contains "$out_pipe" "PASS:" "piped pass still prints the PASS line"
+assert_contains "$out_pipe" "CAUTION:" "piped pass prints the caution"
+assert_contains "$out_pipe" "pipefail" "caution names how to check the first stage"
+assert_not_contains "$out" "CAUTION:" "an unpiped pass prints no caution"
+set +e
+out_pipe_fail="$("$VF" -- bash -c 'echo boom | cat; exit 4' 2>&1)"; rc_pipe_fail=$?
+set -e
+assert_eq "$rc_pipe_fail" "4" "a piped failure keeps its exit code"
+assert_not_contains "$out_pipe_fail" "CAUTION:" "a failed piped run prints no caution"
+
 # ── hygiene: no temp files left behind, and zero model invocations in the script ─────────────────
 # The capture file is created under TMPDIR, so BOTH the producer run and the scan
 # are scoped to this test's own tree: sibling tests invoke the filter concurrently
