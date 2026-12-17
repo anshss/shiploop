@@ -1,0 +1,1 @@
+why-failed	bash scripts/lib/hub-resolve.sh --run packs/why-failed/why-failed.sh

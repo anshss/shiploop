@@ -14,7 +14,7 @@ set -uo pipefail
 HUB="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$HUB" || { echo "cannot cd to $HUB" >&2; exit 1; }
 
-SEEDS="CLAUDE.md CLAUDE-APPENDIX.md learnings.md tickets.md tickets-parked.md"
+SEEDS="CLAUDE.md thin/CLAUDE.md CLAUDE-APPENDIX.md learnings.md tickets.md tickets-parked.md"
 
 cat <<'HEADER'
 # Seed content-hash manifest — every version of each seed file shiploop has ever shipped.

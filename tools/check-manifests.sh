@@ -18,7 +18,7 @@ fail=0
 check_seed_hashes() {
   local seed_dir="templates/seed"
   local hash_file="templates/lib/seed-hashes.txt"
-  local seeds="CLAUDE.md CLAUDE-APPENDIX.md learnings.md tickets.md tickets-parked.md"
+  local seeds="CLAUDE.md thin/CLAUDE.md CLAUDE-APPENDIX.md learnings.md tickets.md tickets-parked.md"
 
   if [ ! -f "$hash_file" ]; then
     echo "::error::seed-hashes-current: missing $hash_file"
