@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.20.56 - 2026-12-17
+
+### Changed
+
+**Thin by default: install profiles, the ability habit, native path rules, starter packs.**
+
+- Install profiles: `SHIPLOOP_PROFILE=thin|full` in `workspace.sh` sets each component's default, and each component has its own switch (`SHIPLOOP_<NAME>=0|1`, or its existing `GOVERN_*` knob) that overrides it; the hook runner skips a hook whose component is off. A new install writes `thin`: worktrees, the learnings digest, the ability habit, workers (queue, dispatch, packets, resolve, worker agents), model profiles and the background-task hold, with the router posture, Stop bookkeeping, rule packs, steer report, escalations, lesson pipeline and main-checkout check off. A workspace with no profile line is `full` and runs as before.
+- The ability habit: when a session runs the same command or edits the same file repeatedly, one context line suggests turning it into a script, skill or rule; it never blocks or creates anything. `doctor` also lists the workspace's own scripts, skills and commands that nothing calls and no transcript shows in use, as information.
+- The thin seed `CLAUDE.md` says what is installed, how to switch each piece on, and the ability habit, with no advisor-posture prohibition; repo and workspace names come from the repo, not the outer folder. Path-scoped guidance ships as native `.claude/rules/*.md` with `paths:`.
+- Three opt-in starter packs, off in both profiles: incident response, a failure-diagnosis command, and a deploy-drift check.
+- Fixes: `dev.sh` fails when one repo's dev command dies; `worktree:new` without a bootstrap prints how to install dependencies; in a thin install doctor reports missing `gh` auth, `gh` or a remote as information. Setup states that wrapping moves the repo's contents into a subfolder of the folder, which becomes the workspace root. The legacy commands-only `install.sh` is gone; the README describes the thin default, each switch and pack, and the real install paths.
+
 ## 1.20.55 - 2026-12-17
 
 ### Changed
