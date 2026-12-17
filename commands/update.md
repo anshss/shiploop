@@ -153,19 +153,23 @@ bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component config-merge --yes
 ```
 
 `config-merge` refreshes the bootstrap resolver, the `.githooks` stubs and the workflows, then runs
-the merge tier. Every part is additive and idempotent: a second run is a byte-level no-op.
+the merge tier. Every part is additive and idempotent: a second run is a byte-level no-op. It follows
+the workspace's install profile (`SHIPLOOP_PROFILE` in `workspace.sh`; none written = full) and never
+writes or changes that line.
 
 | Component | Converges | Never does |
 |---|---|---|
 | `bootstrap` | `scripts/lib/hub-resolve.sh` to the plugin's copy | anything else under `scripts/` |
 | `githooks` | the three `.githooks` stubs; `core.hooksPath` | overwrite a full (copied) hook: that is the migration's job |
 | `workflows` | `.claude/workflows/*.js`, `.claude/skills/<name>/SKILL.md` | |
-| `seeds` | fills an absent seed; upgrades one that is **byte-identical to a version shiploop shipped** (`templates/lib/seed-hashes.txt`) | modify a seed with even one byte of local content |
+| `rules` | thin only: `.claude/rules/shiploop-*.md`, the path-scoped rule packs, kept identical to the plugin's | touch any other rule file |
+| `seeds` | fills an absent seed (the profile's CLAUDE.md, rendered with the repo names; the appendix in full only); upgrades one that is **byte-identical to a version shiploop shipped** (`templates/lib/seed-hashes.txt`) | modify a seed with even one byte of local content |
 | `readme` | writes `README.md` when absent | overwrite an existing README |
 | `gitignore` | writes `.gitignore` when absent; otherwise names the template patterns it lacks | append to or reorder an existing `.gitignore`: a pattern it lacks may have been removed on purpose |
 | `package-json-merge` | adds harness script keys this `package.json` lacks, plus `dev:<repo>` per sub-repo | overwrite a key you defined, remove a key, reorder yours |
 | `workspace-sh-merge` | appends `GOVERN_*` knobs added to the hub seed since you scaffolded, with their doc comments | touch an existing knob, your values, or the identity fields |
 | `settings-merge` | adds the env keys and the worktree-base grant `settings.json` lacks | write or touch any hook entry |
+| `packs` | each starter pack switched on (`SHIPLOOP_PACK_<NAME>=1`): copies its files when absent, adds its npm script; a pack switched off loses its unedited files and npm script | overwrite or delete a pack file you edited |
 
 The seed rule is the load-bearing one: a real workspace's `CLAUDE.md` accumulates every promoted
 lesson, so an upgrade is gated on a sha256 hit against `seed-hashes.txt`. Byte-identity is the
