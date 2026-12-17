@@ -43,6 +43,18 @@ export _GOVERN_ASSUME_MERGE_ALLOWED=1
 # lines instead of Model lines and --model would be refused. Tests that need a profile set it.
 unset SHIPLOOP_MODEL_PROFILE
 
+# Hermetic install profile (lib/profile.sh): the suite asserts each mechanism's own behavior, which
+# is the full profile's (every component on, each knob at the default its code ships). A run inside
+# a thin scaffold (the default a fresh scaffold writes) or from a session whose hook runner exported
+# a thin workspace's switches must not switch a component off underneath a test, so every inherited
+# switch is dropped and the profile pinned. The profile's own tests unset this and set what they
+# assert.
+for _slp_name in $(env | sed -n 's/^\(SHIPLOOP_[A-Z0-9_]*\)=.*/\1/p'); do
+  case "$_slp_name" in SHIPLOOP_PLUGIN_ROOT) ;; *) unset "$_slp_name" ;; esac
+done
+unset _slp_name
+export SHIPLOOP_PROFILE=full
+
 # Hermetic model ceiling: govern::model_clamp derives its ceiling from the model of the session that
 # is spawning the process, and this suite is routinely run BY a governor worker (or a driver session)
 # whose model is whatever the operator happened to be on. Leaving it ambient would make the sizing
