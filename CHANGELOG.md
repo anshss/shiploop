@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.55 - 2026-12-17
+
+### Changed
+
+**verify-filter says when a PASS came from the last stage of a pipe.**
+
+- When the wrapped command contains a pipe and passes, `verify-filter.sh` prints one caution line: the exit code is the last stage's, so a failing first stage can read as PASS (`head`, `tail` and `grep` exit 0 on output they produced). It names how to check the first stage (re-run without the pipe, or with `set -o pipefail`). The exit code is unchanged, nothing is blocked, and an unpiped or failed run prints nothing extra.
+
 ## 1.20.54 - 2026-12-17
 
 ### Changed
