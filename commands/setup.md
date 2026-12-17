@@ -135,13 +135,13 @@ name, port, dev, test and run commands, org, root PM, worktree base) with *"thes
 pick Other to override, or name extra repo clone URLs to add them"*, then (c) ONE
 `AskUserQuestion` call.
 
-> **Your repo moves.** Setup moves this repo into a subfolder, `<path>/<name>/`, with its full
-> history and every untracked file, verified byte-identical afterwards. Nothing of the repo stays at
-> `<path>` itself: that folder becomes the shiploop workspace root, holding shiploop's files and the
-> repo's subfolder. You keep `cd`-ing into `<path>`; anything that pointed at the repo's files there
-> (an editor workspace, a script, a CI or deploy path) needs `<name>/` added. A `.wrap-undo.sh` is
-> written first and only removed once everything verifies; on any failure it rolls back
-> automatically. One guarded script (`wrap.sh`) — never a sequence of moves driven by hand.
+> **Your repo moves into a subfolder.** `<path>` stays where it is and becomes the shiploop
+> workspace root; the repo's contents (its full history and every untracked file) move into
+> `<path>/<name>/` under it, verified byte-identical afterwards. You keep `cd`-ing into `<path>`;
+> anything that pointed at the repo's files by their old location (an editor workspace, a script, a
+> CI or deploy path) needs `<name>/` added. A `.wrap-undo.sh` is written first and only removed once
+> everything verifies; on any failure it rolls back automatically. One guarded script (`wrap.sh`) —
+> never a sequence of moves driven by hand.
 
 Four questions:
 1. **Proceed?** — `move the repo into <name>/ and set up here (recommended)` / `fresh-folder instead`
