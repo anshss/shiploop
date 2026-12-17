@@ -71,7 +71,8 @@ hub_resolve_dir() { # [probe-filename] -> dir
 # holding templates/lib/hub-resolve.sh. Prints nothing when none resolves.
 shiploop_plugin_root() { hub_resolve_dir templates/lib/hub-resolve.sh; }
 
-# shiploop_installed_path <path>: where scaffold installs the workspace copy of a mechanism path
+# shiploop_installed_path <path>: the workspace path a copy of a mechanism path sits at, in a workspace
+# that still holds copies (templates/migration/migrate.sh retires them)
 # (hooks/<x>.sh -> scripts/<x>.sh, everything else -> scripts/<path>).
 shiploop_installed_path() {
   case "$1" in

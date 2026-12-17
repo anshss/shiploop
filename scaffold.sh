@@ -73,7 +73,7 @@ SKIP_SUBREPO_HOOKS=0   # wrap.sh sets this: it must not mutate the moved sub-rep
                        # .git/hooks before its byte-identical rollback point retires.
 
 usage() {
-  sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 

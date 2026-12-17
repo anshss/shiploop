@@ -4,7 +4,7 @@
 #       colon-outside or plain label alike), backticked or bare, in that order; it drops shell
 #       interpolations and globs, and reads only each field's first paragraph, so body prose after
 #       a blank line never enters the scope.
-# The overlap nudge, the batch checks, the packet's gotcha lookup and the pregate all key off it.
+# The overlap nudge, the batch checks and the packet's gotcha lookup all key off it.
 # Sandboxed: temp tickets.md, hermetic workspace stub; no network, no worker spawned.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
