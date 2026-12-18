@@ -51,7 +51,6 @@ switch overrides it (`templates/lib/profile.sh` holds the table, the hook runner
 | Post-merge gate | `GOVERN_POST_MERGE_GATE` | off | as configured |
 | Externalize lane | `GOVERN_EXTERNALIZE_LANE` | off | as configured |
 | Worktree bootstrap | the file `scripts/lib/worktree-bootstrap.sh` | absent; worktree:new prints the install commands | as configured |
-| Starter packs | `SHIPLOOP_PACK_INCIDENT_RESPONSE`, `SHIPLOOP_PACK_WHY_FAILED`, `SHIPLOOP_PACK_DEPLOY_DRIFT` | off | off |
 
 A new install writes `thin`; a workspace.sh with no profile line is full, so every workspace set up
 before profiles runs as it did. Always on, no switch: locks, the hook runner, `doctor`, the

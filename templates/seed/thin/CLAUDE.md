@@ -38,9 +38,7 @@ Everything else is off. Each piece switches on with one line in `scripts/lib/wor
 commented switches there): `SHIPLOOP_ROUTER_POSTURE=1` (routing reminders), `SHIPLOOP_STOP_BOOKKEEPING=1`
 (end-of-turn reconcile), `GOVERN_RULES_ON_TOUCH=1` (rule packs by hook), `SHIPLOOP_STEER_REPORT=1`,
 `GOVERN_SESSION_RECONCILE=1` (escalations), `SHIPLOOP_LESSONS=1` (worker lessons written into this
-file), `SHIPLOOP_MAIN_CHECK=1`. `SHIPLOOP_PROFILE="full"` turns all of them on. Starter packs
-(`SHIPLOOP_PACK_INCIDENT_RESPONSE=1`, `SHIPLOOP_PACK_WHY_FAILED=1`, `SHIPLOOP_PACK_DEPLOY_DRIFT=1`) install
-on the next `/shiploop:update`. `npm run doctor` shows what is on; the plugin's CONFIGURATION.md
+file), `SHIPLOOP_MAIN_CHECK=1`. `SHIPLOOP_PROFILE="full"` turns all of them on. `npm run doctor` shows what is on; the plugin's CONFIGURATION.md
 describes every switch.
 
 ## Habits that keep this workspace working

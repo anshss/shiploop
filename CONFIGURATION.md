@@ -41,13 +41,6 @@ or changes the profile line.
 | Post-merge gate | `GOVERN_POST_MERGE_GATE` | off | as configured | the merged-main check at resolve |
 | Externalize lane | `GOVERN_EXTERNALIZE_LANE` | off | as configured | the public-issue lane |
 | Worktree bootstrap | the file `scripts/lib/worktree-bootstrap.sh` | absent | as configured | absent, `worktree:new` prints each repo's install command and how to make it automatic |
-| Starter pack: incident response | `SHIPLOOP_PACK_INCIDENT_RESPONSE` | off | off | the `incident-response` skill and its cases file |
-| Starter pack: why-failed | `SHIPLOOP_PACK_WHY_FAILED` | off | off | `/why-failed` and `npm run why-failed` (`WHY_FAILED_GH` overrides the gh binary) |
-| Starter pack: deploy drift | `SHIPLOOP_PACK_DEPLOY_DRIFT` | off | off | `npm run deploy-drift` and `scripts/deploy-drift.conf` (`DEPLOY_DRIFT_CONF` and `DEPLOY_DRIFT_TIMEOUT_S`, default 20, override) |
-
-A starter pack installs on the next `/shiploop:update` after its switch is set (`scaffold.sh
---component packs` does it alone): its files are copied in when absent and its npm script added;
-switched off, its unedited files and its npm script leave. Its scripts run from the plugin.
 
 Always on, no switch: locks, the hook runner, `doctor` (in a thin install, a missing `gh`, missing
 `gh` auth and a missing root remote are information lines), the `lookup`/`investigator` agents, the

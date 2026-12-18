@@ -76,7 +76,7 @@ for sw in SHIPLOOP_WORKTREES SHIPLOOP_LEARNINGS SHIPLOOP_ABILITY_HABIT SHIPLOOP_
   assert_eq "$(val "$r" "$sw")" "1" "2. thin: $sw on (the thin core)"
 done
 for sw in SHIPLOOP_ROUTER_POSTURE SHIPLOOP_STOP_BOOKKEEPING SHIPLOOP_LESSONS SHIPLOOP_MAIN_CHECK \
-          GOVERN_RULES_ON_TOUCH GOVERN_SESSION_RECONCILE SHIPLOOP_PACK_WHY_FAILED; do
+          GOVERN_RULES_ON_TOUCH GOVERN_SESSION_RECONCILE; do
   assert_eq "$(val "$r" "$sw")" "0" "2. thin: $sw off"
 done
 assert_eq "$(val "$r" GOVERN_POST_MERGE_GATE)" "0" "2. the template's \${GOVERN_POST_MERGE_GATE:-1} line does not beat the thin profile"

@@ -19,8 +19,7 @@ repo linked in as its sub-repo.
 packets, resolve), the learnings digest, the
 ability habit and model profiles. Everything else (routing reminders, the end-of-turn reconcile,
 rule packs by hook, the steer report, escalations, the lesson pipeline, the main-checkout check) is
-off, each switched on by one line in `workspace.sh`; `full` turns them all on. Starter packs
-(incident-response, why-failed, deploy-drift) are off in both. `templates/lib/profile.sh` is the
+off, each switched on by one line in `workspace.sh`; `full` turns them all on. `templates/lib/profile.sh` is the
 table; the plugin's CONFIGURATION.md describes each switch. An existing workspace keeps its profile
 (none written = full).
 

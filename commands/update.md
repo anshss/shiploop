@@ -169,7 +169,6 @@ writes or changes that line.
 | `package-json-merge` | adds harness script keys this `package.json` lacks, plus `dev:<repo>` per sub-repo | overwrite a key you defined, remove a key, reorder yours |
 | `workspace-sh-merge` | appends `GOVERN_*` knobs added to the hub seed since you scaffolded, with their doc comments | touch an existing knob, your values, or the identity fields |
 | `settings-merge` | adds the env keys and the worktree-base grant `settings.json` lacks; registers each hook declared in `scripts/hooks/` (one entry each, through `$CLAUDE_PROJECT_DIR`) and removes a registry entry whose file is gone | write or touch a hook entry it did not register |
-| `packs` | each starter pack switched on (`SHIPLOOP_PACK_<NAME>=1`): copies its files when absent, adds its npm script; a pack switched off loses its unedited files and npm script | overwrite or delete a pack file you edited |
 
 The seed rule is the load-bearing one: a real workspace's `CLAUDE.md` accumulates every promoted
 lesson, so an upgrade is gated on a sha256 hit against `seed-hashes.txt`. Byte-identity is the

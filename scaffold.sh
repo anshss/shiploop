@@ -34,7 +34,7 @@
 # needs a file on disk), the seeds, and package.json keys that run through the resolver. A
 # workspace scaffolded before that holds copies; templates/migration/migrate.sh retires them once.
 #
-# Components: workspace-sh, bootstrap, githooks, workflows, rules, packs, seeds, readme, gitignore,
+# Components: workspace-sh, bootstrap, githooks, workflows, rules, seeds, readme, gitignore,
 #             package-json, settings, all
 #   merge-tier (additive, idempotent, safe on an existing workspace, what /update runs):
 #             settings-merge, package-json-merge, workspace-sh-merge, config-merge
@@ -447,99 +447,6 @@ component_rules() {
     cp "$f" ".claude/rules/$b"
     info "wrote .claude/rules/$b"
   done
-  return 0
-}
-
-# ── Starter packs ───────────────────────────────────────────────────────────
-# A pack is templates/packs/<name>/: files/ (mirrored into the workspace root: a skill, a slash
-# command, an example config) and npm.tsv ("<key><TAB><command>" npm scripts, each running a script
-# the plugin serves from templates/packs/<name>/ through the resolver, so no script is copied). Its
-# switch is SHIPLOOP_PACK_<NAME> (lib/profile.sh), off in both profiles.
-
-# pack_switch_values: "<pack><TAB><0|1>" for every pack, its switch resolved the way the hook
-# runner resolves it (environment, then workspace.sh, then the profile's default).
-pack_switch_values() {
-  (
-    # shellcheck disable=SC1091
-    . "$T/lib/profile.sh"
-    shiploop_profile_env "$WORKSPACE_DIR"
-    local d n var v
-    for d in "$T"/packs/*/; do
-      [ -d "$d" ] || continue
-      n="$(basename "$d")"
-      var="SHIPLOOP_PACK_$(printf '%s' "$n" | tr '[:lower:]-' '[:upper:]_')"
-      eval "v=\"\${$var:-0}\""
-      printf '%s\t%s\n' "$n" "$v"
-    done
-  )
-}
-
-# component_packs: install every pack whose switch is on: each of its files copied when absent (a
-# copy the operator edited is theirs and stays), its npm scripts added when absent. A pack switched
-# off loses every file still byte-identical to what it ships, and its npm scripts whose command is
-# still the pack's; anything edited stays and is named.
-component_packs() {
-  log "component: starter packs (templates/packs/, each switched by SHIPLOOP_PACK_<NAME>)"
-  [ -d "$T/packs" ] || { info "no starter packs in this plugin"; return 0; }
-  local name on pdir rel d key cmd tmp
-  while IFS=$'\t' read -r name on; do
-    [ -n "$name" ] || continue
-    pdir="$T/packs/$name"
-    if [ "$on" = "1" ]; then
-      while IFS= read -r rel; do
-        rel="${rel#./}"
-        if [ -f "$rel" ]; then
-          cmp -s "$pdir/files/$rel" "$rel" || info "pack $name: $rel carries local edits, left as-is"
-          continue
-        fi
-        mkdir -p "$(dirname "$rel")"
-        cp "$pdir/files/$rel" "$rel"
-        info "pack $name: wrote $rel"
-      done < <( [ -d "$pdir/files" ] && cd "$pdir/files" && find . -type f | LC_ALL=C sort )
-      if [ -f "$pdir/npm.tsv" ] && [ -f package.json ] && command -v jq >/dev/null 2>&1; then
-        while IFS=$'\t' read -r key cmd; do
-          [ -n "$key" ] || continue
-          case "$key" in \#*) continue ;; esac
-          tmp="$(mktemp)"
-          if jq --arg k "$key" --arg v "$cmd" '.scripts //= {} | if (.scripts | has($k)) then . else .scripts[$k] = $v end' package.json > "$tmp" \
-             && ! cmp -s "$tmp" package.json; then
-            mv "$tmp" package.json; info "pack $name: added npm script '$key'"
-          else
-            rm -f "$tmp"
-          fi
-        done < "$pdir/npm.tsv"
-      fi
-    else
-      while IFS= read -r rel; do
-        rel="${rel#./}"
-        [ -f "$rel" ] || continue
-        if cmp -s "$pdir/files/$rel" "$rel"; then
-          rm -f "$rel"; info "pack $name (switched off): removed $rel"
-        else
-          info "pack $name is switched off, but $rel carries local edits: left as-is"
-        fi
-      done < <( [ -d "$pdir/files" ] && cd "$pdir/files" && find . -type f | LC_ALL=C sort )
-      # The directories the pack's files sat in, deepest first, when nothing else is left in them.
-      while IFS= read -r d; do
-        d="${d#./}"
-        case "$d" in .claude|.claude/skills|.claude/commands|.claude/rules|scripts) continue ;; esac
-        rmdir "$d" 2>/dev/null || true
-      done < <( [ -d "$pdir/files" ] && cd "$pdir/files" && find . -mindepth 1 -type d | LC_ALL=C sort -r )
-      if [ -f "$pdir/npm.tsv" ] && [ -f package.json ] && command -v jq >/dev/null 2>&1; then
-        while IFS=$'\t' read -r key cmd; do
-          [ -n "$key" ] || continue
-          case "$key" in \#*) continue ;; esac
-          tmp="$(mktemp)"
-          if jq --arg k "$key" --arg v "$cmd" 'if (.scripts // {})[$k] == $v then del(.scripts[$k]) else . end' package.json > "$tmp" \
-             && ! cmp -s "$tmp" package.json; then
-            mv "$tmp" package.json; info "pack $name (switched off): removed npm script '$key'"
-          else
-            rm -f "$tmp"
-          fi
-        done < "$pdir/npm.tsv"
-      fi
-    fi
-  done < <(pack_switch_values)
   return 0
 }
 
@@ -1356,10 +1263,17 @@ component_stamp() {
 # ── Purge (dead workspace state) ────────────────────────────────────────────
 
 # purge_removed — delete runtime state files nothing in the hub writes or reads any more. Reads
-# templates/lib/purge.txt (one workspace-relative path per non-comment line; a trailing `/` means
-# a directory, walked file by file). A file goes only when its bytes match the copy recorded in
-# templates/migration/mechanism-hashes.txt; any other copy is kept and named. Copied mechanism
-# files are not listed here: templates/migration/migrate.sh retires those.
+# templates/lib/purge.txt, one entry per non-comment line, in three forms:
+#   <path>                  a workspace-relative path; a trailing `/` means a directory, walked file
+#                           by file. It goes only when its bytes match the copy recorded in
+#                           templates/migration/mechanism-hashes.txt.
+#   <path> sha256:<hex>     a file the hub installed that is absent from that record. It goes only
+#                           when its bytes hash to <hex>; the directories it leaves empty are pruned
+#                           (never .claude, .claude/skills, .claude/commands, .claude/rules, scripts).
+#   npm:<key> <command>     the package.json script <key>, deleted only when it equals <command>
+#                           exactly. Needs jq and a package.json.
+# Any other copy is kept and named (an npm script that differs stays untouched and silent). Copied
+# mechanism files are not listed here: templates/migration/migrate.sh retires those.
 #
 # Two modes: "apply" (writer runs) removes; "warn" (standalone --verify, which
 # must not write) only reports. Paths are relative to the workspace root, and
@@ -1369,11 +1283,37 @@ purge_removed() {
   local mode="${1:-apply}"
   local manifest="$T/lib/purge.txt"
   [ -f "$manifest" ] || return 0
-  local line count=0 f
+  local line count=0 f path want key cmd
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%%#*}"; line="${line#"${line%%[![:space:]]*}"}"; line="${line%"${line##*[![:space:]]}"}"
     [ -z "$line" ] && continue
-    case "$line" in /*|*..*) warn "purge: ignoring unsafe manifest path: $line"; continue ;; esac
+    path="$line"; want=""; key=""; cmd=""
+    case "$line" in
+      npm:*)
+        key="${line#npm:}"; key="${key%% *}"
+        cmd="${line#npm:"$key"}"; cmd="${cmd#"${cmd%%[![:space:]]*}"}"
+        if [ -z "$key" ] || [ -z "$cmd" ]; then warn "purge: ignoring malformed npm entry: $line"; continue; fi
+        command -v jq >/dev/null 2>&1 && [ -f package.json ] || continue
+        [ "$(jq -r --arg k "$key" --arg c "$cmd" '(.scripts // {})[$k] == $c' package.json 2>/dev/null)" = "true" ] || continue
+        if [ "$count" -eq 0 ]; then log "purge: removing dead workspace state"; fi
+        count=$((count+1))
+        if [ "$mode" = "warn" ]; then
+          warn "retired-but-present: npm script '$key' (a writer run — scaffold/update — removes it)"
+          continue
+        fi
+        f="$(mktemp)"
+        if jq --arg k "$key" 'del(.scripts[$k])' package.json > "$f"; then
+          mv "$f" package.json; info "removed npm script '$key'"
+        else
+          rm -f "$f"; warn "purge: could not rewrite package.json to drop npm script '$key'"
+        fi
+        continue ;;
+      *" sha256:"*)
+        want="${line##* sha256:}"; path="${line% sha256:*}"
+        path="${path%"${path##*[![:space:]]}"}" ;;
+    esac
+    case "$path" in /*|*..*) warn "purge: ignoring unsafe manifest path: $path"; continue ;; esac
+    line="$path"
     [ -e "$line" ] || continue
     if [ "$count" -eq 0 ]; then log "purge: removing dead workspace state"; fi
     count=$((count+1))
@@ -1392,9 +1332,10 @@ purge_removed() {
       done < <(find "$line" \( -type f -o -type l \) 2>/dev/null)
       find "$line" -depth -type d -empty -delete 2>/dev/null || true
       info "removed $line ($removed file(s) removed, $kept_here kept)"
-    elif purge_pristine "$line"; then
+    elif { [ -n "$want" ] && purge_hash_is "$line" "$want"; } || { [ -z "$want" ] && purge_pristine "$line"; }; then
       rm -f -- "$line"
       info "removed $line"
+      if [ -n "$want" ]; then purge_prune_dirs "$line"; fi
     else
       warn "retired by the hub but kept (unrecognized content): $line"
     fi
@@ -1402,6 +1343,27 @@ purge_removed() {
   if [ "$count" -gt 0 ] && [ "$mode" != "warn" ]; then
     info "purged $count retired path(s)"
   fi
+  return 0
+}
+
+# purge_hash_is <file> <hex>: is <file> a regular file whose bytes hash to <hex>?
+purge_hash_is() {
+  local file="$1" want="$2" h
+  [ -f "$file" ] && [ ! -L "$file" ] || return 1
+  h="$(shasum -a 256 "$file" 2>/dev/null | cut -d' ' -f1)" || return 1
+  [ -n "$h" ] && [ "$h" = "$want" ]
+}
+
+# purge_prune_dirs <removed-file>: remove the parent directories the file left empty, deepest
+# first, stopping at the first one that still holds anything or is a protected workspace dir.
+purge_prune_dirs() {
+  local d
+  d="$(dirname "$1")"
+  while [ "$d" != "." ] && [ "$d" != "/" ]; do
+    case "$d" in .claude|.claude/skills|.claude/commands|.claude/rules|scripts) break ;; esac
+    rmdir "$d" 2>/dev/null || break
+    d="$(dirname "$d")"
+  done
   return 0
 }
 
@@ -1569,7 +1531,6 @@ case "$COMPONENT" in
     component_readme
     component_gitignore
     component_package_json
-    component_packs
     component_settings
     ;;
   workspace-sh)   component_workspace_sh ;;
@@ -1577,7 +1538,6 @@ case "$COMPONENT" in
   githooks)       component_githooks ;;
   workflows)      component_workflows ;;
   rules)          component_rules ;;
-  packs)          component_packs ;;
   seeds)          component_seeds ;;
   readme)         component_readme ;;
   gitignore)      component_gitignore ;;
@@ -1598,7 +1558,6 @@ case "$COMPONENT" in
     component_readme
     component_gitignore
     component_package_json_merge
-    component_packs
     component_workspace_sh_merge
     component_settings_merge
     ;;

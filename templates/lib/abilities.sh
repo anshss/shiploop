@@ -14,7 +14,7 @@
 # shiploop calls by convention (lib/worktree-bootstrap.sh, lib/session-cleanup.sh,
 # lib/doctor-extra.sh, rules-on-touch.local.sh), and tests, fixtures and data; every
 # .claude/skills/<name>/ and .claude/commands/<name>.md that the plugin does not ship itself (as a
-# plugin command, a workflow skill or a starter pack).
+# plugin command or a workflow skill).
 #
 # How a reference is matched: a script by its file name, a skill by its name as a word, a command
 # by `/<name>` (a bare command name is often an ordinary word). A file mentioning itself does not
@@ -69,7 +69,7 @@ shiploop_never_used() {
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/shiploop-abilities.XXXXXX")" || return 0
   (
     cd "$ws" || exit 0
-    f="" rel="" base="" n="" d="" kind="" path="" key="" key2="" enc="" pk=""
+    f="" rel="" base="" n="" d="" kind="" path="" key="" key2="" enc=""
     # Candidates: "<kind>\t<path>\t<key>\t<key2>". A module's second key is its file name without
     # the extension, the form an import names it by.
     : > "$tmp/cand"
@@ -100,10 +100,6 @@ shiploop_never_used() {
       n="$(basename "$d")"
       if [ -n "$plugin" ]; then
         [ -d "$plugin/templates/skills/$n" ] && continue
-        # A starter pack's copy, byte for byte: shiploop's. A workspace skill of the same name is not.
-        for pk in "$plugin"/templates/packs/*/files/.claude/skills/"$n"/SKILL.md; do
-          [ -f "$pk" ] && cmp -s "$pk" "$d/SKILL.md" && continue 2
-        done
       fi
       printf 'skill\t.claude/skills/%s\t%s\t\n' "$n" "$n" >> "$tmp/cand"
     done
@@ -112,9 +108,6 @@ shiploop_never_used() {
       n="$(basename "$f" .md)"
       if [ -n "$plugin" ]; then
         [ -f "$plugin/commands/$n.md" ] && continue
-        for pk in "$plugin"/templates/packs/*/files/.claude/commands/"$n".md; do
-          [ -f "$pk" ] && cmp -s "$pk" "$f" && continue 2
-        done
       fi
       printf 'command\t%s\t/%s\t\n' "$f" "$n" >> "$tmp/cand"
     done

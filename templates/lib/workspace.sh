@@ -77,9 +77,6 @@ SHIPLOOP_PROFILE="__SHIPLOOP_PROFILE__"   # thin | full
 # export SHIPLOOP_MAIN_CHECK=1          # session-start warning when the main checkout leaves main (thin off, full on)
 # export GOVERN_RULES_ON_TOUCH=1        # rule packs delivered by hook as surfaces are touched (thin off, full on)
 # export GOVERN_SESSION_RECONCILE=1     # escalations: reconcile at session start, emit/apply, stale-queue warning (thin off, full on)
-# export SHIPLOOP_PACK_INCIDENT_RESPONSE=1   # starter pack: incident-response skill (off in both; /shiploop:update installs it)
-# export SHIPLOOP_PACK_WHY_FAILED=1          # starter pack: /why-failed and its CI-failure reader (off in both)
-# export SHIPLOOP_PACK_DEPLOY_DRIFT=1        # starter pack: deployed-vs-main drift check (off in both)
 
 # ── Merge policy (pre-dispatch gates, workers, resolve-ticket.sh) ───────────
 # Repos resolve-ticket.sh may AUTO-MERGE once CI is green-or-no-checks. Everything
