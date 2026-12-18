@@ -2165,7 +2165,9 @@ govern::usage_merge() { # <usage-json>... -> one usage JSON (never fails)
 # ── session spend ───────────────────────────────────────────────────────
 # What a session cost, read from its own transcript. Two sources, in priority order:
 #   1. the last `cost-state` entry: Claude Code's running totals (totalCostUSD, totalDuration and
-#      modelUsage per model, subagents already summed in), so the cost is "reported";
+#      modelUsage per model, subagents already summed in), so the cost is "reported". totalDuration
+#      is the wall-clock time the session has been open, idle time included, so the duration is
+#      "wall" (the entry's totalAPIDuration, the model's own time, is not read);
 #   2. else every assistant entry's message.usage, grouped by response and summed per model across
 #      the session transcript and the subagent transcripts beside it, priced through the active
 #      model profile's PRICE_* lines ("priced"; a model the profile does not price carries no cost,
@@ -2199,7 +2201,7 @@ govern::session_spend_read() { # <transcript.jsonl> -> one JSON object, "" when 
             cacheRead: (.cacheReadInputTokens // 0), cacheCreation: (.cacheCreationInputTokens // 0),
             costUsd: (.costUSD // null)}
           | .total = (.input + .output + .cacheRead + .cacheCreation)))) as $m
-      | {source: "cost-state", durationKind: "api", durationMs: (.totalDuration // null), startTs: $st,
+      | {source: "cost-state", durationKind: "wall", durationMs: (.totalDuration // null), startTs: $st,
          tokens: {input: ([$m[].input] | add), output: ([$m[].output] | add),
                   cacheRead: ([$m[].cacheRead] | add), cacheCreation: ([$m[].cacheCreation] | add),
                   total: ([$m[].total] | add)},
@@ -2281,7 +2283,7 @@ govern::spend_session_line() { # [<session-id>] -> one line from the session's l
     | "This session: "
       + (if ($r.costUsd | type) == "number" then "$\($r.costUsd | usd)" + (if $r.costSource == "priced" then " priced" else "" end)
          else "\($r.tokens.total | commas) tokens" end)
-      + (if ($r.durationMs | type) == "number" then ", \($r.durationMs / 3600000 * 10 | round / 10)h" else "" end)
+      + (if ($r.durationMs | type) == "number" then ", \($r.durationMs / 3600000 * 10 | round / 10)h open" else "" end)
       + (if ($d | length) > 0 then " (delta since last stop \($d | join(", ")))" else "" end)
       + (if $n > 0 then "; tickets resolved here: \($n)" else "" end)' "$rows" 2>/dev/null | tail -1
   return 0

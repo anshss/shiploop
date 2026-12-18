@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Stop hook that records a session's spend (hooks/session-spend.sh):
-#   1. a transcript with a cost-state entry yields a row with source cost-state, the reported cost
-#      and per-model tokens; the second Stop of the same session carries the deltas, the first none;
+#   1. a transcript with a cost-state entry yields a row with source cost-state, the reported cost,
+#      per-model tokens and durationKind wall; the second Stop of the same session carries the deltas, the first none;
 #      the hook prints nothing at Stop (added context there would start a new model turn);
 #   2. a transcript with only message.usage yields source usage-summed, priced through the active
 #      profile, durationKind span, summing the subagent transcripts beside it, with one response
@@ -53,6 +53,7 @@ assert_eq "$(jq -r '.tokens.total' <<<"$r")" "1350" "1. tokens sum the model usa
 assert_eq "$(jq -r '.models["claude-opus-5-5"].costUsd' <<<"$r")" "1.5" "1. per-model cost is kept"
 assert_eq "$(jq -r '[.dTokens, .dCostUSD, .dDurationMs] | map(. == null) | all' <<<"$r")" "true" "1. the first Stop has no deltas"
 assert_eq "$(jq -r '.sessionId' <<<"$r")" "s1" "1. the row names the session"
+assert_eq "$(jq -r '.durationKind' <<<"$r")" "wall" "1. a cost-state duration is wall-clock time, labeled wall"
 {
   echo '{"type":"cost-state","sessionId":"s1","totalCostUSD":2.25,"totalDuration":150000,"modelUsage":{"claude-opus-5-5":{"inputTokens":300,"outputTokens":150,"cacheReadInputTokens":2000,"cacheCreationInputTokens":250,"costUSD":2.25}}}'
 } >> "$TP1"

@@ -5,6 +5,9 @@
 # file; past 30 days they come from governor/session-spend.jsonl. Ticket figures (tokens, worker
 # minutes, CI-wait minutes, retries) come from governor/ticket-history.jsonl.
 #
+# Session hours are the time each session was open, idle time included, summed: sessions that ran
+# side by side each count their own hours, so a window's total can exceed its length.
+#
 # Output is bounded: two windows of aggregates, the five most expensive tickets by tokens, two
 # ratios printed with their inputs. It never prints a per-session row and never says "too much";
 # the figures are the reader's to judge. Every aggregate names its window and its source.
@@ -134,10 +137,10 @@ govern::spend_print() { # <report-json>
     def sline($s): "  sessions (\($s.source)): \($s.sessions), $\($s.costUsd | usd)"
                   + (if ($s.priced // 0) > 0 then " (\($s.priced) priced)" else "" end)
                   + (if ($s.withoutCost // 0) > 0 then " (\($s.withoutCost) with no cost)" else "" end)
-                  + ", \($s.hours | r1)h, \($s.tokens | commas) tokens";
+                  + ", \($s.hours | r1)h open, \($s.tokens | commas) tokens";
     def tline($t): "  tickets (ticket-history): \($t.rows) rows, \($t.tokens | commas) tokens, \($t.workerMin | r1) min worker, \($t.ciWaitMin | r1) min CI wait";
     (.windows[] | "last \(.window) days", sline(.sessions), tline(.tickets)),
-    (if .older != null then "older: \(.older.days) days, from \(.older.source)", "  sessions (\(.older.source)): \(.older.sessions), $\(.older.costUsd | usd), \(.older.hours | r1)h, \(.older.tokens | commas) tokens" else empty end),
+    (if .older != null then "older: \(.older.days) days, from \(.older.source)", "  sessions (\(.older.source)): \(.older.sessions), $\(.older.costUsd | usd), \(.older.hours | r1)h open, \(.older.tokens | commas) tokens" else empty end),
     "",
     "most expensive tickets, last 30 days (by tokens)",
     (if (.topTickets | length) == 0 then "  none" else
