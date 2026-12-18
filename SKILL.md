@@ -360,7 +360,9 @@ Invoke **`/shiploop:setup`**. Detects the mode (`wrap.sh --detect`), idempotent:
 - **Existing meta-repo (bump):** `/shiploop:update` converges the seeds and config, and once retires
   the copied mechanism files an older scaffold installed (`templates/migration/migrate.sh`: unedited
   copies deleted, edited ones parked in `.shiploop/overrides-pending/`, `--dry-run` first).
-  Customization lives in `scripts/lib/workspace.sh` and `.shiploop/overrides/`.
+  A workspace extends shiploop only through the seams CONFIGURATION.md's "Specialize" section lists
+  (`scripts/lib/workspace.sh`, its own hooks, its dispatch gate and the rest); `.shiploop/overrides/`
+  holds a local fix to one plugin file on its way upstream.
 
 ## Tradeoffs
 
