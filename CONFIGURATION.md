@@ -55,6 +55,8 @@ deep-research workflow (passive until invoked), `/shiploop:compress` (manual). P
 every session whatever the profile, since Claude Code has no per-workspace agent switch; a component
 being off means no hook or seed points at it.
 
+`doctor` also lists, as information, every `GOVERN_*` or `SHIPLOOP_*` name the workspace's `scripts/lib/workspace.sh` sets that no file of the hub mentions (no template, hook, command, tool, `scaffold.sh`, `SKILL.md` or this file), computed from the hub at run time; a name nothing reads configures nothing and can be deleted. It prints nothing when every name is read.
+
 ## Every other knob
 
 | Knob | Default | Turns on |

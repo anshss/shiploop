@@ -502,6 +502,34 @@ if [ -f "$_migrate" ]; then
   esac
 fi
 
+# ── Knobs nothing reads ──
+# Every GOVERN_* / SHIPLOOP_* name this workspace's workspace.sh assigns that no file of the hub
+# mentions: a knob set here that no template, hook, command, tool, the scaffold or the two public
+# docs reads configures nothing. The list is computed from the hub at run time, never maintained.
+# Information only; nothing is removed, and it prints nothing when every name is read.
+_knob_hub=""
+if command -v hub_resolve_dir >/dev/null 2>&1; then
+  _knob_hub="$(hub_resolve_dir templates/lib/workspace.sh 2>/dev/null || true)"
+  [ -d "$_knob_hub/templates" ] || _knob_hub=""
+fi
+if [ -n "$_knob_hub" ] && [ -f "$ROOT/scripts/lib/workspace.sh" ]; then
+  _unread=""
+  while IFS= read -r _kn; do
+    [ -n "$_kn" ] || continue
+    if ! grep -rwqF --exclude-dir=test --exclude-dir=migration -- "$_kn" \
+         "$_knob_hub/templates" "$_knob_hub/hooks" "$_knob_hub/commands" "$_knob_hub/tools" \
+         "$_knob_hub/scaffold.sh" "$_knob_hub/SKILL.md" "$_knob_hub/CONFIGURATION.md" 2>/dev/null; then
+      _unread="$_unread $_kn"
+    fi
+  done < <(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?((GOVERN|SHIPLOOP)_[A-Z0-9_]+)=.*/\2/p' "$ROOT/scripts/lib/workspace.sh" | sort -u)
+  if [ -n "$_unread" ]; then
+    section "knobs nothing reads"
+    for _kn in $_unread; do
+      info "$_kn is set in scripts/lib/workspace.sh and no file of the hub reads it"
+    done
+  fi
+fi
+
 # ── Abilities nothing uses ──
 # The other side of the ability habit (lib/abilities.sh): the workspace's own scripts, skills and
 # commands that nothing calls and no session transcript on disk ever shows in use. Information only;
