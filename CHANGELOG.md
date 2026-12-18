@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.20.61 - 2026-12-18
+
+### Fixed
+
+**Every GOVERN_* name is now classified, and the public docs match the code.**
+
+- CONFIGURATION.md carries a full GOVERN_* census: operator knobs documented with defaults, cross-script internal contracts listed tersely in a new section, and test-harness seams renamed off the GOVERN_ prefix (`SUITE_*`), shrinking the namespace to names a human might actually set. The dead model-ceiling pair (`govern::model_clamp`, `GOVERN_MODEL_CEILING`, `test-model-ceiling.sh`) is deleted. `WORKTREE_BASE` has its own row.
+- README and SKILL.md no longer advertise commands that do not exist (`/shiploop:flows extract`, `npm run tail`, `npm run govern:context-budgets`) and now document the ones that do (`validation:record`, `validation:find`, `/shiploop:validated`). The merge-guard sentence states the real defaults (author/fork checks, branch-pattern check opt-in via `GOVERN_MERGE_BRANCH_GUARD=1`), the "every knob in one file" claim now points at CONFIGURATION.md for script-level and pre-source knobs, and the hooks list matches `hooks/hooks.json`.
+
+**The steer count is per worker, and the resolve nudge stays silent while the resolve runs.**
+
+- `advisor-steer-guard.sh` keeps one counter per worker instead of one per session, so "Steer N to <worker>" names that worker's own count; retry agents share their base worker's counter, cap semantics unchanged.
+- `ticket-sweep-reminder.sh` withholds the "worker reported resolved, run govern:resolve" nudge while a resolve for that ticket is running (transcript form or live process) and reports it once the resolve has ended without landing the ticket, instead of nudging the operator to start a resolve that is already in flight.
+
 ## 1.20.60 - 2026-12-18
 
 ### Added
