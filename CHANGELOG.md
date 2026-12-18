@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.66 - 2026-12-18
+
+### Added
+
+**Doctor lists the workspace knobs nothing in the hub reads.**
+
+- A new `doctor` section, "knobs nothing reads", prints one information line for each `GOVERN_*` or `SHIPLOOP_*` name the workspace's `scripts/lib/workspace.sh` sets that no template, hook, command, tool, `scaffold.sh`, `SKILL.md` or `CONFIGURATION.md` of the hub mentions. The list is computed from the hub at run time and prints nothing when every name is read.
+
 ## 1.20.65 - 2026-12-18
 
 ### Added
