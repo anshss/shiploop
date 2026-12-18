@@ -110,11 +110,18 @@ printf '#!/usr/bin/env bash\nsource "$ROOT/scripts/govern/lib/common.sh" 2>/dev/
 printf '#!/usr/bin/env bash\nsource "$ROOT/scripts/govern/lib/lock.sh"\n' > "$T3/scripts/valid-ref.sh"
 mkdir -p "$T3/alpha/scripts/govern" && : > "$T3/alpha/scripts/govern/in-repo.sh"
 printf '#!/usr/bin/env bash\nbash scripts/govern/in-repo.sh\n' > "$T3/scripts/subrepo-ref.sh"
+printf 'scripts/govern/ignored-entry.sh\n' > "$T3/.gitignore"
+printf '#!/usr/bin/env bash\n  # see scripts/govern/commented-ref.sh\nsource "$ROOT/scripts/govern/live-ref.sh"\n' > "$T3/scripts/comment-ref.sh"
+printf 'scripts/govern/data-ref.sh\n' > "$T3/scripts/relocations.txt"
 ( cd "$T3" && git add -A && git commit -qm refs ) >/dev/null 2>&1
 out="$( cd "$T3" && GOVERN_WS_ROOT="$T3" GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
 assert_contains "$out" "scripts/delegate-guard.sh:2 (scripts/govern/lib/common.sh) does not exist" "6b. the broken reference is listed with file:line"
 assert_contains "$out" "shiploop_resolve" "6b. the line says how to reach plugin code"
 assert_not_contains "$out" "valid-ref.sh" "6b. an existing path is not listed"
+assert_not_contains "$out" "ignored-entry" "6b. a .gitignore entry is not listed"
+assert_not_contains "$out" "commented-ref" "6b. a shell comment line is not listed"
+assert_contains "$out" "comment-ref.sh:3 (scripts/govern/live-ref.sh)" "6b. a live source line in the same script is listed"
+assert_contains "$out" "relocations.txt:1 (scripts/govern/data-ref.sh)" "6b. a data file is still listed"
 assert_not_contains "$out" "subrepo-ref.sh" "6b. a path that exists only under a declared repo is not listed"
 assert_not_contains "$out" "FAIL: " "6b. it is information, not a failure"
 out="$( cd "$T" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"

@@ -532,9 +532,12 @@ fi
 _stale=""
 while IFS= read -r _f; do
   case "$_f" in
-    queue/*|governor/*|.shiploop/*|*.md|package.json|package-lock.json) continue ;;
+    queue/*|governor/*|.shiploop/*|*.md|.gitignore|*/.gitignore|package.json|package-lock.json) continue ;;
   esac
   [ -f "$ROOT/$_f" ] || continue
+  # A comment line of a shell script is prose, not a call.
+  _sh=0
+  case "$_f" in *.sh) _sh=1 ;; *) case "$(head -n1 "$ROOT/$_f" 2>/dev/null)" in '#!'*sh*) _sh=1 ;; esac ;; esac
   while IFS=: read -r _ln _hit; do
     [ -n "$_hit" ] || continue
     _hit="${_hit%%[.,;:)\"\']}"
@@ -543,7 +546,10 @@ while IFS= read -r _f; do
     for _sub in "${REPOS[@]}"; do [ -e "$ROOT/$_sub/$_hit" ] && { _inrepo=1; break; }; done
     [ "$_inrepo" = 1 ] && continue
     _stale="$_stale$_f:$_ln ($_hit)"$'\n'
-  done < <(command grep -noE 'scripts/(govern|worktree|hooks)/[A-Za-z0-9_./-]+' "$ROOT/$_f" 2>/dev/null || true)
+  done < <(awk -v sh="$_sh" '
+    sh == 1 && /^[[:space:]]*#/ { next }
+    { s = $0; while (match(s, /scripts\/(govern|worktree|hooks)\/[A-Za-z0-9_.\/-]+/)) { print NR ":" substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) } }
+  ' "$ROOT/$_f" 2>/dev/null || true)
 done < <(git -C "$ROOT" ls-files 2>/dev/null)
 if [ -n "$_stale" ]; then
   section "scripts naming a deleted copy"
