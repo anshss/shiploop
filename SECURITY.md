@@ -46,7 +46,7 @@ Given that design, in scope for a security report:
   Nothing denies a subagent's tool calls for elapsed time.
 - Anything that lets a workspace file (ticket, PR body, worker report) **exfiltrate secrets** the operator did not intend to expose — the governor reads `governor/preferences.md`, worker reports, ticket bodies; a channel from any of those to the outside world through the governor's own actions is in scope.
 - Escaping the throwaway worktree in a way the harness's own machinery (worktree registry, session cleanup, port isolation) is meant to prevent.
-- Command injection, path traversal, or shell metacharacter handling in any script under `scaffold.sh`, `templates/`, `install.sh`, or a template hook.
+- Command injection, path traversal, or shell metacharacter handling in `scaffold.sh`, any script under `templates/` or `tools/`, a plugin hook (`hooks/hooks.json`), or a script the plugin install (`/plugin install shiploop@shiploop`) serves to a workspace.
 - Manifest or plugin-loading issues (`.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`) that could cause a plugin install to run unexpected code.
 
 Out of scope (these are documented design choices, not defects):

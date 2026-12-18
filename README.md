@@ -32,11 +32,15 @@ cd ~/code/your-project && claude   # then run: /shiploop:setup
 ```
 
 Setup adapts to the folder. A folder that holds your repos, or an empty folder, becomes the
-workspace root. A single existing repo is wrapped: the folder stays where it is and becomes the
-workspace root, and **the repo's contents move into a `<name>/` subfolder under it**, still its own
-Git repo with its history verified byte for byte. Tools that pointed at the repo's files by their old
-location need the subfolder added. A `.wrap-undo.sh` is written first and any failure rolls back. Setup detects each repo's dev, test and run commands, ports, and package
-manager, asks every question in one batch, then finishes. It never overwrites README.md,
+workspace root. Inside a single existing repo, the default leaves the repo exactly where it is: the
+workspace is a new folder beside it, `<name>-workspace/`, with the repo linked in as its sub-repo;
+nothing in the repo moves and nothing is committed to it. You then open Claude in the workspace
+folder, and the pull requests it opens go to the repo's own remote. Wrapping is the other choice, made only when you
+pick it: the folder becomes the workspace root and **the repo's contents move into a `<name>/`
+subfolder under it**, still its own Git repo with its history verified byte for byte; tools that
+pointed at the repo's files by their old location need the subfolder added, and a `.wrap-undo.sh` is
+written first. Either way any failure rolls back. Setup detects each repo's dev, test and run
+commands, ports, and package manager, asks every question in one batch, then finishes. It never overwrites README.md,
 CLAUDE.md, config, or governor files without `--yes`.
 
 ## What a new workspace runs
