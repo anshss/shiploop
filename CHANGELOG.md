@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.78 - 2026-12-18
+
+### Fixed
+
+- The dispatch packet's Sub-repo CLAUDE.md line now appears when a ticket's Where or Files names a repo-relative path that exists inside one of the worktree's sub-repos, not only when the path starts with the repo name. Paths that exist in no repo add nothing.
+
 ## 1.20.77 - 2026-12-18
 
 ### Fixed
