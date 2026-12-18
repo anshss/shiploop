@@ -21,13 +21,12 @@ on:
   schedule:
     - cron: '15 6 * * *'
 
-# One run per ref at a time. A newer push to a PR cancels the superseded run; a run on
-# main is never cancelled, so every merge (and the daily schedule, which also runs on
-# main) finishes its gates. github.ref is refs/pull/<N>/merge for a PR, so the group
-# is per PR.
+# A pull_request run groups per PR number, so a newer push to a PR cancels the superseded
+# run. Every other run (push to main, the daily schedule) falls back to its own run id: it
+# shares no group, so it never queues behind or cancels another main run.
 concurrency:
-  group: ci-${{ github.repository }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   lint-templates:

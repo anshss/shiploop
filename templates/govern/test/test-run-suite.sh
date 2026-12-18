@@ -504,10 +504,10 @@ unset GOVERN_LABS_FILE
 # ── 8. CI workflow wiring (inspected, not run) ───────────────────────────────
 CI_YML="$HUB/.github/workflows/ci.yml"
 if [ -f "$CI_YML" ]; then
-  assert_contains "$(cat "$CI_YML")" 'cancel-in-progress: ${{ github.ref != '"'refs/heads/main'"' }}' \
-    "ci.yml cancels superseded runs except on main"
-  assert_contains "$(cat "$CI_YML")" 'group: ci-${{ github.repository }}-${{ github.ref }}' \
-    "ci.yml concurrency group is per ref"
+  assert_contains "$(cat "$CI_YML")" 'cancel-in-progress: true' \
+    "ci.yml cancels superseded runs in a group"
+  assert_contains "$(cat "$CI_YML")" 'group: ci-${{ github.event.pull_request.number || github.run_id }}' \
+    "ci.yml groups a PR by number and gives every other run its own group"
   assert_contains "$(cat "$CI_YML")" 'name: suite-logs-shard-${{ matrix.shard }}' \
     "ci.yml uploads suite logs per shard"
   assert_contains "$(cat "$CI_YML")" '--log-dir "$RUNNER_TEMP/suite-logs"' \
