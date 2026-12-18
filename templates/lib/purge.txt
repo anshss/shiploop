@@ -1,9 +1,14 @@
 # Dead workspace state: runtime files nothing in the hub writes or reads any more.
 #
-# Format: one workspace-relative path per non-comment line (a trailing `/` marks a directory).
-# scaffold.sh deletes each on every writer run when its bytes match the copy recorded in
-# templates/migration/mechanism-hashes.txt (any other copy is kept and named), and only warns
-# under standalone `--verify`. Copied mechanism files are never listed here: the plugin serves
+# Format, one entry per non-comment line:
+#   <path>                a workspace-relative path (a trailing `/` marks a directory), deleted when
+#                         its bytes match the copy recorded in templates/migration/mechanism-hashes.txt
+#   <path> sha256:<hex>   a hub-installed file absent from that record, deleted when its bytes hash
+#                         to <hex>; the directories it leaves empty go too (never .claude,
+#                         .claude/skills, .claude/commands, .claude/rules, scripts)
+#   npm:<key> <command>   the package.json script <key>, deleted only when it equals <command>
+# scaffold.sh applies each on every writer run (any other copy or value is kept; a file is named),
+# and only warns under standalone `--verify`. Copied mechanism files are never listed here: the plugin serves
 # them, and templates/migration/migrate.sh retires the copies an older scaffold made.
 
 # Nothing in the hub writes or reads these since 2026-12-15. Copied operator files are NOT listed:
@@ -16,3 +21,13 @@ governor/.sync-port-fail-counts
 logs/govern/lever-events.jsonl
 logs/govern/last-session.md
 logs/govern/.batch-current
+
+# The starter packs (incident-response, why-failed, deploy-drift) retired on 2026-12-18. Each file
+# shipped in one version, so its hash is exact: an edited copy stays. The npm scripts go only while
+# they still run the hub's pack script.
+scripts/deploy-drift.conf sha256:b99d406129b978468808fd2a438c69c0151c432d14cbc8be7dc0713511d85d56
+.claude/skills/incident-response/SKILL.md sha256:bae7ae4b329dc61699e5dc01a126185289ffa2645e170525c8d5a4fa89929b2a
+.claude/skills/incident-response/references/cases.md sha256:fb77bb2df7ecd9dd74fd20ae19465cbbf8e14975720ee6fc87907b57c9a6e382
+.claude/commands/why-failed.md sha256:4fec2bcb5bb9f78f1625fa6a38c55f37075b457282f371d874962b04d3ec5f25
+npm:deploy-drift bash scripts/lib/hub-resolve.sh --run packs/deploy-drift/deploy-drift.sh
+npm:why-failed bash scripts/lib/hub-resolve.sh --run packs/why-failed/why-failed.sh

@@ -70,15 +70,6 @@ a matching file. Everything else is off until you switch it on with one line in
 | `SHIPLOOP_MAIN_CHECK=1` | a session-start warning when the main checkout leaves `main` |
 | `SHIPLOOP_PROFILE="full"` | all of the above, plus the post-merge gate and the externalize lane as configured |
 
-Starter packs are off in both profiles. Each switches on with its own line, then `/shiploop:update`
-installs it:
-
-| Pack | What it adds |
-|---|---|
-| `SHIPLOOP_PACK_INCIDENT_RESPONSE=1` | an `incident-response` skill: contain first, prove it stopped, then explain; a cases file and a table for this workspace's levers |
-| `SHIPLOOP_PACK_WHY_FAILED=1` | `/why-failed` and `npm run why-failed`: a failed CI run's failed steps, its first error with context, and what the commit changed |
-| `SHIPLOOP_PACK_DEPLOY_DRIFT=1` | `npm run deploy-drift`: whether each deployed service runs origin/main, from a command per service you write |
-
 A workspace set up before profiles existed has no profile line and runs the full profile, as it
 always did. `npm run doctor` shows which components are on. Every switch: [CONFIGURATION.md](CONFIGURATION.md).
 
@@ -167,7 +158,7 @@ agents". In shiploop they mean exactly this:
 | `/shiploop:setup` | Scaffold or upgrade a workspace: from a folder of repos, or around an existing repo (which moves into a subfolder) |
 | *(say "work on 42")* | Ship the items you name: natural language onto the session lane (`npm run govern:dispatch -- <N>[,<N>] [--model <id>]` → a worker → `govern:resolve`, which the advisor runs in the background), end to end |
 | `/shiploop:compress` | Compress this workspace's `CLAUDE.md` by moving mechanically-triggered rules into just-in-time rule packs, deleting none of them (operator-triggered, never automatic) |
-| `/shiploop:update` | Converge this workspace's seeds, config, native rules and switched-on starter packs with the installed plugin, and once move it off copied scripts (`workspace.sh` is never overwritten) |
+| `/shiploop:update` | Converge this workspace's seeds, config and native rules with the installed plugin, and once move it off copied scripts (`workspace.sh` is never overwritten) |
 | `/shiploop:push` | Send the workspace's overrides of plugin files to the hub as a human-reviewed PR, ported by a subagent (never auto-merges) |
 | `/shiploop:validated <N>` | Record a work item as validated: the durable, git-tracked evidence summary at `.claude/shiploop/validation/ticket-<N>-<slug>.md` |
 | `npm run validation:record -- <N>` | The script behind that record (also the one the resolve path calls on a passing autonomous validation) |

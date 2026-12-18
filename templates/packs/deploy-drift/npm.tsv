@@ -1,1 +1,0 @@
-deploy-drift	bash scripts/lib/hub-resolve.sh --run packs/deploy-drift/deploy-drift.sh
