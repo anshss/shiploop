@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.20.65 - 2026-12-18
+
+### Added
+
+**The Stop and resolve moments carry one fact line each about spend.**
+
+- At Stop, `session-spend.sh` adds one line of context after writing its row: the session's cost and hours and the change since its previous Stop (the first Stop of a session has no change clause).
+- `resolve-ticket.sh` prints one line beside its landed line: the ticket's tokens, worker minutes, CI-wait minutes and retries.
+- Both lines come from the functions `govern:spend --session-line` and `--ticket-line` call, are omitted when their data is absent, carry no threshold or verdict, and are switched by `SHIPLOOP_SPEND_AWARENESS`.
+
 ## 1.20.64 - 2026-12-18
 
 ### Added
