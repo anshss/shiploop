@@ -227,15 +227,19 @@ touched_ids="$(printf '%s\n' "$scan" | awk -F'\t' '$1=="TOUCHED"{print $2}' | tr
 
 # A resolve-ticket.sh process naming N as its ticket argument is still running (a background
 # `govern:resolve` included): its N's resolved-report fact is withheld until the process ends.
+# pid-only pgrep, then the command line per pid: `pgrep -fl` prints the full command line on BSD
+# but only the (15-char-truncated) comm name on Linux procps, which never matches the script name.
 resolve_running_for() { # <N>
   command -v pgrep >/dev/null 2>&1 || return 1
-  local line args first
-  while IFS= read -r line; do
+  local p line args first
+  for p in $(pgrep -f 'resolve-ticket\.sh' 2>/dev/null || true); do
+    line="$(ps -p "$p" -o command= 2>/dev/null)" || continue
+    [ -n "$line" ] || continue
     case "$line" in *resolve-ticket.sh*) ;; *) continue ;; esac
     args="${line#*resolve-ticket.sh}"
     first="$(printf '%s' "$args" | awk '{for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) {print $i; exit}}')"
     [ "$first" = "$1" ] && return 0
-  done < <(pgrep -fl 'resolve-ticket\.sh' 2>/dev/null || true)
+  done
   return 1
 }
 
