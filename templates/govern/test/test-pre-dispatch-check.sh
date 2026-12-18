@@ -21,6 +21,10 @@
 #      early-abort signals, so without this it burns a fresh worker forever with no operator signal.
 #   8. cross-driver re-verify: an item another session already resolved and PUSHED is gone from
 #      origin/main, so this session skips it instead of burning a second worker on answered work.
+#   9. the workspace gate: wsp_pre_dispatch_gate in workspace.sh, called after every hub gate. Exit
+#      0 proceeds, 1 skips and 2 refuses with its stdout as the reason; any other exit (a command
+#      that does not exist included), or a 1 with no reason, proceeds and prints the function's
+#      stderr as information; in a plan, a refused member drops out and the rest still proceed.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -180,5 +184,39 @@ out60="$( cd "$X/ws" && GOVERN_WS_ROOT="$X/ws" GOVERN_NO_PUSH=0 bash "$PDC" 60 2
 err60="$( cd "$X/ws" && GOVERN_WS_ROOT="$X/ws" GOVERN_NO_PUSH=0 bash "$PDC" 60 2>&1 >/dev/null )"
 assert_contains "$out60" "proceed" "8. an item no longer on origin/main still proceeds (the advisor decides)"
 assert_contains "$err60" "origin/main" "8. ...with a warning that names origin/main"
+
+# ── 9. the workspace gate ────────────────────────────────────────────────────────────────────────
+: > "$HIST"
+cat >> "$T/scripts/lib/workspace.sh" <<'WSG'
+wsp_pre_dispatch_gate() {
+  case "${WSG_MODE:-}:$1" in
+    proceed:*) echo "looked at #$1" >&2; return 0 ;;
+    skip:*) echo "#$1 needs a diagnosis first"; return 1 ;;
+    refuse:*) printf 'refused by\nthe workspace\n'; return 2 ;;
+    bare:*) return 1 ;;
+    odd:*) echo "gate broke" >&2; return 5 ;;
+    missing:*) wsg_no_such_command_xyz "$1"; return ;;
+    plan:99) echo "#99 is not ready"; return 2 ;;
+  esac
+  return 0
+}
+WSG
+wsg() { ( cd "$T" && GOVERN_WS_ROOT="$T" WSG_MODE="$1" bash "$PDC" "${@:2}" 2>"$T/wsg.err" ); }
+assert_eq "$(wsg proceed 50)" "proceed" "9. exit 0 proceeds"
+assert_contains "$(cat "$T/wsg.err")" "looked at #50" "9. ...and its stderr is shown as information"
+assert_eq "$(wsg skip 50)" "skip: #50 needs a diagnosis first" "9. exit 1 skips with the function's reason"
+assert_eq "$(wsg refuse 50)" "refuse: refused by the workspace" "9. exit 2 refuses, a multi-line reason on one line"
+assert_eq "$(wsg bare 50)" "proceed" "9. a skip with no reason proceeds"
+assert_contains "$(cat "$T/wsg.err")" "no usable verdict" "9. ...and says so"
+assert_eq "$(wsg odd 50)" "proceed" "9. any other exit proceeds"
+assert_contains "$(cat "$T/wsg.err")" "exited 5" "9. ...naming the exit"
+assert_contains "$(cat "$T/wsg.err")" "gate broke" "9. ...and the function's stderr"
+assert_eq "$(wsg missing 50)" "proceed" "9. a gate calling a command that does not exist proceeds"
+assert_contains "$(cat "$T/wsg.err")" "exited 127" "9. ...and prints the failure as information"
+assert_eq "$(wsg skip 51)" "skip: body marked 'NOT govern-automatable' (not govern-automatable; handle interactively): no worker burned" \
+  "9. a hub gate that already decided wins: the workspace gate runs last"
+plan_out="$(wsg plan 50 99)"
+assert_contains "$plan_out" "#99: refuse: #99 is not ready" "9. in a plan, the refused member is named with its reason"
+assert_contains "$plan_out" "plan: 50" "9. ...and the rest still proceed"
 
 assert_done
