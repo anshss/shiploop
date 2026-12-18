@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.20.59 - 2026-12-18
+
+### Fixed
+
+**Leftovers from the rework are gone, and doctor names workspace scripts that still call a deleted copy.**
+
+- `doctor` has a new information section, "scripts naming a deleted copy": each tracked workspace file that names a `scripts/govern/`, `scripts/worktree/` or `scripts/hooks/` path that exists neither at the workspace root nor under a declared repo, with file:line. Comment lines in shell scripts and `.gitignore` entries are skipped. A workspace script that sourced a copied library before the migration fails silently without this.
+- CONFIGURATION.md shows how a workspace's own script sources a plugin library (export `GOVERN_WS_ROOT` and `SHIPLOOP_PLUGIN_ROOT`, source `scripts/lib/hub-resolve.sh`, then `shiploop_resolve`), checked by a test that runs the snippet from the doc.
+- Removed the leftover flow-registry seed; the seed appendix no longer lists `govern:validations`; the `workspace.sh` template and `preferences.md` no longer point at `govern:health` or `decisions-log.md`; worker doctrine no longer names a `Type:` ticket field.
+
 ## 1.20.58 - 2026-12-18
 
 ### Fixed
