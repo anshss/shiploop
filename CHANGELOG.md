@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.77 - 2026-12-18
+
+### Fixed
+
+- PR hygiene scrub keeps the body intact: removing the internal ticket reference no longer strips markdown bullets, indentation or repeated spaces from the PR body.
+
 ## 1.20.76 - 2026-12-18
 
 ### Changed
