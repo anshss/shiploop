@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.20.73 - 2026-12-18
+
+### Fixed
+
+**The sub-repo hook installers never copy the workspace's one-line `.githooks` stub.**
+
+- `lib/githooks.sh` finds the full hooks it copies through `BASH_SOURCE`. Sourced from zsh, it fell back to the workspace's `.githooks/`, which holds one-line stubs, and copied a stub into each sub-repo's `.git/hooks/`, where it fails every commit. The installers now refuse a stub, name it, and leave the sub-repo's hook as it was; doctor's audit reports `skip` for it.
+- `/shiploop:update` runs its sub-repo hook step under bash (`bash -s "$HUB" <<'EOF'`), whatever the session's shell.
+
 ## 1.20.72 - 2026-12-18
 
 ### Fixed
