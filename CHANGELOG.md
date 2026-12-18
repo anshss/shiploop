@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.20.64 - 2026-12-18
+
+### Added
+
+**`npm run govern:spend` reads what sessions and tickets have cost.**
+
+- New `govern:spend` (`templates/govern/spend.sh`): the last 7 and 30 days, session dollars, hours and tokens from the workspace's own transcripts (so it needs no shiploop file) and older sessions from `governor/session-spend.jsonl`, ticket tokens, worker minutes, CI-wait minutes and retries from the ticket history, and the five most expensive tickets by tokens. Two ratios print with their inputs: CI wait share (CI wait over elapsed, per ticket and the mean) and retry rate (attempts per resolved ticket, per repo and per model). Every aggregate names its window and source, and the output carries no verdict.
+- `-- --ticket <N>` prints one ticket's row, `-- --json` the same data as one object, and `--ticket-line` and `--session-line` print the one-line facts for a ticket and a session.
+
 ## 1.20.63 - 2026-12-18
 
 ### Added
