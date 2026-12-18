@@ -127,6 +127,14 @@ grep -q '^ok   - test-aa-pass$' "$T/seq.out" \
   || { echo "FAIL: sequential output missing pass line"; exit 1; }
 grep -q '^skip - test-cc-skips' "$T/seq.out" \
   || { echo "FAIL: sequential output missing skip line"; exit 1; }
+grep -q -- '^--- test-bb-broken log (last 40 lines) ---$' "$T/seq.out" \
+  || { echo "FAIL: sequential output carries no log tail header for the broken test"; cat "$T/seq.out"; exit 1; }
+grep -q 'broken on purpose' "$T/seq.out" \
+  || { echo "FAIL: failing test's assertion line is not in the runner's stdout"; cat "$T/seq.out"; exit 1; }
+if grep -q -- '^--- test-aa-pass log' "$T/seq.out"; then
+  echo "FAIL: a passing test got a log tail"; exit 1
+fi
+echo "ok - failing test's log tail is printed, passing test stays silent"
 echo "ok - sequential run: exit 1, names the broken test, pass+skip lines present"
 
 run_suite_case "$T/par.out" --jobs 2
@@ -492,5 +500,18 @@ kill "$DET_SP" 2>/dev/null
 echo "ok - guard ignores an orphaned sleeper in another process group"
 
 unset GOVERN_LABS_FILE
+
+# ── 8. CI workflow wiring (inspected, not run) ───────────────────────────────
+CI_YML="$HUB/.github/workflows/ci.yml"
+if [ -f "$CI_YML" ]; then
+  assert_contains "$(cat "$CI_YML")" 'cancel-in-progress: ${{ github.ref != '"'refs/heads/main'"' }}' \
+    "ci.yml cancels superseded runs except on main"
+  assert_contains "$(cat "$CI_YML")" 'group: ci-${{ github.repository }}-${{ github.ref }}' \
+    "ci.yml concurrency group is per ref"
+  assert_contains "$(cat "$CI_YML")" 'name: suite-logs-shard-${{ matrix.shard }}' \
+    "ci.yml uploads suite logs per shard"
+  assert_contains "$(cat "$CI_YML")" '--log-dir "$RUNNER_TEMP/suite-logs"' \
+    "ci.yml points the runner at the uploaded logs dir"
+fi
 
 assert_done
