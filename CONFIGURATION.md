@@ -110,6 +110,7 @@ being off means no hook or seed points at it.
 | Surface | What it is | How to get it |
 |---|---|---|
 | `npm run govern:status` | One-shot reader over the newest session's subagent transcripts: what each live worker is doing, when it last called a tool, what it waits on, its PR state. No model call, no lock, so it is safe from inside a session, from CI, or over SSH | Ships with the harness |
+| `npm run govern:spend` | What sessions and tickets have cost, from the files that already hold it. Session dollars, hours and tokens come from this workspace's transcripts for the last 30 days (so it needs no shiploop file), then from `governor/session-spend.jsonl`; ticket tokens, worker minutes, CI-wait minutes and retries come from `governor/ticket-history.jsonl`. Output is two windows of aggregates, the five most expensive tickets, the CI wait share (CI wait over elapsed, per ticket and the mean) and the retry rate (attempts per resolved ticket, per repo and per model), each printed with its inputs and never a verdict. `-- --ticket <N>` prints one row, `-- --json` the same data as one object | Ships with the harness |
 | Plugin monitor | The in-session channel. Prints one line per state *transition* (never a raw tail), which Claude Code turns into a notification in your session | Automatic with the plugin; silent in any session with no event log. `GOVERN_MONITOR=0` to disable |
 
 The monitor is deliberately stingy: every line it prints costs context in the very session shiploop

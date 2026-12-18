@@ -91,6 +91,7 @@ Examples use `npm run` (default `ROOT_PM`); substitute `pnpm <script>` / `yarn <
 | `npm run worktree:status` | Slot table (`-- --gc` prunes orphans) |
 | `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` | The front door: runs the gates (`govern:pre-dispatch`, one verdict line `proceed` / `skip: <reason>` / `refuse: <reason>`), cuts the packet (`govern:dispatch-packet`), prints the verdict, the ticket and the exact `Agent` call; `--role <worker\|worker-retry>` under a model profile |
 | `npm run govern:status` | What is running now: active workers, their age and pending background tasks |
+| `npm run govern:spend` | What sessions and tickets have cost: last 7 and 30 days, the five most expensive tickets, CI wait share and retry rate, each with its window and inputs; `-- --ticket <N>`, `-- --json` |
 | *(say "work on \<tickets\>")* | Dispatch a `worker` subagent for ticket N and pipe its JSON report onward (see Dispatch below) |
 | `npm run govern:resolve -- <N>` | Reads the worker's report from `governor/reports/<N>.json` (or JSON on stdin): awaits CI, merges, lands the resolution and deletes the queue block |
 | `npm run govern:trim` | Evidence-based CLAUDE.md compression detector alone: classifies every over-budget block, never edits the file |

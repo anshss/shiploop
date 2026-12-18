@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# govern:spend (govern/spend.sh), read over a fixture project dir, history and spend file:
+#   1. the default output has a header per window (7 days, 30 days, older), session sums from the
+#      transcripts (one cost-state, one usage-only with no cost) and ticket sums from the history,
+#      where a row with no PR times adds no CI wait;
+#   2. the expensive-ticket list is capped at five, ordered by tokens, and a ticket outside the
+#      30 days never appears;
+#   3. the two ratios print their numerators and denominators: CI wait share (per ticket and the
+#      mean) and retry rate (overall, per repo, per model);
+#   4. --ticket-line, --session-line (with and without a delta, with a ticket resolved since the
+#      session began) and --ticket print the one fact each;
+#   5. an empty history prints only the session figures and no ratio inputs; --json is one object;
+#   6. no judgment word appears.
+set -uo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$DIR/assert.sh"
+set +e
+SP="$DIR/../spend.sh"
+[ -f "$SP" ] || { echo "SKIP: spend.sh not found" >&2; exit 77; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed" >&2; exit 77; }
+
+ROOT="$(mktemp -d)"; trap 'rm -rf "$ROOT"' EXIT
+W="$ROOT/fake"; mkdir -p "$W/scripts/govern/lib" "$W/governor"
+mk_ws_stub "$W"
+cp "$SP" "$W/scripts/govern/spend.sh"
+cp "$DIR/../lib/common.sh" "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$W/scripts/govern/lib/"
+for lib in flows pregate landed valjob valpending plan; do [ -f "$DIR/../lib/$lib.sh" ] && cp "$DIR/../lib/$lib.sh" "$W/scripts/govern/lib/"; done
+export CLAUDE_CONFIG_DIR="$ROOT/claude"
+ENC="$(printf '%s' "$W" | sed 's/[^A-Za-z0-9]/-/g')"
+PROJ="$CLAUDE_CONFIG_DIR/projects/$ENC"; mkdir -p "$PROJ"
+NOW="$(date +%s)"
+DAY=86400
+set_mtime() { # <file> <epoch>
+  touch -d "@$2" "$1" 2>/dev/null || touch -t "$(date -r "$2" +%Y%m%d%H%M.%S)" "$1"
+}
+spend() { ( cd "$W" && GOVERN_WS_ROOT="$W" bash "$W/scripts/govern/spend.sh" "$@" 2>&1 ); }
+
+# sessions: A has a cost-state (recent), B has only message.usage and no profile (10 days old)
+{
+  echo '{"type":"user","timestamp":"2026-12-18T10:00:00.000Z"}'
+  echo '{"type":"cost-state","totalCostUSD":2.0,"totalDuration":3600000,"modelUsage":{"claude-opus-5-5":{"inputTokens":100,"outputTokens":50,"cacheReadInputTokens":1000,"cacheCreationInputTokens":200,"costUSD":2.0}}}'
+} > "$PROJ/sessA.jsonl"
+echo '{"type":"assistant","timestamp":"2026-12-18T10:00:00.000Z","message":{"id":"x1","model":"m-unpriced","usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":30,"cache_creation_input_tokens":40}}}' > "$PROJ/sessB.jsonl"
+set_mtime "$PROJ/sessA.jsonl" "$NOW"
+set_mtime "$PROJ/sessB.jsonl" "$((NOW - 10 * DAY))"
+
+# history
+iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
+row() { # <ticket> <days-ago> <status> <tokens> <elapsedMs|null> <ciwaitMin|null> <repo>
+  local ts=$((NOW - $2 * DAY)) c='null' m='null'
+  if [ "$6" != "null" ]; then c="\"$(iso "$((ts - $6 * 60))")\""; m="\"$(iso "$ts")\""; fi
+  printf '{"ticket":%s,"ts":%s,"status":"%s","tokens":{"total":%s},"elapsedMs":%s,"prCreatedAt":%s,"prMergedAt":%s,"repos":["%s"],"model":"m1"}\n' "$1" "$ts" "$3" "$4" "$5" "$c" "$m" "$7"
+}
+HIST="$W/governor/ticket-history.jsonl"
+{
+  row 1 1 resolved 1000 1800000 20 alpha
+  row 2 3 resolved 5000 2400000 10 alpha
+  row 3 20 resolved 3000 300000 null alpha
+  row 4 40 resolved 9999 60000 null alpha
+  row 5 2 parked 2000 null null beta
+  row 5 1 resolved 8000 600000 null beta
+  row 6 2 resolved 4000 null null beta
+  row 7 2 resolved 6000 null null beta
+  row 8 2 resolved 7000 null null beta
+} > "$HIST"
+printf '{"ts":%s,"sessionId":"old1","source":"cost-state","costUsd":3.0,"durationMs":7200000,"tokens":{"total":500}}\n' "$((NOW - 45 * DAY - 60))" > "$W/governor/session-spend.jsonl"
+
+out="$(spend)"
+assert_contains "$out" "last 7 days" "1. a header for the 7-day window"
+assert_contains "$out" "last 30 days" "1. a header for the 30-day window"
+assert_contains "$out" "older: 45 days, from session-spend" "1. the older rows say how old they are and where they come from"
+assert_contains "$out" "sessions (transcripts): 1, \$2.00, 1h, 1,350 tokens" "1. the 7-day session sums come from the cost-state transcript"
+assert_contains "$out" "sessions (transcripts): 2, \$2.00 (1 with no cost), 1h, 1,450 tokens" "1. the 30-day sums add the usage-only session, counted without a cost"
+assert_contains "$out" "tickets (ticket-history): 7 rows, 33,000 tokens, 80 min worker, 30 min CI wait" "1. the 7-day ticket sums (a row with no PR times adds no CI wait)"
+assert_contains "$out" "tickets (ticket-history): 8 rows, 36,000 tokens, 85 min worker, 30 min CI wait" "1. the 30-day ticket sums leave out the 40-day-old row"
+assert_contains "$out" "sessions (session-spend): 1, \$3.00, 2h, 500 tokens" "1. the older session figures"
+
+top="$(printf '%s\n' "$out" | sed -n '/^most expensive/,/^$/p' | grep -c '^  #')"
+assert_eq "$top" "5" "2. exactly five tickets are listed"
+assert_eq "$(printf '%s\n' "$out" | sed -n '/^most expensive/,/^$/p' | grep '^  #' | sed -n '1p' | cut -c1-34)" "  #5: 8,000 tokens, 10 min elapsed" "2. the list is ordered by tokens and a ticket's last row stands for it"
+assert_eq "$(printf '%s\n' "$out" | sed -n '/^most expensive/,/^$/p' | grep -c '#4:')" "0" "2. a ticket outside the 30 days is never listed"
+assert_eq "$(printf '%s\n' "$out" | sed -n '/^most expensive/,/^$/p' | grep -c '#3:')" "0" "2. the sixth ticket by tokens is not listed"
+
+assert_contains "$out" "#2: 10 / 40 min = 25%" "3. CI wait share prints its inputs per ticket"
+assert_contains "$out" "mean over 2 tickets: 30 / 70 min = 43%" "3. the mean prints numerator and denominator"
+assert_contains "$out" "all: 1.1 (8 attempts / 7 tickets)" "3. retry rate overall with counts"
+assert_contains "$out" "repo beta: 1.3 (5 / 4)" "3. retry rate per repo with counts"
+assert_contains "$out" "model m1: 1.1 (8 / 7)" "3. retry rate per model with counts"
+
+assert_eq "$(spend --ticket-line 2)" "#2 cost: 5,000 tokens, 40 min worker, 10 min CI wait, 0 retries" "4. the ticket line"
+assert_eq "$(spend --ticket-line 5)" "#5 cost: 8,000 tokens, 10 min worker, 1 retries" "4. a ticket with no PR times has no CI clause, and a retry is counted"
+assert_eq "$(spend --ticket-line 6)" "" "4. a ticket whose row has no elapsedMs has no line"
+assert_eq "$(spend --ticket-line 99)" "" "4. an unknown ticket has no line"
+assert_contains "$(spend --ticket 2)" "tokens: 5000" "4. --ticket prints the row's fields"
+
+# session lines
+printf '{"ts":%s,"sessionId":"s1","startTs":%s,"source":"cost-state","costUsd":2.0,"costSource":"reported","durationMs":5400000,"tokens":{"total":4000000},"dTokens":10,"dCostUSD":0.5,"dDurationMs":600000}\n' "$NOW" "$((NOW - 3600))" >> "$W/governor/session-spend.jsonl"
+printf '{"ts":%s,"sessionId":"s2","startTs":%s,"source":"usage-summed","costUsd":null,"costSource":null,"durationMs":null,"tokens":{"total":1234567},"dTokens":null,"dCostUSD":null,"dDurationMs":null}\n' "$NOW" "$((NOW - 3600))" >> "$W/governor/session-spend.jsonl"
+assert_eq "$(spend --session-line s1)" 'This session: $2.00, 1.5h (delta since last stop +$0.50, +10m)' "4. the session line with a delta and no ticket resolved since it began"
+assert_eq "$(spend --session-line s2)" "This session: 1,234,567 tokens" "4. the first Stop of a session has no delta clause, and no cost shows tokens"
+row 9 0 resolved 10 60000 null alpha | jq -c --argjson ts "$((NOW - 60))" '.ts = $ts' >> "$HIST"
+assert_eq "$(spend --session-line s1)" 'This session: $2.00, 1.5h (delta since last stop +$0.50, +10m); tickets resolved here: 1' "4. a ticket resolved since the session began is counted"
+assert_eq "$(spend --session-line nosuch)" "" "4. an unknown session has no line"
+
+assert_eq "$(spend --json | jq -r '.windows | length')" "2" "5. --json is one object with the two windows"
+: > "$HIST"; rm -f "$W/governor/session-spend.jsonl"
+out="$(spend)"
+assert_contains "$out" "sessions (transcripts): 1, \$2.00, 1h, 1,350 tokens" "5. an empty history still prints the session figures"
+assert_contains "$out" "no resolved ticket" "5. an empty history has no retry inputs"
+assert_contains "$out" "no ticket with both its PR times and elapsed time" "5. an empty history has no CI wait inputs"
+assert_eq "$(printf '%s\n' "$out" | grep -ciE 'too much|over budget|excessive|warning|high spend')" "0" "6. no judgment word is printed"
+# the scaffold lists the npm key (checkable only beside the hub's scaffold.sh)
+if [ -f "$DIR/../../../scaffold.sh" ]; then
+  assert_contains "$(cat "$DIR/../../../scaffold.sh")" "govern:spend" "7. scaffold.sh lists the govern:spend npm key"
+fi
+assert_done
