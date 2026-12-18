@@ -502,11 +502,64 @@ if [ -f "$_migrate" ]; then
   esac
 fi
 
+# ── Workspace hooks ──
+# What the workspace itself registers that can enter a session: each hook declared in
+# scripts/hooks/ (its event, matcher and component, read from its header by lib/profile.sh, which
+# scaffold.sh's settings-merge registers), and each command entry in .claude/settings.json or
+# settings.local.json the registry does not own, listed as undeclared. Information only.
+command -v shiploop_hook_header >/dev/null 2>&1 || { [ -f "$MECH/lib/profile.sh" ] && . "$MECH/lib/profile.sh"; }
+_wsh_components=" "
+if command -v shiploop_hook_header >/dev/null 2>&1; then
+  _wsh_out=""; _wsh_declared=" "
+  for _f in "$ROOT"/scripts/hooks/*.sh; do
+    [ -f "$_f" ] || continue
+    _n="${_f##*/}"
+    shiploop_hook_header "$_f" || continue
+    if shiploop_hook_event_ok "$_slp_hk_event"; then
+      _wsh_out="${_wsh_out}scripts/hooks/$_n: $_slp_hk_event, matcher ${_slp_hk_matcher:-*}, component ${_slp_hk_component:--}"$'\n'
+      _wsh_declared="$_wsh_declared$_n "
+      [ -z "$_slp_hk_component" ] || _wsh_components="$_wsh_components$_slp_hk_component "
+    else
+      _wsh_out="${_wsh_out}scripts/hooks/$_n is not registered: its header has no '# event:' line naming a hook event"$'\n'
+    fi
+  done
+  if command -v jq >/dev/null 2>&1; then
+    for _sf in "$ROOT/.claude/settings.json" "$ROOT/.claude/settings.local.json"; do
+      [ -f "$_sf" ] || continue
+      while IFS=$'\t' read -r _ev _m _c; do
+        [ -n "$_c" ] || continue
+        case "$_c" in
+          "$SHIPLOOP_WS_HOOK_CMD_PREFIX"*)
+            _n="${_c#"$SHIPLOOP_WS_HOOK_CMD_PREFIX"}"
+            case "$_wsh_declared" in
+              *" $_n "*) ;;
+              *) _wsh_out="${_wsh_out}${_sf##*/} registers scripts/hooks/$_n on $_ev, which scripts/hooks/ no longer declares (settings-merge removes the entry)"$'\n' ;;
+            esac ;;
+          *)
+            [ "${#_c}" -le 160 ] || _c="${_c:0:157}..."
+            _wsh_out="${_wsh_out}undeclared in ${_sf##*/}: $_ev, matcher $_m: $_c"$'\n' ;;
+        esac
+      done < <(jq -r '(.hooks // {}) | to_entries[] | .key as $e
+        | (.value | if type == "array" then .[] else empty end)
+        | ((.matcher // "") | if . == "" then "*" else . end) as $m
+        | (.hooks // [])[] | select(.type == "command")
+        | [$e, $m, (.command // "")] | @tsv' "$_sf" 2>/dev/null)
+    done
+  fi
+  if [ -n "$_wsh_out" ]; then
+    section "workspace hooks"
+    while IFS= read -r _l; do
+      [ -z "$_l" ] || info "$_l"
+    done <<< "$_wsh_out"
+  fi
+fi
+
 # ── Knobs nothing reads ──
 # Every GOVERN_* / SHIPLOOP_* name this workspace's workspace.sh assigns that no file of the hub
 # mentions: a knob set here that no template, hook, command, tool, the scaffold or the two public
-# docs reads configures nothing. The list is computed from the hub at run time, never maintained.
-# Information only; nothing is removed, and it prints nothing when every name is read.
+# docs reads configures nothing. A name a workspace hook declares as its component is read by the
+# hook runner, so it is not listed. The list is computed from the hub at run time, never
+# maintained. Information only; nothing is removed, and it prints nothing when every name is read.
 _knob_hub=""
 if command -v hub_resolve_dir >/dev/null 2>&1; then
   _knob_hub="$(hub_resolve_dir templates/lib/workspace.sh 2>/dev/null || true)"
@@ -516,6 +569,7 @@ if [ -n "$_knob_hub" ] && [ -f "$ROOT/scripts/lib/workspace.sh" ]; then
   _unread=""
   while IFS= read -r _kn; do
     [ -n "$_kn" ] || continue
+    case "$_wsh_components" in *" $_kn "*) continue ;; esac
     if ! grep -rwqF --exclude-dir=test --exclude-dir=migration -- "$_kn" \
          "$_knob_hub/templates" "$_knob_hub/hooks" "$_knob_hub/commands" "$_knob_hub/tools" \
          "$_knob_hub/scaffold.sh" "$_knob_hub/SKILL.md" "$_knob_hub/CONFIGURATION.md" 2>/dev/null; then

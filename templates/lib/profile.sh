@@ -176,6 +176,99 @@ shiploop_hook_on() {
     hooks/agent-progress-guard.sh)   shiploop_switch_on GOVERN_BG_WAIT_GUARD ;;
     hooks/child-usage-line.sh)       shiploop_switch_on GOVERN_CHILD_USAGE_LINE ;;
     worktree/session-end-cleanup.sh) shiploop_switch_on SHIPLOOP_WORKTREES ;;
+    scripts/hooks/*)                 shiploop_ws_hook_on "$1" ;;
     *) return 0 ;;
   esac
+}
+
+# The events a workspace hook may declare: the ones Claude Code reads under "hooks" in a settings
+# file. A name outside this list is never registered, since an unknown key can make Claude Code
+# reject the whole settings file.
+SHIPLOOP_HOOK_EVENTS='PreToolUse PostToolUse UserPromptSubmit Stop SubagentStop SessionStart SessionEnd PreCompact Notification TeammateIdle'
+
+# The command scaffold.sh's settings-merge registers for scripts/hooks/<name>.sh, up to the name: the
+# workspace's own resolver copy, found through CLAUDE_PROJECT_DIR (set in every hook's environment)
+# so the one entry serves the main checkout and every worktree. doctor.sh reads it to tell the
+# registry's entries from hand-written ones.
+# shellcheck disable=SC2016
+SHIPLOOP_WS_HOOK_CMD_PREFIX='bash "${CLAUDE_PROJECT_DIR}/scripts/lib/hub-resolve.sh" --hook scripts/hooks/'
+
+# shiploop_hook_header <file>: read a workspace hook's declaration, the comment lines at the top of
+# scripts/hooks/<name>.sh:
+#   # event: <one of SHIPLOOP_HOOK_EVENTS>
+#   # matcher: <regex or *>        (optional)
+#   # timeout: <seconds>           (optional)
+#   # component: <SWITCH>          (optional)
+#   # what: <one line>
+# Sets _slp_hk_event, _slp_hk_matcher, _slp_hk_timeout, _slp_hk_component and _slp_hk_what, each
+# empty when its line is absent; the first line of a key wins. Reading stops at the first line that
+# is neither a comment nor blank, so nothing in the code below the header counts. rc 1 when the file
+# cannot be read. Pure bash: the hook runner calls it on every event of a workspace hook.
+shiploop_hook_header() {
+  local line key val cur
+  _slp_hk_event=""; _slp_hk_matcher=""; _slp_hk_timeout=""; _slp_hk_component=""; _slp_hk_what=""
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      '') continue ;;
+      '#'*) ;;
+      *) break ;;
+    esac
+    [[ "$line" =~ ^#[[:space:]]*(event|matcher|timeout|component|what):[[:space:]]*(.*)$ ]] || continue
+    key="${BASH_REMATCH[1]}"; val="${BASH_REMATCH[2]}"
+    val="${val%"${val##*[![:space:]]}"}"
+    cur="_slp_hk_$key"
+    [ -n "${!cur}" ] || printf -v "$cur" '%s' "$val"
+  done < "$1"
+  return 0
+}
+
+# shiploop_hook_event_ok <event>: rc 0 when the event is one a workspace hook may declare.
+shiploop_hook_event_ok() {
+  case " $SHIPLOOP_HOOK_EVENTS " in *" $1 "*) [ -n "$1" ] ;; *) return 1 ;; esac
+}
+
+# shiploop_ws_hook_on <scripts/hooks/<name>.sh>: rc 0 when a workspace hook's declared component is
+# on, so the runner execs it. The workspace is the one shiploop_profile_env resolved. A hook with no
+# `# component:` line belongs to no switch and always runs. A switch in the table above resolves the
+# way it does for the plugin's own hooks; any other name is read from the environment, then from its
+# last literal assignment in workspace.sh, and is on when neither sets it.
+shiploop_ws_hook_on() {
+  local ws="${SHIPLOOP_PROFILE_RESOLVED:-}" sw v
+  [ -n "$ws" ] || return 0
+  shiploop_hook_header "$ws/$1" || return 0
+  sw="$_slp_hk_component"
+  [[ "$sw" =~ ^[A-Z][A-Z0-9_]*$ ]] || return 0
+  case "$_SHIPLOOP_COMPONENTS" in
+    *"
+$sw "*) shiploop_switch_on "$sw"; return ;;
+  esac
+  eval "v=\"\${$sw:-}\""
+  if [ -z "$v" ]; then
+    _shiploop_ws_value "$ws/scripts/lib/workspace.sh" "$sw"
+    v="$_slp_ws_val"
+  fi
+  [ "${v:-1}" != "0" ]
+}
+
+# _shiploop_ws_value <file> <name>: set _slp_ws_val to the value of the last literal assignment of
+# <name> in the file (quotes stripped; a "${NAME:-v}" default counts as v), empty when there is none
+# or the value is computed. Comment lines never match.
+_shiploop_ws_value() {
+  local line val
+  _slp_ws_val=""
+  [ -f "$1" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?$2=(.*)$ ]] || continue
+    val="${BASH_REMATCH[2]}"
+    case "$val" in
+      \"*) val="${val#\"}"; val="${val%%\"*}" ;;
+      \'*) val="${val#\'}"; val="${val%%\'*}" ;;
+      *)   val="${val%%[[:space:]]*}" ;;
+    esac
+    [[ "$val" =~ ^\$\{[A-Z][A-Z0-9_]*:-(.*)\}$ ]] && val="${BASH_REMATCH[1]}"
+    case "$val" in *'$'*|*'`'*) continue ;; esac
+    _slp_ws_val="$val"
+  done < "$1"
+  return 0
 }

@@ -1056,8 +1056,8 @@ component_settings() {
   # (<wt_base>/<name>/<subrepo>/CLAUDE.md), which still needs to load.
   extra_props="$extra_props,
   \"claudeMdExcludes\": [\"$wt_base/*/CLAUDE.md\"]"
-  # No "hooks" block: the plugin registers every shiploop hook (hooks/hooks.json). The workspace's
-  # own hooks go here by hand.
+  # No "hooks" block: the plugin registers every shiploop hook (hooks/hooks.json), and the registry
+  # (settings_register_ws_hooks) adds one entry per workspace hook declared in scripts/hooks/.
   local content
   content=$(cat <<EOF
 {
@@ -1074,13 +1074,121 @@ EOF
   else
     printf '%s\n' "$content" > .claude/settings.json
     info "wrote .claude/settings.json"
+    if command -v jq >/dev/null 2>&1; then
+      settings_register_ws_hooks .claude/settings.json
+    elif [ -d scripts/hooks ]; then
+      warn "jq not found: the hooks declared in scripts/hooks/ are not registered (install jq, then run --component settings-merge)"
+    fi
   fi
 }
 
+# ── Workspace hooks: the registry ── A workspace's own hook is a file in scripts/hooks/ whose
+# header declares it (lib/profile.sh, shiploop_hook_header): `# event:`, and optionally
+# `# matcher:`, `# timeout:`, `# component:`. Each declared file gets exactly one entry in
+# .claude/settings.json under its event, with the declared matcher and timeout, running it through
+# the workspace's own resolver copy, which switches it by its component and runs the workspace file:
+#   bash "${CLAUDE_PROJECT_DIR}/scripts/lib/hub-resolve.sh" --hook scripts/hooks/<name>.sh
+# CLAUDE_PROJECT_DIR, never an absolute path, so the one entry serves the main checkout and every
+# worktree. An entry of exactly that shape is the registry's own: it is removed when its file is
+# gone or its header no longer declares that event and matcher, and its timeout follows the header.
+# Every other entry belongs to the operator and is never touched (doctor lists it as undeclared).
+# The header parser, the event list and the command prefix (SHIPLOOP_WS_HOOK_CMD_PREFIX) are
+# lib/profile.sh's, the same ones the hook runner and doctor read.
+
+# ws_hooks_declared: "<event>\t<matcher>\t<timeout>\t<command>" per declared scripts/hooks/*.sh, in
+# name order; a file it cannot register is named on stderr. lib/profile.sh is sourced.
+ws_hooks_declared() {
+  [ -d scripts/hooks ] || return 0
+  (
+    for f in scripts/hooks/*.sh; do
+      [ -f "$f" ] || continue
+      n="${f#scripts/hooks/}"
+      if ! [[ "$n" =~ ^[A-Za-z0-9._-]+\.sh$ ]]; then
+        echo "scripts/hooks/$n: not registered (a hook's file name is letters, digits, '.', '_' and '-')" >&2
+        continue
+      fi
+      shiploop_hook_header "$f" || continue
+      if ! shiploop_hook_event_ok "$_slp_hk_event"; then
+        echo "$f: not registered (no '# event:' line naming one of: $SHIPLOOP_HOOK_EVENTS)" >&2
+        continue
+      fi
+      t="$_slp_hk_timeout"
+      if [ -n "$t" ] && ! [[ "$t" =~ ^[0-9]+$ ]]; then
+        echo "$f: '# timeout: $t' is not a whole number of seconds; registered without a timeout" >&2
+        t=""
+      fi
+      printf '%s\t%s\t%s\t%s%s\n' "$_slp_hk_event" "$_slp_hk_matcher" "$t" "$SHIPLOOP_WS_HOOK_CMD_PREFIX" "$n"
+    done
+  )
+}
+
+# settings_register_ws_hooks <settings file>: bring the file's registry entries in line with
+# scripts/hooks/ (see above). Writes only when something changed.
+settings_register_ws_hooks() {
+  local target="$1" decl n tmp notes l
+  # shellcheck disable=SC1091
+  . "$T/lib/profile.sh"
+  notes="$(mktemp)"
+  decl="$(ws_hooks_declared 2>"$notes")"
+  while IFS= read -r l; do [ -z "$l" ] || info "$l"; done < "$notes"
+  rm -f "$notes"
+  n=0; [ -z "$decl" ] || n="$(printf '%s\n' "$decl" | grep -c .)"
+  tmp="$(mktemp)"
+  if ! jq --arg decl "$decl" --arg prefix "$SHIPLOOP_WS_HOOK_CMD_PREFIX" '
+    def ours: type == "string" and startswith($prefix)
+      and (.[($prefix | length):] | test("^[A-Za-z0-9._-]+\\.sh$"));
+    ($decl | split("\n") | map(select(length > 0) | split("\t")
+      | {event: .[0], matcher: (.[1] // ""), timeout: (.[2] // ""), command: .[3]})) as $d
+    | has("hooks") as $had
+    | (.hooks // {}) as $h0
+    | .hooks = (reduce ($h0 | keys_unsorted[]) as $ev ($h0;
+        if (.[$ev] | type) != "array" then . else
+          (.[$ev] | length) as $n0
+          | .[$ev] |= [ .[]
+              | if type == "object" and (.hooks | type) == "array" then
+                  (.matcher // "") as $m
+                  | (.hooks | length) as $k0
+                  | .hooks |= [ .[]
+                      | (.command // null) as $c
+                      | if ($c | ours) then
+                          ([ $d[] | select(.command == $c and .event == $ev and .matcher == $m) ] | first) as $x
+                          | if $x == null then empty
+                            elif $x.timeout != "" then .timeout = ($x.timeout | tonumber)
+                            else del(.timeout) end
+                        else . end ]
+                  | if (.hooks | length) == 0 and $k0 > 0 then empty else . end
+                else . end ]
+          | if (.[$ev] | length) == 0 and $n0 > 0 then del(.[$ev]) else . end
+        end))
+    | reduce $d[] as $x (.;
+        if any((.hooks[$x.event] // [])[];
+               (.matcher // "") == $x.matcher and any((.hooks // [])[]; .command == $x.command))
+        then .
+        else .hooks[$x.event] = ((.hooks[$x.event] // []) + [
+          (if $x.matcher != "" then {matcher: $x.matcher} else {} end)
+          + {hooks: [ {type: "command", command: $x.command}
+                      + (if $x.timeout != "" then {timeout: ($x.timeout | tonumber)} else {} end) ]} ])
+        end)
+    | if (.hooks | length) == 0 and ($had | not) then del(.hooks) else . end
+  ' "$target" > "$tmp"; then
+    rm -f "$tmp"
+    die "jq failed to register the workspace hooks (scripts/hooks/) in $target"
+  fi
+  if [ "$(jq -cS . "$target")" != "$(jq -cS . "$tmp")" ]; then
+    mv "$tmp" "$target"
+    info "registered the workspace hooks in $target ($n declared in scripts/hooks/)"
+  else
+    rm -f "$tmp"
+    [ "$n" -eq 0 ] || info "$target already registers the $n workspace hook(s) declared in scripts/hooks/"
+  fi
+  return 0
+}
+
 # component_settings_merge — add what an EXISTING .claude/settings.json lacks, touching nothing
-# else: the env keys the background-task wait depends on, and the worktree-base grant. No hook
-# entry is written or touched: the plugin registers shiploop's hooks (hooks/hooks.json), and a
-# workspace scaffolded before that sheds its copies of them through templates/migration/migrate.sh.
+# else: the env keys the background-task wait depends on, the worktree-base grant, and one entry per
+# workspace hook declared in scripts/hooks/ (the registry above). No hand-written hook entry is
+# written or touched: the plugin registers shiploop's hooks (hooks/hooks.json), and a workspace
+# scaffolded before that sheds its copies of them through templates/migration/migrate.sh.
 component_settings_merge() {
   log "component: settings-merge (missing env and worktree keys into existing .claude/settings.json)"
   command -v jq >/dev/null 2>&1 || die "settings-merge needs jq (brew install jq)"
@@ -1147,6 +1255,8 @@ component_settings_merge() {
     rm -f "$tmp2"
     die "jq failed to merge worktree-base permissions into $target"
   fi
+
+  settings_register_ws_hooks "$target"
 
   # ── linked sub-repos: each one's physical path in additionalDirectories (linked_subrepo_dirs), ──
   # appended only when absent; an operator's entries are never removed or reordered.

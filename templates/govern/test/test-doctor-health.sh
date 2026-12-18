@@ -128,6 +128,36 @@ out="$( cd "$T" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash s
 assert_not_contains "$out" "naming a deleted copy" "6b. silent when no file names a deleted copy"
 rm -rf "$T3"
 
+# ── 6c. workspace hooks: each declared hook with its event, matcher and component; each settings ──
+# entry the registry does not own, as undeclared; a registry entry whose file is gone; information only.
+if [[ -f "$DIR/../../lib/profile.sh" ]]; then
+  cp "$DIR/../../lib/profile.sh" "$T/scripts/lib/profile.sh"
+  mkdir -p "$T/scripts/hooks" "$T/.claude"
+  printf '#!/usr/bin/env bash\n# event: PreToolUse\n# matcher: Agent|Task\n# component: TENANT_GATE\n# what: a gate\nexit 0\n' > "$T/scripts/hooks/gate.sh"
+  printf '#!/usr/bin/env bash\n# event: UserPromptSubmit\n# what: a note\nexit 0\n' > "$T/scripts/hooks/note.sh"
+  printf '#!/usr/bin/env bash\n# what: no event line\nexit 0\n' > "$T/scripts/hooks/headless.sh"
+  P='bash "${CLAUDE_PROJECT_DIR}/scripts/lib/hub-resolve.sh" --hook scripts/hooks/'
+  jq -n --arg g "${P}gate.sh" --arg o "${P}old.sh" --arg hand "bash $T/scripts/hand-guard.sh 2>/dev/null || true" '
+    { hooks: { PreToolUse: [ { matcher: "Agent|Task", hooks: [ { type: "command", command: $g } ] },
+                             { matcher: "Bash", hooks: [ { type: "command", command: $o } ] } ],
+               Stop: [ { matcher: "*", hooks: [ { type: "command", command: $hand, timeout: 20 } ] } ] } }' \
+    > "$T/.claude/settings.json"
+  printf 'export TENANT_GATE=1\n' >> "$T/scripts/lib/workspace.sh"
+  out="$( cd "$T" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
+  assert_eq "$rc" "0" "6c. workspace hooks never fail doctor"
+  assert_contains "$out" "── workspace hooks ──" "6c. the section is printed"
+  assert_contains "$out" "scripts/hooks/gate.sh: PreToolUse, matcher Agent|Task, component TENANT_GATE" "6c. a declared hook with its event, matcher and component"
+  assert_contains "$out" "scripts/hooks/note.sh: UserPromptSubmit, matcher *, component -" "6c. no matcher or component prints * and -"
+  assert_contains "$out" "scripts/hooks/headless.sh is not registered" "6c. a file with no event line is named"
+  assert_contains "$out" "undeclared in settings.json: Stop, matcher *: bash $T/scripts/hand-guard.sh" "6c. a hand-written entry is listed as undeclared"
+  assert_contains "$out" "settings.json registers scripts/hooks/old.sh on PreToolUse, which scripts/hooks/ no longer declares" "6c. a registry entry whose file is gone is named"
+  assert_not_contains "$out" "undeclared in settings.json: PreToolUse, matcher Agent|Task" "6c. the declared hook's own entry is not listed as undeclared"
+  assert_not_contains "$out" "TENANT_GATE is set" "6c. a hook's declared component is not an unread knob"
+  rm -rf "$T/scripts/hooks" "$T/.claude/settings.json"
+  out="$( cd "$T" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"
+  assert_not_contains "$out" "workspace hooks" "6c. silent when the workspace registers no hook"
+fi
+
 # ── 7. the SessionStart digest no longer prints the CLAUDE.md budget line ────────────────────────
 DIGEST=""
 for c in "$DIR/../../hooks/learnings-digest.sh"; do
