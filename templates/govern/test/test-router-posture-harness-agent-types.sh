@@ -16,11 +16,11 @@ mk_ws_stub "$T"
 mkdir -p "$T/hooks" "$T/queue" "$T/scripts/govern/lib"
 cp "$GOVERN_HOOKS_DIR/router-posture-guard.sh" "$T/hooks/router-posture-guard.sh"
 GUARD="$T/hooks/router-posture-guard.sh"
-GOVERN_DIR="$(cd "$GOVERN_HOOKS_DIR/../govern" 2>/dev/null && pwd)"
-[ -n "$GOVERN_DIR" ] || GOVERN_DIR="$(cd "$GOVERN_HOOKS_DIR/govern" 2>/dev/null && pwd)"
-cp "$GOVERN_DIR/ticket-proposal.sh" "$T/scripts/govern/ticket-proposal.sh"
-cp "$GOVERN_DIR/lib/common.sh" "$T/scripts/govern/lib/common.sh"
-cp "$GOVERN_DIR/lib/lock.sh" "$GOVERN_DIR/lib/facts.sh" "$GOVERN_DIR/lib/tickets.sh" "$T/scripts/govern/lib/"  # common.sh sources them
+SUITE_GOVERN_DIR="$(cd "$GOVERN_HOOKS_DIR/../govern" 2>/dev/null && pwd)"
+[ -n "$SUITE_GOVERN_DIR" ] || SUITE_GOVERN_DIR="$(cd "$GOVERN_HOOKS_DIR/govern" 2>/dev/null && pwd)"
+cp "$SUITE_GOVERN_DIR/ticket-proposal.sh" "$T/scripts/govern/ticket-proposal.sh"
+cp "$SUITE_GOVERN_DIR/lib/common.sh" "$T/scripts/govern/lib/common.sh"
+cp "$SUITE_GOVERN_DIR/lib/lock.sh" "$SUITE_GOVERN_DIR/lib/facts.sh" "$SUITE_GOVERN_DIR/lib/tickets.sh" "$T/scripts/govern/lib/"  # common.sh sources them
 cat > "$T/queue/tickets.md" <<'TIX'
 # Tickets
 

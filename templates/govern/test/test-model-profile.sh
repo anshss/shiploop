@@ -112,14 +112,11 @@ r_spare="$(govern::model_rank tf-spare)"
 assert_eq "$([ "$r_mid" -gt "$r_spare" ] && [ "$r_spare" -gt "$r_floor" ] && echo ordered)" "ordered" \
   "2. a family model no role runs on still ranks, by its PICKER position"
 assert_eq "$(GOVERN_SESSION_MODEL=tf-spare govern::model_ceiling)" "tf-spare" "2. a session on a model no role runs is its own ceiling, not the ladder's top"
-assert_eq "$(GOVERN_SESSION_MODEL=tf-spare govern::model_clamp tf-top 2>/dev/null)" "tf-spare" "2. ...and a request above it is clamped to it"
 assert_eq "$(govern::model_profile_picker | tr '\n' ' ')" "tf-top[1m] tf-mid tf-spare tf-floor[1m] " "2. the PICKER models come back one per line, highest first"
 assert_eq "$(govern::model_profile_picker_entry TF-TOP)|$(govern::model_profile_picker_entry 'tf-floor')|$(govern::model_profile_picker_entry opus)|$(govern::model_profile_picker_entry '')" "tf-top[1m]|tf-floor[1m]||" \
   "2. a PICKER entry is found by its bare id and an alias or an empty id is none"
 assert_eq "$(GOVERN_SESSION_MODEL= govern::model_ceiling)" "tf-top[1m]" "2. an undetectable session gets the ladder's top as its ceiling"
 assert_eq "$(GOVERN_SESSION_MODEL=tf-mid govern::model_ceiling)" "tf-mid" "2. a session on the middle tier is its own ceiling"
-assert_eq "$(GOVERN_SESSION_MODEL=tf-floor govern::model_clamp tf-top 2>/dev/null)" "tf-floor" "2. a request for the top under a floor session is clamped to the floor (the session's model, verbatim)"
-assert_eq "$(GOVERN_SESSION_MODEL=tf-top govern::model_clamp tf-floor 2>/dev/null)" "tf-floor" "2. a request for the floor under a top session passes untouched"
 SHIPLOOP_MODEL_PROFILE=nosuchfile
 assert_eq "$(govern::model_rank 'tf-top[1m]')|$(GOVERN_SESSION_MODEL= govern::model_ceiling)" "0|opus" \
   "2. a profile whose file is missing leaves the Claude ladder and the opus ceiling in place"
@@ -344,7 +341,7 @@ steer() { # <subagent_type> -> the session's worker-address registry, one entry 
 import json, sys
 print(json.dumps({"tool_name": "Agent", "session_id": "steerprof", "transcript_path": "/tmp/driver.jsonl",
                   "tool_input": {"subagent_type": sys.argv[1], "name": sys.argv[2], "prompt": "resolve it", "description": "dispatch"}}))
-' "$1" "$2" | GOVERN_STEER_CAP=12 bash "$FAKE/scripts/advisor-steer-guard.sh" >/dev/null 2>&1
+' "$1" "$2" | bash "$FAKE/scripts/advisor-steer-guard.sh" >/dev/null 2>&1
   cat "${TMPDIR:-/tmp}/shiploop-steerprof/advisor-steer-workers" 2>/dev/null
 }
 assert_eq "$(steer worker-retry worker-7)" "worker-7" "6. a named worker-retry dispatch is recorded like a worker's"

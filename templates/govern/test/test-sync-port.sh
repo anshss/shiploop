@@ -55,8 +55,8 @@ REPOS=(alpha web)
 GOVERN_MERGE_REPOS="alpha shiploop"
 GOVERN_UPSTREAM_HARNESS_REPO="${UPSTREAM_KNOB-shiploop}"
 GOVERN_UPSTREAM_HARNESS_DIR="$T"
-GOVERN_META_REPO_SLUG="acme/shiploop"
-wsp_repo_slug() { case "\$1" in shiploop) printf '%s' "\$GOVERN_META_REPO_SLUG";; *) printf '%s/%s' "\$GITHUB_ORG" "\$1";; esac; }
+SUITE_META_REPO_SLUG="acme/shiploop"
+wsp_repo_slug() { case "\$1" in shiploop) printf '%s' "\$SUITE_META_REPO_SLUG";; *) printf '%s/%s' "\$GITHUB_ORG" "\$1";; esac; }
 wsp_repo_localdir() { case "\$1" in shiploop) printf '%s' "$T";; *) printf '%s/%s' "\$META_ROOT" "\$1";; esac; }
 wsp_is_merge_repo() { local r="\$1" a; for a in \$GOVERN_MERGE_REPOS; do [ "\$r" = "\$a" ] && return 0; done; return 1; }
 EOF

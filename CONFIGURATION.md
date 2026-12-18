@@ -61,12 +61,24 @@ being off means no hook or seed points at it.
 | `GOVERN_AUTONOMY` | `pr-only` | Trust-ladder rung (`observe` / `pr-only` / `auto`); absent = `auto` for pre-knob installs |
 | `GOVERN_KEEP_BLOCK_UNTIL_MERGE` | `0` (off) | A PR left open by `GOVERN_AUTONOMY` observe/pr-only keeps its ticket block: resolve reports the PR as still unmerged and lands nothing until a resolve after the merge |
 | `GOVERN_MERGE_REPOS` | empty | Per-repo auto-merge allowlist (requires `auto`) |
-| `GOVERN_MODEL_CEILING` | `1` (on) | Session ceiling `govern::model_clamp` applies to a headless `claude` launch's model (no shipped script launches one: the `/shiploop:push` porter is a subagent): clamped to `max(opus, the model of the session that spawned it)` (under a model profile, to the session's own place on the profile's `PICKER` ladder): only a session above opus may spawn above opus, and never above itself. Agent spawns are capped by a different rail: under a profile the model-router mod caps every role type and every other type at the session's model, and a `Model: <id>` prompt line and the two retry types are raises the advisor chooses, which nothing caps. Without a profile a worker is not clamped: its model is the `model:` in `.claude/agents/worker.md` unless the advisor raises it per dispatch with `npm run govern:dispatch -- <N> --model <haiku|sonnet|opus>`. `0` disables the clamp |
 | `SHIPLOOP_MODEL_PROFILE` | unset | The model family the session runs on, as the name of a `scripts/lib/model-profiles/<family>.conf` file (`glm`, `claude`). Set, shiploop speaks roles: the agent type is the role and the plugin's model-router mod decides each spawn's model from the family and the session's own model; `govern:dispatch` takes `--role` and a `--model` that names a family model (an alias is refused); the packet records `Role:`, and `Model:` when one was named; the model ceiling reads the profile's `PICKER`. A profile may also carry `PRICE_<model>="<input>/<cached input>/<output>"` lines (the vendor's list price, USD per 1M tokens, the key being the id without `[1m]`, lowercased, non-alphanumerics as underscores) and `PRICES_READ` (the date they were read): the session-start line prints each priced model's cost relative to the top model. Unset, no profile is read and every one of those paths behaves as before. A launcher exports it; never put it in a `settings.json` `env` block for one workspace only |
 | `GOVERN_MODEL_PROFILE_DIR` | empty | Where `<family>.conf` files live. Empty: the workspace's `scripts/lib/model-profiles/`, then the hub's `templates/lib/model-profiles/`. Mainly a seam for tests and for a launcher keeping profiles outside any workspace; `tools/launcher-setup.sh` honors it too |
 | `GOVERN_WORKER_ROLE` | `worker` | Under a profile, the role `govern:dispatch` dispatches unless `--role` says otherwise (`worker` or `worker-retry`). Ignored with no profile active |
 | `GOVERN_VALIDATION_ATTACH_MAX_MB` | `20` | Cap on the evidence files `validation-record.sh` copies into `.claude/shiploop/validation/ticket-<N>-<slug>/` for one record; a cited file past it is listed `NOT PRESERVED (over size cap)` |
 | `GOVERN_VERIFY_FILTER` | `1` (on) | Collapse a passing build/test run to one line. `0` restores the verbatim output |
+| `GOVERN_VERIFY_FILTER_MAX_LINES` | `200` | Line cap on the collapsed passing output; output past it is counted and elided |
+| `GOVERN_WORKER_FANOUT_NUDGE` | `1` (on) | The fan-out count the router posture guard adds after each `Agent` call this session made. `0` silences it (the whole guard still answers to `SHIPLOOP_ROUTER_POSTURE`) |
+| `GOVERN_LESSON_SINK` | `claude-md` | Where `lesson-route.sh` routes a lesson: `claude-md` (the root file, admission rules applying) or `appendix` (always to `CLAUDE-APPENDIX.md`) |
+| `GOVERN_SYNC_PREFLIGHT_MAIN` | `1` (on) | `npm run sync` runs `preflight-main.sh` first (reconcile the root checkout onto `origin/main`). `0` skips it; exit 2 still stops the sync either way |
+| `GOVERN_MAX_TICKET_FAILS` | `2` | Consecutive failed/timed-out/budget-exceeded dispatches of one ticket after which `pre-dispatch-check.sh` skips re-spawning and files a systemic-blocker escalation |
+| `GOVERN_NA_NUDGE_AFTER` | `3` | Consecutive `not govern-automatable` verdicts on one ticket after which `pre-dispatch-check.sh` nudges toward a human, while an escalation is still open |
+| `GOVERN_SKIP_ISSUE_TICKETS` | `1` (on) | Tickets already filed as public issues (`govern::tickets_already_issues`) are skipped at dispatch: reserved for external contributors. `0` lets them dispatch |
+| `GOVERN_MERGED_PR_PROBE` | `1` (on) | The dispatch-time probe that catches a PR merged on origin from outside `govern:resolve` (its queue block left open): the verdict names it bookkeeping-only, re-run resolve. `0` skips the probe |
+| `GOVERN_ALLOW_EMPTY_RESOLVE` | `0` (off) | `1` lets `resolve-ticket.sh` land a report that changed nothing (no PR, no root-scope commit, no lessonPatch); off, such a resolve is refused before bookkeeping (exit 11) and the ticket stays queued |
+| `GOVERN_VALIDATION_GATE` | `1` (on) | A validation-shaped ticket needs a `.claude/shiploop/validation/ticket-<N>-*.md` record: `resolve-ticket.sh` refuses to land it without one, and the Stop hook names a removed validation-shaped ticket that left no record. `0` drops both checks |
+| `GOVERN_VALIDATION_NUDGE` | `1` (on) | The Stop-hook line naming open validation-shaped tickets with no validation record. `0` silences it |
+| `GOVERN_WORKTREE_CMD` | empty | The worktree command the dispatch gates and resolve call. Empty: the workspace's own `npm run worktree`. A harness under test points it elsewhere |
+| `GOVERN_GH_BIN` | `gh` | Binary `ci-log.sh` and `sync-port.sh` shell out to (a wrapper or a test double) |
 | `GOVERN_LESSON_MAX_CHARS` | `600` | Char cap on a single lesson promoted into `CLAUDE.md`; overflow keeps the lead rule inline and parks the full text in `CLAUDE-APPENDIX.md` |
 | `GOVERN_LESSON_EVICT` | `1` (on) | Forced eviction at budget: once root `CLAUDE.md` is at/over `GOVERN_LESSON_BUDGET_CHARS`, a new always-on lesson must name the existing entry it displaces (`lessonPatch.evicts`, matching exactly one heading/rule line) or it is routed to `CLAUDE-APPENDIX.md` instead of growing the always-on file. `0` restores the old always-insert-into-`CLAUDE.md` behaviour |
 | `SHIPLOOP_CLAUDEMD_MAX_CHARS` | `14000` | Total budget for root `CLAUDE.md` (alias `GOVERN_LESSON_BUDGET_CHARS`); checked by `doctor`. Past the ceiling the evidence-based trim CLASSIFIES and PROPOSES candidates: it never edits `CLAUDE.md`, automatically or otherwise. `/shiploop:compress` is the operator path |
@@ -102,7 +114,9 @@ being off means no hook or seed points at it.
 The monitor is deliberately stingy: every line it prints costs context in the very session shiploop
 exists to keep cheap. It dedupes repeated states, caps itself at 6 lines/minute
 (`GOVERN_MONITOR_MAX_PER_MIN`), attaches at the *end* of the log so history is never replayed, and
-prints nothing at all when there is no fleet.
+prints nothing at all when there is no fleet. It polls every `GOVERN_MONITOR_POLL_S` seconds
+(default 15) and holds a state for `GOVERN_MONITOR_DEDUPE_S` seconds (default 120) before repeating
+it.
 
 ### Permissions
 
@@ -135,6 +149,9 @@ prints nothing at all when there is no fleet.
 |---|---|---|
 | `GOVERN_CI_INTERVAL` | `30` | Seconds between CI polls while awaiting checks |
 | `GOVERN_CI_MAX_TRIES` | `60` | Polls before CI is treated as never-settling (≈30 min at the default interval) |
+| `GOVERN_CI_NONE_GRACE` | `6` (s) | Gap between polls while no checks have registered yet (the first seconds of a push) |
+| `GOVERN_CI_NONE_CONSEC` | `2` | Consecutive empty polls required before `await-ci.sh` concludes a PR carries no checks |
+| `GOVERN_CI_ERR_MAX` | `3` | Consecutive `gh` errors before `await-ci.sh` concludes `error` instead of retrying |
 | `GOVERN_OVERLAP_NUDGE` | `1` (on) | Dispatch-time hint, zero model calls: `pre-dispatch-check.sh` prints up to 5 `[overlap]`/`[overlap-dir]` lines naming any OTHER open ticket that shares a file (or, weaker, a directory) with the one you named. Log line only, never blocks and never touches the queue; `0` silences it |
 | `GOVERN_GROUP_MAX` | `6` | Largest batch `pre-dispatch-check.sh` accepts in a plan (`12,14 17`: comma = one worker, space = parallel workers). A batch over the cap keeps its first `GOVERN_GROUP_MAX` members and prints every dropped ticket with its reason |
 | `GOVERN_BATCH_MEMBER_TURNS` | `60` | Stop valve for a batched worker, written into its dispatch packet when a batch has more than one member: once the worker has spent this many turns on the batch, it starts no new member, finishes the one in progress, and reports the rest `parked` (not started) for a fresh dispatch |
@@ -143,6 +160,7 @@ prints nothing at all when there is no fleet.
 
 | Knob | Default | Turns on |
 |---|---|---|
+| `WORKTREE_BASE` | `.wt/` under the workspace root (the scaffold writes the absolute sibling path; a sibling base needs the workspace trusted once — `doctor` says so) | Where worktrees live: `$WORKTREE_BASE/<slug>/`, one per slot, so editor file-watchers and the workspace's own directory grant see them |
 | `WORKTREE_DRIFT_GUARD` | `0` (off) | `worktree/new.sh` drift self-heal: with `1`, each freshly created worktree is compared against `origin/main`. A reused branch that is merely behind is fast-forwarded; one with real diverged commits refuses creation (exit 5) instead of surfacing as conflicts at PR time. Off by default because it mutates a fresh checkout and can refuse creation |
 | `STACK_KILL_NAMES` | `node tsx npm npx next go air esbuild vite` | The command allowlist `worktree/rm.sh`'s cwd-scoped kill pass may kill inside a worktree being removed (a process dies only when its cwd sits under that worktree). The port pass cannot see a watcher child that stopped listening, and once the directory is gone the cwd string is the only identification left. Override to add your own stack's binaries; keep the operator's shell and editor out of the list |
 | `WT_MAX_SLOT` | `99` | Highest allocatable worktree slot (`worktree/lib/registry.sh`). Each slot owns a `SLOT_PORT_STEP` (10)-wide port band, so the stock ceiling covers ports up to base+990 and raising it only widens the port space; it never overlaps an existing slot. Raise it only when the workspace genuinely runs that many concurrent worktrees |
@@ -220,6 +238,51 @@ environment variables if you need to change one.
 | `GOVERN_SESSION_OPTOUT_DIR` | empty (off) | A directory of per-session markers. When set, `router-posture-reminder.sh` and `ticket-sweep-reminder.sh` exit silently for a session whose marker `<dir>/<session_id>` exists and is younger than `GOVERN_SESSION_OPTOUT_HOURS`, checked before their once-per-session marker. For a workspace whose own tooling drives some sessions. The check runs before `workspace.sh` is sourced, so set it in `.claude/settings.json` `env`, not in `workspace.sh`. Settings `env` is inherited by every subprocess the session starts (tests, eval gates, the post-merge check), so a test that spawns a reader of this folder must set the variable itself; prefer a per-user absolute path over a shared `/tmp` one, which a different session or run can match by accident |
 | `GOVERN_SESSION_OPTOUT_HOURS` | `6` | How fresh a `GOVERN_SESSION_OPTOUT_DIR` marker must be to count. Same placement rule: settings `env` |
 | `GOVERN_SYNC_PUSH_AHEAD` | `0` (off) | `npm run sync` pushes a sub-repo's local `main` when it is ahead of `origin/main` and not behind. Ahead and behind: it prints both counts and the `git log` command to inspect them, and pushes nothing |
+| `GOVERN_PRE_DISPATCH_CHECK` | `1` (on) | Kill switch for `pre-dispatch-check.sh` entirely: `0` prints `proceed` without running any gate |
+| `GOVERN_PRE_PUSH_HUB_TESTS` | `1` (on) | The hub checkout's `pre-push` git hook runs the hub's own context checks. `0` skips them (a doc-only push) |
+| `GOVERN_GOTCHA_INJECT` | `1` (on) | The "Recorded gotchas" block `govern::gotcha_block` prepends to a worker's packet: `**Paths:**`-tagged entries in CLAUDE.md / learnings.md (root and per-repo) matching the files the ticket touches. `0` disables the injection |
+| `GOVERN_GOTCHA_MAX` | `3` | Per-source-file cap on how many gotcha entries one block may match |
+| `GOVERN_GOTCHA_MAX_BYTES` | `3000` | Byte cap on the whole injected block; past it the block is truncated with a pointer to read the files directly |
+| `GOVERN_FORBIDDEN_EXTRA` | empty | Distinctive identity tokens the sync port's scrub adds to the derived org/meta/repo list (your product names, a fork's name) |
+| `GOVERN_FORBIDDEN_TOKENS` | empty | When non-empty, REPLACES the whole derived token list with this curated set |
+| `GOVERN_FORBIDDEN_MIN_LEN` | `4` | Repo-token length filter: derived tokens shorter than this are dropped as too generic to scrub |
+
+### Internal contracts (not operator knobs)
+
+Names the mechanism exports or reads across its own scripts. They carry the `GOVERN_` prefix so
+they are visible and strippable as a namespace (`GOVERN_GATE_ENV_STRIP` above); none is meant for
+operator use, and a test seam is marked as one.
+
+| Name | Contract |
+|---|---|
+| `GOVERN_WS_ROOT` / `GOVERN_RUN` | The workspace root the resolver serves from, and the marker (`GOVERN_RUN=1`) that a process is a mechanism run, not the driver. `--run` exports both; every driver-scoped hook exits when `GOVERN_RUN` is set, and the git hooks treat a commit or push under it as a govern op (attribution trailer, harness branch-name enforcement). Only tests and an operator deliberately acting as the governor set `GOVERN_RUN` today |
+| `GOVERN_MODE` | Test seam: any value other than `live` makes `pre-dispatch-check.sh` report-only — no counter bumps, no escalations, no disk or worktree probes |
+| `GOVERN_NO_PUSH` | Every script's commit-push step (`file-ticket.sh`, `ticket-set.sh`, `land-resolution.sh`, `resolve-ticket.sh`, `lesson-route.sh`, `externalize-low-tickets.sh`, `sync.sh`, `sync-port.sh`, `preflight-main.sh`) stops before pushing when `1`. Tests run everything with it |
+| `GOVERN_RUN_DIR` / `GOVERN_EVIDENCE_ROOT` / `GOVERN_REPORT_PATH` | Run-scoped directory override for per-ticket worker logs and the repo-visibility cache, and the evidence root a resolve exports for its validation record |
+| `GOVERN_LIB_DIR` / `GOVERN_MECH_DIR` / `GOVERN_HOOKS_DIR` / `GOVERN_PROMPTS_DIR` / `GOVERN_LANDED_LIB_DIR` / `GOVERN_FACTS_WS_ROOT` / `GOVERN_FACTS_LIB_DIR` / `GOVERN_FACTS_MECH_DIR` | Where the sourced mechanism trees live, derived from the script's own path (or `GOVERN_MECH_DIR`'s override when the runner serves from elsewhere): `lib/common.sh`'s dir, the mechanism root, the hooks tree, the governor prompt scaffolds, `lib/landed.sh`'s dir, and the same three for `lib/facts.sh`. Tests point them at their fixture copies |
+| `GOVERN_TICKETS_FILE` | Override for the queue file path (default `<meta-root>/queue/tickets.md`) |
+| `GOVERN_TICKET_SEQ_FILE` | Override for the monotonic high-water-mark file (default `governor/.ticket-seq`) |
+| `GOVERN_BOOKKEEP_LOCK` / `GOVERN_BOOKKEEP_LOCK_HELD` | Path of the bookkeeping lock (default `governor/.bookkeep.lock`) and the marker that the caller already holds it (nested writers) |
+| `GOVERN_ALLOW_CONCURRENT` | Test seam: a live governor session exports it; `land-resolution.sh` uses it to relax the cross-driver re-verify |
+| `GOVERN_ASSUME_MERGE_ALLOWED` | Test seam (`_GOVERN_ASSUME_MERGE_ALLOWED`): `govern::pr_automerge_allowed` short-circuits to allowed when `1` |
+| `_SUITE_LOCK_TIMEOUT` | Test seam: shortens every lock wait so a test can watch a caller refuse on a held lock |
+| `GOVERN_ECHO` | Dry-run marker read by `merge-pr.sh`, `post-merge-check.sh` and `externalize-low-tickets.sh` (`1` = print what would happen) |
+| `GOVERN_FILE_TICKET_NO_COMMIT` / `GOVERN_EXTERNALIZE_NO_COMMIT` | `1` makes the writer stop after writing the file, before committing |
+| `GOVERN_SUPPRESS_EMIT_PENDING` | `sync-port.sh` sets it so a ported session's escalations are not re-emitted |
+| `GOVERN_TICKET_PART` / `GOVERN_TICKET_RAW_AWK` | The ticket field labels (`**Severity:**` …) and the awk program `lib/tickets.sh` scans a queue file with; tests re-seed them to assert field placement on the wire |
+| `GOVERN_TICKET_HEADING_RE` / `GOVERN_TICKET_QUAL_RE` / `GOVERN_TICKET_GENERIC_RE` / `GOVERN_TICKET_FIELD_LABELS` | The heading, qualification and generic-block regexes, and the strict field-label list, behind `lib/tickets.sh`'s parsing |
+| `GOVERN_PR_STATE_JQ` | The jq program `lib/facts.sh` reads a PR's state with (a test seam for `gh` doubles) |
+| `GOVERN_SESSION_MODEL` / `GOVERN_SESSION_MODEL_TAIL` | Test seam over `govern::session_model`: an explicit session model, else how many transcript lines the probe may read (default 400) |
+| `GOVERN_EDP_PROBE_TIMEOUT_S` | Wall-clock bound (default 5s) on the cached `claude -p <flag> <value>` parse probe; `_GOVERN_EDP_TIMED_OUT`/`_GOVERN_EDP_SUPPORTED` report its verdict |
+| `GOVERN_INTERRUPTED_ERROR_RE` / `GOVERN_LABEL_PERM_ERROR_RE` / `GOVERN_LESSON_CROSSCUT_RE` / `GOVERN_VALIDATION_PROSE_RE` | The mechanism's own error/regex constants (mid-stream API errors, label-permission failures, cross-cutting lesson detection, validation-shaped prose); `set` at source, so an env value never overrides them |
+| `GOVERN_NA_SKIP_FILE` | Where the not-automatable counter persists (default `governor/na-skip-counts.json`) |
+| `GOVERN_HUMAN_MERGE_REPOS` / `GOVERN_SELFREF_REPOS` | Derived at source time, never set by hand: which repos auto-merge does NOT cover (the merge allowlist's complement, from `wsp_is_merge_repo`), and which repos are shiploop's own; `preflight-base-ci.sh` scopes its base-CI check with the first |
+| `_GOVERN_OWN_LOGIN` | Test seam: pre-seeds `govern::own_login`'s memo so a 100-PR pass never re-queries `gh api user` |
+| `GOVERN_WORKER_ALERTS_STATE` | Where `worker-alerts.sh` keeps its per-session alert state (default under `$TMPDIR`) |
+| `GOVERN_VALIDATION_RECORD` | Kill switch for `validation-record.sh`: `0` refuses to write a record |
+| `GOVERN_SYNC_PORT_LOCK` / `GOVERN_SYNC_PORT_LOGDIR` / `GOVERN_SYNC_PORTER_PROMPT` / `GOVERN_TEMPLATE_REPO_DIR` / `GOVERN_TEMPLATE_DIR` / `GOVERN_OVERRIDES_DIR` / `GOVERN_SCAFFOLD_TEST_CMD` | `sync-port.sh`'s own seams: lock path, log directory, the porter prompt override, and where the template tree, a template repo, the workspace overrides and the scaffold test command resolve |
+| `GOVERN_SUITE_NO_ORPHANS` / `GOVERN_SUITE_RUN_STAMPS` | The govern test-suite runner's own knobs (`tools/run-suite.sh`): orphan-process detection (`0` skips it) and where run stamps are written |
+| `GOVERN_SOME_SESSION_KNOB` / `GOVERN_TEST_AMBIENT_KNOB` / `GOVERN_ZOMBIE_KNOB` / `GOVERN_FIX_CI` / `GOVERN_ADVISOR` | Test fixtures that deliberately sit IN the `GOVERN_` namespace: the first three prove the env-strip, sandbox sweep and doctor drift checks see a `GOVERN_` name; the last two are marker strings in fixture prose and doctrine checks |
 
 ### Harness workspaces
 
@@ -291,7 +354,8 @@ A launcher selects one with `SHIPLOOP_MODEL_PROFILE=<family>` (the installer bel
   worker on its one retry, on the family's top model; `investigator-retry` is the investigator's.
 - **The ladder.** `govern::model_rank` ranks a model by its `PICKER` position, so every family model
   ranks whether or not a role runs on it, and `govern::model_ceiling` reads the same ladder. The
-  router caps spawns on it; `govern::model_clamp` caps a headless launch's model.
+  router caps spawns on it; no shipped script launches a headless `claude`, so there is no
+  launch-model clamp to cap beyond that.
 - **The advisor is told.** `scripts/model-family-line.sh` runs at SessionStart under a profile and
   prints the family and its models, highest first, plus the operator's `/model` hint: press `s` to
   switch for this session only, because `Enter` saves the id into the user settings every launch

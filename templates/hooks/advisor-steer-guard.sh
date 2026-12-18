@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# PreToolUse(*) hook, DRIVER-scoped: reports how many steers the advisor has sent to the workers it
-# dispatched this session. It never blocks anything; each steer gets one fact line as
-# additionalContext ("steer N to <worker> this session"), and the script always exits 0.
+# PreToolUse(*) hook, DRIVER-scoped: reports how many steers the advisor has sent to the worker it
+# is addressing. It never blocks anything; each steer gets one fact line as
+# additionalContext ("steer N to <worker> this session", N that worker's own count), and the script
+# always exits 0.
 #
 # WHAT A STEER IS. The advisor session sends a message to a worker subagent it dispatched: a
 # correction, or the answer to the worker's own question. Steering is wanted, which is why a worker
@@ -74,8 +75,9 @@ msg_to="${msg_to:-}"
 [ -n "$agent_id" ] && exit 0                   # a subagent's own call: never a steer
 case "$transcript_path" in */subagents/*) exit 0 ;; esac
 
-# Per-session state, keyed by the sanitised session id (never trust one into a path unescaped). Two files: the addresses of the workers this
-# session dispatched, and the running steer count. Both live inside this session's own state dir
+# Per-session state, keyed by the sanitised session id (never trust one into a path unescaped). Two
+# kinds of file: the addresses of the workers this session dispatched, and one running steer count
+# per recorded worker name. Both live inside this session's own state dir
 # ("$TMPDIR/shiploop-<safe_sid>/"), which the SessionEnd hook removes whole, so the registry no
 # longer outlives its session.
 safe_sid="$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9._-' '_')"
@@ -89,7 +91,6 @@ declare -f session_state_dir >/dev/null 2>&1 \
 _sstate="$(session_state_dir "$safe_sid")"
 mkdir -p "$_sstate" 2>/dev/null || true
 registry="$_sstate/advisor-steer-workers"
-counter="$_sstate/advisor-steer-count"
 
 # --- record a worker dispatch's address ---------------------------------------------------------
 if [ "$tool_name" = "Agent" ]; then
@@ -124,6 +125,12 @@ elif grep -qxF '@unnamed' "$registry" 2>/dev/null; then
   case "$target" in a*-*) is_steer=1 ;; esac
 fi
 [ "$is_steer" = 1 ] || exit 0
+
+# One count per worker: the file is named for the sanitised target, so a session steering two
+# workers interleaved reports each one its own number. A worker-retry dispatched under its base
+# worker's name shares that worker's file, and so its count.
+safe_target="$(printf '%s' "$target" | tr -c 'A-Za-z0-9._-' '_')"
+counter="$_sstate/advisor-steer-count-$safe_target"
 
 count=0
 [ -f "$counter" ] && count="$(cat "$counter" 2>/dev/null || echo 0)"

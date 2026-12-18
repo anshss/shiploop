@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Guard for templates/hooks/advisor-steer-guard.sh: the per-session count of messages the advisor
-# sends DOWN to workers it dispatched. Drives the real hook with real PreToolUse payloads, one
+# Guard for templates/hooks/advisor-steer-guard.sh: the per-worker count of messages the advisor
+# sends DOWN to each worker it dispatched. Drives the real hook with real PreToolUse payloads, one
 # process per tool call, exactly as the runtime does -- the state it counts with lives in TMPDIR, so
 # a scratch TMPDIR plus a fresh session id per case is a clean slate with no mocking anywhere.
 #
@@ -102,6 +102,23 @@ dispatch sp2 readonlykid shiploop:investigator >/dev/null
 out="$(steer sp2 readonlykid)"
 reported "$out" && bad "5c. a message to a shiploop:investigator child must not count: $out" \
   || ok "5c. a message to a shiploop:investigator child is not a steer (negative control)"
+
+echo "the count is per worker: two workers interleaved, each reports its own number"
+
+dispatch s5 fixer >/dev/null
+dispatch s5 mopper >/dev/null
+out="$(steer s5 fixer)"
+case "$out" in *"Steer 1 to fixer"*) ok "7. the first steer to fixer reports fixer's 1" ;;
+  *) bad "7. expected 'Steer 1 to fixer', got: ${out:0:160}" ;; esac
+out="$(steer s5 mopper)"
+case "$out" in *"Steer 1 to mopper"*) ok "7. a steer to a second worker reports the second worker's 1, not 2" ;;
+  *) bad "7. expected 'Steer 1 to mopper', got: ${out:0:160}" ;; esac
+out="$(steer s5 fixer)"
+case "$out" in *"Steer 2 to fixer"*) ok "7. fixer's count continues from fixer's own file" ;;
+  *) bad "7. expected 'Steer 2 to fixer', got: ${out:0:160}" ;; esac
+out="$(steer s5 mopper)"
+case "$out" in *"Steer 2 to mopper"*) ok "7. mopper's count continues from mopper's own file" ;;
+  *) bad "7. expected 'Steer 2 to mopper', got: ${out:0:160}" ;; esac
 
 echo "exit code contract: the hook itself always exits 0"
 steer s1 fixer >/dev/null 2>&1

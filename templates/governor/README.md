@@ -141,21 +141,17 @@ Backward compat: a workspace.sh predating this knob has no `GOVERN_AUTONOMY` lin
 - The tier set is deliberately **coarse**: the prompt cache is per-model and an effort change
   invalidates the tools+system prefix, so spreading tickets across many `(model, effort)`
   combinations fragments the cross-worker shared prefix.
-- **A session may never spawn above its own tier.** With no profile, every `--model` the harness
-  assembles (the sync porter) is clamped to `max(opus, the model of the
-  session that spawned it)`. Under a profile the ceiling is the session's own place on the profile's
+- **A session may never spawn above its own tier.** The harness assembles no `--model` of its own
+  (nothing launches a headless `claude`; the `/shiploop:push` porter is a subagent), so the only cap
+  on spawns is the model-router mod's, which caps every role type and every other type at the
+  session's own model: a driver can never buy a tier ABOVE the one it is itself running at, which is
+  the only way a cheap session could quietly dispatch the most expensive model in the fleet. The
+  raises an advisor names on purpose (`Model: <id>`, the two retry types, `--model` with no profile)
+  stay uncapped. Under a profile the ceiling is the session's own place on the profile's
   `PICKER` ladder, and a session whose model cannot be detected gets the top role's model. Opus is the FLOOR of that ceiling, not the ceiling itself, so a haiku or
-  sonnet driver can still be configured to dispatch opus; what the rail forbids is a driver
-  buying a tier ABOVE the one it is itself running at, which is the only way a cheap session could
-  quietly dispatch the most expensive model in the fleet. A session whose own model sits in a family
+  sonnet driver can still be configured to dispatch opus. A session whose own model sits in a family
   above opus raises its ceiling to that model, and no higher: a `claude-fable-5` session may spawn
-  `claude-fable-5`, never `claude-fable-5-1`. The session model is read from `GOVERN_SESSION_MODEL`,
-  then `ANTHROPIC_MODEL`, then the tail of the session transcript; when none of those answer, the
-  ceiling is `opus` (the fail-safe direction, never the permissive one). A clamp that actually lowers
-  a tier is logged and appended to the dispatch's `model_source`, so a run can always explain why it
-  ran below its configured tier.
-- `GOVERN_MODEL_CEILING=0` (kill switch): disables the clamp entirely, restoring the previous
-  behaviour in which the configured tier is dispatched verbatim.
+  `claude-fable-5`, never `claude-fable-5-1`.
 
 ### Delegate by token weight, not by task
 The reason to spawn at all is that the work would flood the parent with output it will never

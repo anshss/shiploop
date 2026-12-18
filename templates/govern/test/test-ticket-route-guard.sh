@@ -17,7 +17,7 @@
 #   3. subagent_type "worker" gets no ticket advisory, however ticket-shaped it is.
 #   4. A non-ticket Agent call (investigation, sweep) is silent.
 #   4b. Two signals, not one keyword: a prompt that merely CITES a ticket artifact
-#      (`queue/tickets.md`, `ticket-<N>`, `GOVERN_MAX_TICKETS`) is not dispatch, and a
+#      (`queue/tickets.md`, `ticket-<N>`, `GOVERN_MAX_TICKET_FAILS`) is not dispatch, and a
 #      read-only framing over ticket vocabulary with no write marker is exempt.
 #   5. GOVERN_TICKET_ROUTE_GUARD=0 is the kill switch: silent even on a ticket-shaped call.
 #   6. Never fires inside a worker: autonomous lane (GOVERN_RUN set) and interactive lane
@@ -225,7 +225,7 @@ not_denied "4b-i. citing the filename queue/tickets.md is not ticket dispatch" \
 not_denied "4b-ii. auditing ticket terminology is read-only, not ticket dispatch" \
   "ticketroute-audit" \
   "Audit the README ticket terminology rules and report back. Do not edit anything."
-not_denied "4b-iii. the identifier GOVERN_MAX_TICKETS is not a ticket reference" \
+not_denied "4b-iii. the identifier GOVERN_MAX_TICKET_FAILS is not a ticket reference" \
   "ticketroute-envvar" \
   "Check whether GOVERN_MAX_TICKET_FAILS is respected in pre-dispatch-check.sh and fix the off-by-one."
 not_denied "4b-iv. the branch prefix ticket-<N> is not a ticket reference" \

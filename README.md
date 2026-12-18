@@ -135,7 +135,7 @@ changes, and recent failures.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.svg">
-    <img src="assets/how-it-works-light.svg" width="880" alt="The shiploop loop: you name work items, and each one dispatches to a fresh worker in its own git worktree (sonnet by default with no model profile, the profile's worker-role model under one; raised per dispatch by the advisor), which opens a PR and waits for CI. A merge guard (allowlist + three-factor) auto-merges green-CI PRs on opted-in repos, or leaves the PR for you on the default pr-only rung.">
+    <img src="assets/how-it-works-light.svg" width="880" alt="The shiploop loop: you name work items, and each one dispatches to a fresh worker in its own git worktree (sonnet by default with no model profile, the profile's worker-role model under one; raised per dispatch by the advisor), which opens a PR and waits for CI. A merge guard (allowlist + author/fork checks by default, the branch-pattern check opt-in via `GOVERN_MERGE_BRANCH_GUARD=1`) auto-merges green-CI PRs on opted-in repos, or leaves the PR for you on the default pr-only rung.">
   </picture>
 </p>
 
@@ -169,6 +169,9 @@ agents". In shiploop they mean exactly this:
 | `/shiploop:compress` | Compress this workspace's `CLAUDE.md` by moving mechanically-triggered rules into just-in-time rule packs, deleting none of them (operator-triggered, never automatic) |
 | `/shiploop:update` | Converge this workspace's seeds, config, native rules and switched-on starter packs with the installed plugin, and once move it off copied scripts (`workspace.sh` is never overwritten) |
 | `/shiploop:push` | Send the workspace's overrides of plugin files to the hub as a human-reviewed PR, ported by a subagent (never auto-merges) |
+| `/shiploop:validated <N>` | Record a work item as validated: the durable, git-tracked evidence summary at `.claude/shiploop/validation/ticket-<N>-<slug>.md` |
+| `npm run validation:record -- <N>` | The script behind that record (also the one the resolve path calls on a passing autonomous validation) |
+| `npm run validation:find -- <path\|word>` | List existing validation records worth reading before verifying the same thing again, and whether each still holds at HEAD |
 | `npm run govern:ticket-set -- <N> <Label>` | Set one field of one work item (value on stdin) under the bookkeeping lock, then commit and push it; the supported way to edit an item |
 | `npm run govern:externalize` | File open low-severity items as public good-first-issues and drop them from the local file (full profile; off until `GOVERN_EXTERNALIZE_REPO` is set) |
 
@@ -184,8 +187,10 @@ alerts (silent or repeating the same failing command) as in-session notification
 
 ## Configuration
 
-Every knob lives in one file, `scripts/lib/workspace.sh`: the profile, each component's switch, and
-the rest, with defaults that keep a new workspace thin until you opt in. Full table and behaviour:
+The operator knobs live in `scripts/lib/workspace.sh`: the profile, each component's switch, and
+the rest, with defaults that keep a new workspace thin until you opt in. Some toggles are read
+straight from the environment by the one script that uses them and are never seeded into
+`workspace.sh`; those, with every default and reading site, are in
 [CONFIGURATION.md](CONFIGURATION.md).
 
 ## Contributing

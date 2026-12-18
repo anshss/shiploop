@@ -482,7 +482,7 @@ ${dp_verdict}"
     govern::ticket_exists "$n" "$tickets_file"
   }
   # Word boundaries exclude `/` `.` `-` `_` on purpose: `queue/tickets.md`, `ticket-<N>` and
-  # `GOVERN_MAX_TICKETS` are identifiers being cited, not tickets being dispatched.
+  # `GOVERN_MAX_TICKET_FAILS` are identifiers being cited, not tickets being dispatched.
   ticket_word_re='(^|[^[:alnum:]_/.#-])tickets?([^[:alnum:]_/.-]|$)'
   ticket_num_re='(^|[^[:alnum:]])#[0-9]+'
   dispatch_re='(^|[^[:alnum:]])(resolv(e|es|ing)|fix(es|ing)?|implement(s|ing)?|clos(e|es|ing)|land|ship|complet(e|es|ing)|handl(e|es|ing)|solv(e|es|ing)|address(es)?|work (on|the)|working on|works on|pick up|take on|do the|end[- ]to[- ]end)([^[:alnum:]]|$)'

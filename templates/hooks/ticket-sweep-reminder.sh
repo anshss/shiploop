@@ -127,6 +127,8 @@ touched = set()
 spawned = set()
 feedback_lines = []
 tool_names = {}  # tool_use_id -> command text (Bash)
+resolve_calls = {}   # tool_use_id -> ticket numbers that call resolves
+pending_resolve = set()  # numbers whose resolve call this transcript shows with no result yet
 CMD_FACTS = [
     (r"file-ticket\.sh", "filed", "filed a ticket with file-ticket.sh"),
     (r"govern:resolve|resolve-ticket\.sh", "resolve", "ran govern:resolve"),
@@ -154,6 +156,10 @@ with open(transcript, errors="ignore") as fh:
                     body = " ".join(str(x.get("text", "")) for x in body if isinstance(x, dict))
                 for m in re.finditer(r"file-ticket: filed #(\d+)", str(body)):
                     touched.add(m.group(1))
+                tid = c.get("tool_use_id")
+                if tid in resolve_calls:
+                    # The resolve ended (the result arrives, a background start included).
+                    pending_resolve.difference_update(resolve_calls[tid])
                 continue
             if c.get("type") != "tool_use":
                 continue
@@ -175,6 +181,13 @@ with open(transcript, errors="ignore") as fh:
                         facts[key] = text
                 for m in re.finditer(r"(?:govern:(?:resolve|ship|dispatch|pre-dispatch)|resolve-ticket\.sh)\s+(?:--\s+)?((?:\d+[, ]*)+)", cmd):
                     touched.update(re.findall(r"\d+", m.group(1)))
+                if re.search(r"govern:resolve|resolve-ticket\.sh", cmd):
+                    ns = []
+                    for m in re.finditer(r"(?:govern:resolve|resolve-ticket\.sh)\s+(?:--\s+)?((?:\d+[, ]*)+)", cmd):
+                        ns += re.findall(r"\d+", m.group(1))
+                    if ns:
+                        resolve_calls[str(c.get("id"))] = ns
+                        pending_resolve.update(ns)
             elif name == "Agent" and str(inp.get("subagent_type")) in ("worker", "worker-retry", "shiploop:worker", "shiploop:worker-retry"):
                 out, _ = module("govern::spawn_tickets", str(inp.get("prompt") or ""))
                 spawned.update(out.split())
@@ -189,6 +202,11 @@ for n in sorted(spawned, key=int):
     try:
         status = json.load(open(rep)).get("status")
     except Exception:
+        continue
+    # A resolve for N that is still running makes the nudge a lie (`govern:resolve` waits on CI for
+    # minutes): skip the fact while one does, whether the transcript shows it unresolved or a live
+    # resolve-ticket.sh process holds it (the bash side filters those too, background starts included).
+    if n in pending_resolve:
         continue
     if status == "resolved" and module("govern::ticket_exists", n, tickets_file)[1] == 0:
         facts["worker:" + n] = "#%s: worker reported resolved (governor/reports/%s.json) but #%s is still headed in queue/tickets.md; `npm run govern:resolve -- %s` lands it" % (n, n, n, n)
@@ -207,9 +225,31 @@ fact_lines="$(printf '%s\n' "$scan" | awk -F'\t' '$1=="FACT"')"
 [ -n "$fact_lines" ] || exit 0
 touched_ids="$(printf '%s\n' "$scan" | awk -F'\t' '$1=="TOUCHED"{print $2}' | tr '\n' ' ')"
 
+# A resolve-ticket.sh process naming N as its ticket argument is still running (a background
+# `govern:resolve` included): its N's resolved-report fact is withheld until the process ends.
+resolve_running_for() { # <N>
+  command -v pgrep >/dev/null 2>&1 || return 1
+  local line args first
+  while IFS= read -r line; do
+    case "$line" in *resolve-ticket.sh*) ;; *) continue ;; esac
+    args="${line#*resolve-ticket.sh}"
+    first="$(printf '%s' "$args" | awk '{for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) {print $i; exit}}')"
+    [ "$first" = "$1" ] && return 0
+  done < <(pgrep -fl 'resolve-ticket\.sh' 2>/dev/null || true)
+  return 1
+}
+
 # --- the facts, one line each ---
 plain_facts="$(printf '%s\n' "$fact_lines" | awk -F'\t' '$2 !~ /^worker:/ {print $3}' | paste -sd';' - | sed 's/;/; /g')"
-worker_lines="$(printf '%s\n' "$fact_lines" | awk -F'\t' '$2 ~ /^worker:/ {print $3 "."}')"
+# A withheld worker fact (its resolve still running) keeps its key OUT of the reported set, so the
+# next Stop reports it once the resolve has ended without landing the ticket.
+worker_rendered="$(printf '%s\n' "$fact_lines" | awk -F'\t' '$2 ~ /^worker:/ {print $2 "\t" $3}' \
+  | while IFS="$(printf '\t')" read -r wkey wtext; do
+      n="${wkey#worker:}"
+      resolve_running_for "$n" && continue
+      printf '%s\t%s\n' "$wkey" "$wtext."
+    done)"
+worker_lines="$(printf '%s\n' "$worker_rendered" | cut -f2)"
 reason=""
 [ -z "$plain_facts" ] || reason="Ticket facts this session: ${plain_facts}. Check queue/tickets.md matches."
 [ -z "$worker_lines" ] || reason="${reason:+$reason
@@ -291,8 +331,14 @@ if [ -n "${touched_ids// /}" ] && [ -f "$MAIN/queue/tickets.md" ]; then
 }${extra}"
 fi
 
-# Record the keys before blocking, so the next Stop in this session stays silent.
-printf '%s\n' "$fact_lines" | awk -F'\t' '{print $2}' >> "$keyfile" 2>/dev/null || true
+# Every fact either was already reported or is withheld (its resolve still running): nothing new to
+# say, and an empty reason must never block.
+[ -n "$reason" ] || exit 0
+
+# Record the keys before blocking, so the next Stop in this session stays silent. A worker fact
+# withheld above (its resolve still running) is not recorded: it must fire on a later Stop.
+printf '%s\n' "$fact_lines" | awk -F'\t' '$2 !~ /^worker:/ {print $2}' >> "$keyfile" 2>/dev/null || true
+[ -z "$worker_rendered" ] || printf '%s\n' "$worker_rendered" | cut -f1 >> "$keyfile" 2>/dev/null || true
 
 python3 -c '
 import json, sys
