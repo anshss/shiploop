@@ -11,6 +11,8 @@
 #      are in the packet, and the GOVERN_BATCH_MEMBER_TURNS line appears (single-ticket does not).
 #   4. recorded gotchas: a **Paths:**-tagged CLAUDE.md entry matching a ticket's own path shows up
 #      in the packet's "Recorded gotchas" section.
+#   7. the Sub-repo CLAUDE.md line: a repo-prefixed path or a bare path that exists inside the
+#      repo yields it; a bare path found nowhere, or a repo with no CLAUDE.md, yields none.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -217,5 +219,25 @@ out6b="$(run_dp 7)"; packet6b="$(cat "$(printf '%s\n' "$out6b" | sed -n '1p')")"
 assert_not_contains "$packet6b" "Validation records for this Where" "6. no record covering the ticket's paths: no line at all"
 assert_eq "$(printf '%s\n' "$out6b" | wc -l | tr -d ' ')" "2" "6. stdout stays exactly two lines"
 rm -rf "$CASE_T"
+
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+# 7. Sub-repo CLAUDE.md line, by repo-prefixed and by bare repo-relative Where paths
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+sub_case() { # <where path> <with CLAUDE.md: 1|0> -> packet text on stdout
+  setup_case
+  printf '%s' "$TICKETS_BODY" | sed "s|alpha/retry.conf|$1|" > "$CASE_T/queue/tickets.md"
+  mkdir -p "$CASE_T/alpha/conf"; echo "retry = 5" > "$CASE_T/alpha/conf/retry.conf"
+  if [[ "$2" == 1 ]]; then
+    echo "# alpha rules" > "$CASE_T/alpha/CLAUDE.md"
+  fi
+  git -C "$CASE_T/alpha" add -A; git -C "$CASE_T/alpha" commit -qm rules >/dev/null
+  local out; out="$(run_dp 7)"
+  cat "$(printf '%s\n' "$out" | sed -n '1p')"
+  rm -rf "$CASE_T"
+}
+assert_contains "$(sub_case 'conf/retry.conf' 1)" "/wt/t7/alpha/CLAUDE.md" "7. a bare path that exists in the repo yields the Sub-repo CLAUDE.md line"
+assert_contains "$(sub_case 'alpha/conf/retry.conf' 1)" "Sub-repo CLAUDE.md: " "7. a repo-prefixed path still yields the line"
+assert_not_contains "$(sub_case 'nowhere/missing.conf' 1)" "Sub-repo CLAUDE.md" "7. a bare path that exists in no repo adds nothing"
+assert_not_contains "$(sub_case 'conf/retry.conf' 0)" "Sub-repo CLAUDE.md" "7. a repo without a CLAUDE.md adds nothing"
 
 assert_done

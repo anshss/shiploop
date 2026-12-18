@@ -127,14 +127,19 @@ for _n in "${TICKET_NUMS[@]}"; do
     [[ -n "$_p" ]] || continue
     ALL_PATHS="$ALL_PATHS
 $_p"
+    # A path starting with a repo name touches that repo; a bare repo-relative path (tickets often
+    # drop the prefix) touches every repo whose worktree checkout holds it.
     for _r in "${REPOS[@]}"; do
+      _hit=0
       case "$_p" in
-        "$_r"/*)
-          case " $TOUCHED_REPOS " in
-            *" $_r "*) : ;;
-            *) TOUCHED_REPOS="$TOUCHED_REPOS $_r" ;;
-          esac
-          ;;
+        "$_r"/*) _hit=1 ;;
+        /*|../*|*/../*) : ;;
+        *) [[ -e "$WORKTREE_PATH/$_r/$_p" ]] && _hit=1 ;;
+      esac
+      [[ "$_hit" == 1 ]] || continue
+      case " $TOUCHED_REPOS " in
+        *" $_r "*) : ;;
+        *) TOUCHED_REPOS="$TOUCHED_REPOS $_r" ;;
       esac
     done
   done < <(govern::ticket_paths "$_n" "$TICKETS_FILE")
