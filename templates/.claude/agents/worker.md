@@ -124,6 +124,11 @@ Done-when asking for PASS/FAIL from a real run. The deliverable is evidence from
 - Run it from your worktree through the real user path (the dev command, the actual UI and/or the API
   it calls, real rows, files, logs). No scripted bypass of those layers unless the ticket asks; a named
   UI action means driving that control. Never substitute analysis: static analysis alone is not `resolved`.
+- Before a live verification that costs a deploy, a billable run or a long job, run
+  `npm run validation:find -- <paths and words>` (the packet lists any record overlapping the ticket's
+  Where). A `current` record that proves what the ticket needs can stand in for the run when the report
+  cites it and says why; a `stale` one shows what changed since it; a path match never substitutes on
+  its own: the judgment that it proves the claim is yours. Guidance only: nothing refuses a run.
 - Persist evidence yourself (a child's write policy is restrictive): raw artifacts and the PASS/FAIL
   `REPORT.md` in `logs/investigations/<slug>/` (gitignored), each path cited in `validation.evidence`;
   the PASS/FAIL table also goes in the PR. Name billable resources `ticket-<N>-<label>`; clean up before exit.
@@ -163,7 +168,8 @@ Your FINAL message is ONLY one JSON object, no prose, no code fence (`govern:shi
   index); anything else, **and any doubt, is `destructive:true`**.
 - `validation`: validation tickets only; `gatePassed:false` is a measured negative (parked for the
   operator's call); `validatedShas` maps sub-repo to the `git rev-parse HEAD` validated, reachable from
-  `origin/main`; a `local` pass is not a prod claim.
+  `origin/main`; a `local` pass is not a prod claim. `validatedShas` and `environment` are written into
+  the reusable validation record, so give both when you have them.
 - `escalation`: filled whenever `status` is `parked` or `failed`; resolve prints it to the advisor.
 - `null` when N/A, `[]` for empty arrays. `status` reflects reality: `resolved` only if a PR is open or
   (root-scope-only) `rootScope.commits` exist on your worktree; `parked` if you escalated; `failed` if

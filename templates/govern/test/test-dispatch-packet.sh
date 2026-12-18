@@ -183,4 +183,39 @@ run_dp 7,8 >/dev/null
 assert_eq "$(rec 8 | jq -c '[.ticket, .primary, .worktree]')" '[8,7,"t7"]' "5. a group dispatch records every member against the PRIMARY's worktree"
 rm -rf "$CASE_T"
 
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+# 6. validation records: one packet line naming every record whose covered paths overlap the
+#    ticket's paths, each marked current or stale against HEAD; no line when none does
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+setup_case
+VR="$DIR/../validation-record.sh"
+HEAD1="$(git -C "$CASE_T/alpha" rev-parse HEAD)"
+( cd "$CASE_T" && GOVERN_WS_ROOT="$CASE_T" bash "$VR" --ticket 21 --title "VALIDATION: older retry check" --evidence "PASS" \
+    --source test --gating self --sha "alpha=$HEAD1" --paths "alpha/retry.conf" >/dev/null 2>&1 )
+( cd "$CASE_T" && GOVERN_WS_ROOT="$CASE_T" bash "$VR" --ticket 22 --title "VALIDATION: elsewhere" --evidence "PASS" \
+    --source test --gating self --sha "alpha=$HEAD1" --paths "alpha/other/file.ts" >/dev/null 2>&1 )
+echo "retry = 6" > "$CASE_T/alpha/retry.conf"
+git -C "$CASE_T/alpha" commit -qam "raise retries"
+HEAD2="$(git -C "$CASE_T/alpha" rev-parse HEAD)"
+( cd "$CASE_T" && GOVERN_WS_ROOT="$CASE_T" bash "$VR" --ticket 20 --title "VALIDATION: retry ladder holds" --evidence "PASS" \
+    --source test --gating self --sha "alpha=$HEAD2" --env prod --paths "alpha/retry.conf" --proved "ladder stops at three" >/dev/null 2>&1 )
+out6="$(run_dp 7)"; rc6=$?
+assert_eq "$rc6" "0" "6. dispatch-packet exits 0 with validation records present"
+packet6="$(cat "$(printf '%s\n' "$out6" | sed -n '1p')")"
+assert_eq "$(printf '%s\n' "$packet6" | grep -c '^Validation records for this Where: ')" "1" "6. exactly one validation-records line, when a record covers the ticket's Where"
+assert_contains "$packet6" "Validation records for this Where: .claude/shiploop/validation/ticket-20-validation-retry-ladder-holds.md (current); " \
+  "6. a record no later commit touched is listed first, marked current"
+assert_contains "$packet6" "; .claude/shiploop/validation/ticket-21-validation-older-retry-check.md (stale: 1 commits since " \
+  "6. a record a later covered commit touched is marked stale with the count"
+assert_not_contains "$packet6" "ticket-22-validation-elsewhere" "6. a record covering other paths stays out"
+assert_contains "$packet6" $'Validation records for this Where: .claude/shiploop/validation/ticket-20-validation-retry-ladder-holds.md (current); .claude/shiploop/validation/ticket-21-validation-older-retry-check.md (stale: 1 commits since '"$HEAD1"' in alpha, newest ' \
+  "6. the whole line is one line, records in file order, each marked against HEAD"
+rm -rf "$CASE_T"
+
+setup_case
+out6b="$(run_dp 7)"; packet6b="$(cat "$(printf '%s\n' "$out6b" | sed -n '1p')")"
+assert_not_contains "$packet6b" "Validation records for this Where" "6. no record covering the ticket's paths: no line at all"
+assert_eq "$(printf '%s\n' "$out6b" | wc -l | tr -d ' ')" "2" "6. stdout stays exactly two lines"
+rm -rf "$CASE_T"
+
 assert_done

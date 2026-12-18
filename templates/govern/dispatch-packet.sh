@@ -146,6 +146,23 @@ if [[ -n "$ALL_PATHS" ]]; then
   GOTCHAS="$(govern::gotcha_block $ALL_PATHS 2>/dev/null || true)"
 fi
 
+# Validation records (validation-find.sh, tier 1: the path matches) whose covered paths overlap the
+# tickets' paths, each marked current or stale against HEAD. One line, omitted when none match;
+# the finder's own tier 2 (word matches) never enters the packet, since a word match says where to
+# look, not that anything was verified over these paths. Capped: a workspace with many records on
+# one directory gets the rest by running the finder itself. Any failure of the finder drops the
+# line: the packet must still be written.
+VRECS="" VRECS_MORE=0
+if [[ -n "$ALL_PATHS" ]]; then
+  _vlines="$(bash "$DIR/validation-find.sh" --brief -- $ALL_PATHS 2>/dev/null || true)"
+  if [[ -n "$_vlines" ]]; then
+    _shown="$(printf '%s\n' "$_vlines" | sed -n '1,8p' | paste -sd ';' - | sed 's/;/; /g')"
+    _total="$(printf '%s\n' "$_vlines" | wc -l | tr -d ' ')"
+    VRECS="$_shown"
+    if [[ "$_total" -gt 8 ]]; then VRECS_MORE=$(( _total - 8 )); fi
+  fi
+fi
+
 # ── 3. assemble the packet ─────────────────────────────────────────────────────────────────────
 PACKET="$WORKTREE_PATH/.dispatch-packet.md"
 {
@@ -173,6 +190,14 @@ PACKET="$WORKTREE_PATH/.dispatch-packet.md"
       printf '(ticket #%s not found in %s)\n\n' "$_n" "$TICKETS_FILE"
     fi
   done
+
+  if [[ -n "$VRECS" ]]; then
+    if [[ "$VRECS_MORE" -gt 0 ]]; then
+      printf 'Validation records for this Where: %s; and %s more (`npm run validation:find -- <paths>` lists them all)\n\n' "$VRECS" "$VRECS_MORE"
+    else
+      printf 'Validation records for this Where: %s\n\n' "$VRECS"
+    fi
+  fi
 
   if [[ -n "$GOTCHAS" ]]; then
     printf '## Recorded gotchas\n\n%s\n\n' "$GOTCHAS"

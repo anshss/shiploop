@@ -872,6 +872,7 @@ harness_scripts() {
   [ "$PROFILE" = "full" ] && printf 'govern:externalize\t%s govern/externalize-low-tickets.sh\n' "$run"
   printf 'govern:ticket-set\t%s govern/ticket-set.sh\n' "$run"
   printf 'validation:record\t%s govern/validation-record.sh\n' "$run"
+  printf 'validation:find\t%s govern/validation-find.sh\n' "$run"
   printf 'preflight:base-ci\t%s govern/preflight-base-ci.sh\n' "$run"
   printf 'preflight:main\t%s govern/preflight-main.sh .\n' "$run"
   printf 'vf\t%s govern/verify-filter.sh\n' "$run"

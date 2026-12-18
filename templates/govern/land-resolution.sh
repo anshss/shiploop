@@ -93,6 +93,10 @@ fi
 # summary file is named ticket-<N>-<slug>.md, and the slug is derived from this title. Read it
 # now while the `## #N — <title>` heading still exists; an empty title falls back to "validation".
 ticket_title="$(govern::ticket_title "$N" "$TICKETS_FILE")"
+# The paths the ticket named (Files, then Where), read for the same reason and at the same moment:
+# they become the validation record's covered paths, so validation-find.sh can later say whether a
+# commit has touched what the record proved.
+ticket_paths="$(govern::ticket_paths "$N" "$TICKETS_FILE" | paste -sd' ' -)"
 
 # 1. Delete the ## #N block via the shared parser (govern::ticket_block_delete): boundary is
 # the next ticket heading (or EOF), consuming the block's trailing `---`
@@ -160,6 +164,24 @@ if [[ "$ranlive" == "true" && -n "$evidence" ]]; then
   done < <(govern::report_prs - <<<"$report" | jq -r '
     select((.repo // "") != "")
     | "\(.repo)#\(.number)" + (if (.url // "") != "" then " \(.url)" else "" end)' 2>/dev/null || true)
+  # The structured fields the record is reused by: one --sha per sub-repo the report's
+  # validatedShas maps, the environment, the ticket's paths, and what was proved (the report's
+  # measured line, else the first evidence line). Each is passed only when the report carries it,
+  # and a sha that is not hex is dropped here rather than handed on: validation-record.sh refuses
+  # a malformed --sha, and a report typo must never cost the record itself.
+  declare -a vr_field_args=()
+  while IFS= read -r vr_sha; do
+    [[ -n "$vr_sha" ]] || continue
+    vr_field_args+=(--sha "$vr_sha")
+  done < <(jq -r '(.validation.validatedShas // {}) | select(type == "object")
+    | to_entries[] | select((.value | type) == "string" and (.value | test("^[0-9a-fA-F]{4,64}$")))
+    | "\(.key)=\(.value)"' <<<"$report" 2>/dev/null || true)
+  vr_env="$(jq -r '.validation.environment // "" | select(type == "string")' <<<"$report" 2>/dev/null || true)"
+  [[ -n "$vr_env" ]] && vr_field_args+=(--env "$vr_env")
+  [[ -n "$ticket_paths" ]] && vr_field_args+=(--paths "$ticket_paths")
+  vr_proved="$(jq -r '(.validation.measured // "") | select(type == "string")' <<<"$report" 2>/dev/null || true)"
+  if [[ -z "$vr_proved" ]]; then vr_proved="$(printf '%s\n' "$evidence" | sed -n '/./{p;q;}')"; fi
+  [[ -n "$vr_proved" ]] && vr_field_args+=(--proved "$vr_proved")
   # set -e safety: validation-record.sh calls govern::die on a bad argument and exits 0 printing
   # NOTHING when its kill switch (GOVERN_VALIDATION_RECORD=0) is set. Either would abort this whole
   # resolve mid-bookkeep -- BEFORE the tickets.md commit in step 4 -- if we let the failure or an
@@ -169,7 +191,7 @@ if [[ "$ranlive" == "true" && -n "$evidence" ]]; then
     --ticket "$N" --title "${ticket_title:-validation}" --evidence "$evidence" \
     --source "governor resolve (run $(basename "${GOVERN_RUN_DIR:-manual}"))" --gating machine \
     ${GOVERN_EVIDENCE_ROOT:+--evidence-root "$GOVERN_EVIDENCE_ROOT"} \
-    ${vr_pr_args[@]+"${vr_pr_args[@]}"})" \
+    ${vr_pr_args[@]+"${vr_pr_args[@]}"} ${vr_field_args[@]+"${vr_field_args[@]}"})" \
     || { govern::log "bookkeep #$N: validation-record.sh failed, continuing the resolve without a sink record"; vdoc_rel=""; }
   if [[ -n "$vdoc_rel" ]]; then
     vdoc="$meta_root/$vdoc_rel"

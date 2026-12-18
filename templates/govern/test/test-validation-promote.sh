@@ -21,7 +21,7 @@ export GOVERN_WS_ROOT="$T"
 mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
 
 mk_ws_stub "$T"
-export # keep this fixture's tickets.md at the sandbox root
+# tickets.md stays at the sandbox root for this fixture
 mkdir -p "$T/governor" "$T/.claude/shiploop/validation"
 source "$DIR/../lib/common.sh"   # helpers bound to the temp WS_ROOT
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
@@ -86,6 +86,42 @@ assert_contains "$(grep '"validationDoc"' "$HIST" 2>/dev/null || true)" "ticket-
 # ── 5. wiring ──
 assert_contains "$(cat "$BK")" ".claude/shiploop/validation" "bookkeep promotes into the committed validation sink"
 assert_contains "$(cat "$BK")" "validationDoc" "bookkeep records the greppable evidence pointer"
+
+# ── 4. structured fields: the report's validatedShas, environment and measured, and the ticket's
+# paths, reach the record's validation block; with no measured line the first evidence line is
+# what was proved; a report carrying none of them writes only date and proved ─────────────────
+mk_tickets; : > "$HIST"; rm -f "$T/.claude/shiploop/validation"/ticket-41-*
+awk '$0 == "**Severity:** Low" && !done { print; print ""; print "**Where:** `alpha/deploy/restore.sh` (lines 1-9)"; done = 1; next } { print }' \
+  "$T/queue/tickets.md" > "$T/queue/tickets.tmp" && mv "$T/queue/tickets.tmp" "$T/queue/tickets.md"
+( cd "$T" && git commit -qam where >/dev/null 2>&1 )
+rpt='{"status":"resolved","pr":{"repo":"alpha","number":8},"newTickets":[],"lessonPatch":null,"validation":{"ranLiveTest":true,"evidence":"table in PR","gatePassed":true,"measured":"+2.1%, n=140","validatedShas":{"alpha":"e4f5a6b","web":"00ff00"},"environment":"prod"}}'
+printf '%s' "$rpt" | GOVERN_NO_PUSH=1 bash "$BK" 41 >/dev/null 2>&1
+vfile="$T/.claude/shiploop/validation/ticket-41-ordinary-code-fix.md"
+blk="$(awk '/^```validation/ { f = 1; next } f && /^```/ { exit } f' "$vfile" 2>/dev/null)"
+assert_contains "$blk" "sha: alpha=e4f5a6b" "fields: each validatedShas entry becomes a sha line"
+assert_contains "$blk" "sha: web=00ff00" "fields: a second sub-repo gets its own sha line"
+assert_contains "$blk" "env: prod" "fields: the environment is recorded"
+assert_contains "$blk" "paths: alpha/deploy/restore.sh" "fields: the ticket's Where path is the covered path, line suffix stripped"
+assert_contains "$blk" "proved: +2.1%, n=140" "fields: measured is what was proved"
+assert_contains "$blk" "date: $(date +%F)" "fields: the date is the write date"
+
+mk_tickets; : > "$HIST"; rm -f "$T/.claude/shiploop/validation"/ticket-41-*
+printf '%s' '{"status":"resolved","pr":{"repo":"alpha","number":8},"newTickets":[],"lessonPatch":null,"validation":{"ranLiveTest":true,"evidence":"\nsecond line is not the first\nPASS at HEAD","validatedShas":{"alpha":"not-a-sha"}}}' \
+  | GOVERN_NO_PUSH=1 bash "$BK" 41 >/dev/null 2>&1
+vfile="$T/.claude/shiploop/validation/ticket-41-ordinary-code-fix.md"
+blk="$( [[ -f "$vfile" ]] && awk '/^```validation/ { f = 1; next } f && /^```/ { exit } f' "$vfile" || true )"
+assert_contains "$blk" "proved: second line is not the first" "fields: without measured, the first evidence line is proved"
+assert_not_contains "$blk" "sha:" "fields: a validatedShas value that is not a sha is left out, not written"
+assert_not_contains "$blk" "paths:" "fields: a ticket with no paths has no paths line"
+
+mk_tickets; : > "$HIST"; rm -f "$T/.claude/shiploop/validation"/ticket-41-*
+printf '%s' '{"status":"resolved","pr":{"repo":"alpha","number":8},"newTickets":[],"lessonPatch":null,"validation":{"ranLiveTest":true,"evidence":"PASS"}}' \
+  | GOVERN_NO_PUSH=1 bash "$BK" 41 >/dev/null 2>&1
+vfile="$T/.claude/shiploop/validation/ticket-41-ordinary-code-fix.md"
+blk="$( [[ -f "$vfile" ]] && awk '/^```validation/ { f = 1; next } f && /^```/ { exit } f' "$vfile" || true )"
+assert_contains "$blk" "proved: PASS" "fields: with no shas, environment or measured the block still says what was proved"
+assert_eq "$(printf '%s\n' "$blk" | sed -n '/^\(sha\|env\|paths\):/p' | wc -l | tr -d ' ')" "0" \
+  "fields: ...and carries no sha, env or paths line (the finder reads that as unstructured)"
 
 # ── attachments: cited untracked evidence files ride the resolve commit and outlive the worktree ──
 mk_tickets; : > "$HIST"

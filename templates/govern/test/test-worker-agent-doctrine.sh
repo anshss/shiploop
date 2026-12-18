@@ -132,4 +132,20 @@ assert_contains "$body" "escalation" \
 assert_not_contains "$body" 'subagent_type: "worker"' \
   "8f. worker.md does not name itself as a subagent_type (worker-retry is a copy of this body)"
 
+# ── 9. validation records: looked up before a costly live verification, as guidance ────────────
+# The rule must reach a retry too, so it is pinned in worker.md and in the generated worker-retry.md.
+for _wf in "$WORKER_MD" "$AGENTS_DIR/worker-retry.md"; do
+  [ -f "$_wf" ] || continue
+  _wb="$(cat "$_wf")"; _wn="$(basename "$_wf")"
+  assert_contains "$_wb" "npm run validation:find --" \
+    "9. $_wn tells the worker to run validation:find before a costly live verification"
+  assert_contains "$_wb" "nothing refuses a run" \
+    "9b. $_wn keeps it guidance: nothing refuses a run"
+  assert_contains "$_wb" "a path match never substitutes on" \
+    "9c. $_wn says a path match alone is no substitute for the worker's judgment"
+done
+FIND_SCRIPT="$(cd "$DIR/.." && pwd)/validation-find.sh"
+assert_eq "$([ -f "$FIND_SCRIPT" ] && echo yes || echo no)" "yes" \
+  "9d. the script the doctrine points at exists in templates/govern"
+
 assert_done
