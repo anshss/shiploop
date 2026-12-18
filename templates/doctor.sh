@@ -527,8 +527,8 @@ fi
 
 # ── Workspace scripts that name a deleted copy ──
 # A workspace-owned file (tracked, outside queue/, governor/, *.md, .shiploop/) that names a
-# govern/, worktree/ or hooks/ path under scripts/ that the workspace no longer holds: the plugin
-# serves those files now, so the reference silently finds nothing. Information only.
+# govern/, worktree/ or hooks/ path under scripts/ that exists neither at the workspace root nor
+# under a declared repo: the plugin serves those files now, so the reference silently finds nothing. Information only.
 _stale=""
 while IFS= read -r _f; do
   case "$_f" in
@@ -539,6 +539,9 @@ while IFS= read -r _f; do
     [ -n "$_hit" ] || continue
     _hit="${_hit%%[.,;:)\"\']}"
     [ -e "$ROOT/$_hit" ] && continue
+    _inrepo=0
+    for _sub in "${REPOS[@]}"; do [ -e "$ROOT/$_sub/$_hit" ] && { _inrepo=1; break; }; done
+    [ "$_inrepo" = 1 ] && continue
     _stale="$_stale$_f:$_ln ($_hit)"$'\n'
   done < <(command grep -noE 'scripts/(govern|worktree|hooks)/[A-Za-z0-9_./-]+' "$ROOT/$_f" 2>/dev/null || true)
 done < <(git -C "$ROOT" ls-files 2>/dev/null)

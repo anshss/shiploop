@@ -108,11 +108,14 @@ assert_contains "$out" "1 open escalation(s) awaiting an operator answer" "6. th
 T3="$(mktemp -d)"; cp -R "$T/." "$T3/"
 printf '#!/usr/bin/env bash\nsource "$ROOT/scripts/govern/lib/common.sh" 2>/dev/null || exit 0\n' > "$T3/scripts/delegate-guard.sh"
 printf '#!/usr/bin/env bash\nsource "$ROOT/scripts/govern/lib/lock.sh"\n' > "$T3/scripts/valid-ref.sh"
+mkdir -p "$T3/alpha/scripts/govern" && : > "$T3/alpha/scripts/govern/in-repo.sh"
+printf '#!/usr/bin/env bash\nbash scripts/govern/in-repo.sh\n' > "$T3/scripts/subrepo-ref.sh"
 ( cd "$T3" && git add -A && git commit -qm refs ) >/dev/null 2>&1
 out="$( cd "$T3" && GOVERN_WS_ROOT="$T3" GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
 assert_contains "$out" "scripts/delegate-guard.sh:2 (scripts/govern/lib/common.sh) does not exist" "6b. the broken reference is listed with file:line"
 assert_contains "$out" "shiploop_resolve" "6b. the line says how to reach plugin code"
 assert_not_contains "$out" "valid-ref.sh" "6b. an existing path is not listed"
+assert_not_contains "$out" "subrepo-ref.sh" "6b. a path that exists only under a declared repo is not listed"
 assert_not_contains "$out" "FAIL: " "6b. it is information, not a failure"
 out="$( cd "$T" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"
 assert_not_contains "$out" "naming a deleted copy" "6b. silent when no file names a deleted copy"
