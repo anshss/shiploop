@@ -29,6 +29,10 @@
 # needs checking or everything passes, non-zero naming the failing assertion otherwise.
 # `--run-doc-checks` skips ref parsing entirely and runs exactly what a doc-only push would run
 # (the budget assertion in the suite times this on a real hub checkout).
+# `--run-all` is the same no-ref mode for the FULL list: run it from a hub checkout before
+# pushing a feature branch. The scaffolded suite skips every hub-context test (exit 77) and
+# counts the skips as covered, so a green scaffolded run says nothing about them; this runs
+# them from the checkout with CI's semantics (exit 77 fails, a quarantined test does not gate).
 set -uo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -49,8 +53,11 @@ empty_tree=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 rc_all=0
 
 doc_only=0
+run_all=0
 if [ "${1:-}" = "--run-doc-checks" ]; then
   doc_only=1
+elif [ "${1:-}" = "--run-all" ]; then
+  run_all=1
 else
   # ── Collect the pushes to inspect: "<localsha> <remoteref> <remotesha>" per line ──
   pairs=()
@@ -201,7 +208,9 @@ for name in "${names[@]}"; do
   rc_all=1
 done
 
-if [ "$rc_all" = "1" ]; then
+if [ "$rc_all" = "1" ] && [ "$run_all" = "1" ]; then
+  echo "pre-push: the hub-context list is red. Fix the failing assertion above before pushing." >&2
+elif [ "$rc_all" = "1" ]; then
   echo "pre-push: push to main REFUSED: the hub-context check is red. Fix the failing" >&2
   echo "  assertion above and commit again, or push a feature branch instead (PRs are gated" >&2
   echo "  by CI). Skip once with GOVERN_PRE_PUSH_HUB_TESTS=0 if you must push anyway." >&2

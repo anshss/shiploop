@@ -19,6 +19,9 @@
 #   VERSION/CHANGELOG.md in the diff                        -> doc scope, no version check (CI and
 #                                                              make-release.sh own that)
 #   stdin mode (no argv)                                    -> same verdicts as argv mode
+#   --run-all (no refs, full list, any diff)               -> pass/fail/exit-77 list exits non-zero
+#                                                              naming both bad tests; all-pass exits 0;
+#                                                              a quarantined failure does not gate
 # The hub .githooks/pre-push wrapper gets the same verdicts via stdin and chains a default-path
 # hook. From a real hub checkout, the doc-only path (--run-doc-checks) must finish under 30s.
 set -uo pipefail
@@ -226,6 +229,30 @@ LEGACY
 else
   echo "note: hub .githooks/pre-push not present in this checkout, wrapper cases skipped" >&2
 fi
+
+# ── --run-all: the full list from the checkout, no refs, CI semantics ──
+mk_hub_fixture
+tdir="$FX/templates/govern/test"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$tdir/test-ra-pass.sh"
+printf '#!/usr/bin/env bash\necho "ra-fail-output"\nexit 1\n' >"$tdir/test-ra-fail.sh"
+printf '#!/usr/bin/env bash\nexit 77\n' >"$tdir/test-ra-skip.sh"
+printf '# fixture list\ntest-ra-pass\ntest-ra-fail\ntest-ra-skip\n' >"$FX/tools/hub-context-tests.txt"
+err="$(cd "$FX" && env -u GOVERN_PRE_PUSH_HUB_TESTS bash tools/hub-context-pre-push.sh --run-all 2>&1 >/dev/null)"; rc=$?
+assert_eq "$rc" "1" "--run-all exits non-zero when a listed test fails or skips"
+assert_contains "$err" "test-ra-fail FAILED" "--run-all names the failing test"
+assert_contains "$err" "ra-fail-output" "--run-all prints the failing test's output"
+assert_contains "$err" "test-ra-skip SKIPPED" "--run-all treats exit 77 as a failure and names it"
+printf '# fixture list\ntest-ra-pass\n' >"$FX/tools/hub-context-tests.txt"
+err="$(cd "$FX" && env -u GOVERN_PRE_PUSH_HUB_TESTS bash tools/hub-context-pre-push.sh --run-all 2>&1 >/dev/null)"; rc=$?
+assert_eq "$rc" "0" "--run-all exits 0 when every listed test passes"
+printf '# fixture list\ntest-ra-pass\n!test-ra-fail\n' >"$FX/tools/hub-context-tests.txt"
+err="$(cd "$FX" && env -u GOVERN_PRE_PUSH_HUB_TESTS bash tools/hub-context-pre-push.sh --run-all 2>&1 >/dev/null)"; rc=$?
+assert_eq "$rc" "0" "--run-all does not gate on a quarantined failing test"
+assert_contains "$err" "QUARANTINED" "--run-all still reports the quarantined test"
+printf '# fixture list\ntest-ra-pass\ntest-ra-gone\n' >"$FX/tools/hub-context-tests.txt"
+err="$(cd "$FX" && env -u GOVERN_PRE_PUSH_HUB_TESTS bash tools/hub-context-pre-push.sh --run-all 2>&1 >/dev/null)"; rc=$?
+assert_eq "$rc" "1" "--run-all fails a listed name with no test file"
+cleanup_fixture
 
 # ── Push budget: from a real hub checkout, the doc-only path must finish in under 30s ──
 # --run-doc-checks is exactly what a doc-only push runs (the doc-guard subset plus the version
