@@ -295,7 +295,61 @@ A worker goes only when the operator asks: they name the ticket or say go, and a
 
 What may change during a run is the harness's own call, and its docs decide. A harness that runs from its repo checkout and must not change mid-run sets `GOVERN_RUN_PROBE` (a script that exits 0 while a run is open) together with `GOVERN_POST_MERGE_SYNC=1`. A harness that protects its runs itself sets neither.
 
-A saved subagent type the workspace defines itself (an agent file under `.claude/agents`) goes in `GOVERN_HARNESS_AGENT_TYPES`, a comma list in `workspace.sh`. The router posture guard lets those types through where it lets `lookup` and `investigator` through.
+A saved subagent type the workspace defines itself goes in `GOVERN_HARNESS_AGENT_TYPES` (a comma list in `workspace.sh`), which the router posture guard lets through where it lets `lookup` and `investigator` through. Every other way a harness extends shiploop is in "Specialize" below.
+
+## Specialize
+
+Every workspace is a harness built on shiploop's generic parts (worktrees, workers, packets, PRs,
+resolve, learnings). What it builds is its own, and it extends shiploop only through the seams
+below. A seam is declared (a file the scaffold reads, a function name, a header); a hand-edited
+settings entry or a hook that re-parses what the hub already parses is not one.
+
+Three words for what a workspace builds:
+
+- A **kit** is a domain a session enters: its method, a binding to one project, and its tools
+  (aquanode's `seo/` and `growth/`).
+- An **adapter** is a script that calls something and returns facts (`posthog-stats.mjs`,
+  `logs-vercel.sh`).
+- A skill, command, agent or adapter is **workspace-owned** when it lives in the workspace: the hub
+  never serves it, and promoting it into the hub is not a goal.
+
+A heavy integration (a service with its own auth or a long-lived process) is a Claude Code plugin
+installed at user level, not a workspace file.
+
+| Seam | What the workspace writes | Implemented in |
+|---|---|---|
+| Identity and repos | `scripts/lib/workspace.sh`: `META_NAME`, `GITHUB_ORG`, `REPOS`, ports and the knobs in this file's tables | `templates/lib/workspace.sh` |
+| Repo helpers | any of `wsp_repo_slug`, `wsp_repo_localdir`, `wsp_repo_port`, `wsp_repo_cmd`, `wsp_is_merge_repo`, `wsp_is_local_first_repo` defined in `workspace.sh`; the plugin's default stands aside | `templates/lib/workspace-lib.sh` |
+| Own hooks | a file `scripts/hooks/<name>.sh` whose header declares `# event:` and optionally `# matcher:`, `# timeout:`, `# component:` (the switch that turns it off) and `# what:`. `/shiploop:update` registers it in `.claude/settings.json`, the hook runner switches it by its component, and `npm run doctor` lists it with every hand-written entry it finds | `scaffold.sh` (settings-merge), `templates/lib/hub-resolve.sh`, `templates/lib/profile.sh` |
+| Dispatch gate | `wsp_pre_dispatch_gate <N>` in `workspace.sh`, called after the hub's gates: return 0 to proceed, 1 to skip or 2 to refuse, the reason on stdout | `templates/govern/pre-dispatch-check.sh` |
+| Session-scoped hook state | a hook sources the plugin's `lib/session-state.sh` and calls `govern::hook_payload_once` (the payload, read once) and `govern::session_marker <dir> <session_id> [<hours>] [--touch]` (`seen` or `new`) | `templates/lib/session-state.sh` |
+| Rules on touch | `scripts/rules-on-touch.local.sh`, defining `rules_local_triggers` and the text each trigger delivers | `templates/hooks/rules-on-touch.sh` |
+| Agents | an agent file under `.claude/agents/`, its type listed in `GOVERN_HARNESS_AGENT_TYPES` | `templates/hooks/router-posture-guard.sh` |
+| Commands, skills, rules | workspace-owned files under `.claude/commands`, `.claude/skills` and `.claude/rules`, which Claude Code loads | Claude Code |
+| Run probe | `GOVERN_RUN_PROBE`: a script that exits 0 while a product run is live in a checkout, so a sync never moves code under it | `templates/lib/run-probe.sh` |
+| Post-merge check | `GOVERN_POST_MERGE_CMD`, or `wsp_post_merge_cmd <repo>` for a command per repo | `templates/govern/post-merge-check.sh` |
+| Harness as a product sub-repo | nothing: the harness is one of `REPOS`, a product repo with its own runs, docs and tests, and the workspace around it uses no extension point (inference, yukon) | |
+
+Recipes, one line each:
+
+- A hook: write the script, put its header at the top, run `/shiploop:update` (or
+  `scaffold.sh --component settings-merge`), then `npm run doctor` shows it. Deleting the file and
+  updating again removes its entry.
+- A gate: define the function, then `npm run govern:pre-dispatch -- <N>` prints the verdict it
+  produces. `govern:dispatch` prints no spawn call on a skip or refuse; a direct worker spawn gets
+  the verdict as context.
+- A Stop guard: read the payload with the helper, branch on `stop_hook_active` and on the marker
+  word, and print `{"decision":"block","reason":"..."}` to block, built with `jq`.
+- A kit: a folder in the workspace holding its method, notes and adapters, and a way in (a skill, a
+  command, or a prompt hook declared in the hooks directory).
+
+Not seams: `.shiploop/overrides/<path>` replaces one plugin file for a local fix that goes upstream
+through `/shiploop:push`; a hook entry written into `.claude/settings.json` by hand still runs, and
+doctor lists it as undeclared.
+
+The worked example is aquanode's seo kit: its method and notes in `seo/kit/` (`google-engine/`,
+`rules.md`), an adapter that reads search data (`seo/kit/tools/seo-stats.mjs`), and a prompt hook,
+`seo-route.sh`, that points an SEO question at the notes. Nothing of it is in the hub.
 
 ## Model choice
 
