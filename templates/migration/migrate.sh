@@ -39,6 +39,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HUB="$(cd "$HERE/../.." && pwd)"
 T="$HUB/templates"
 HASHES="$HERE/mechanism-hashes.txt"
+RESOLVERS="$HERE/resolver-hashes.txt"
 RETIRED="$HERE/retired-paths.txt"
 HELPERS="$HERE/helper-hashes.txt"
 RECORD=".shiploop/migrated"
@@ -79,6 +80,8 @@ STUBS="pre-commit pre-push prepare-commit-msg"
 sha() { shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1; }
 # shipped <sha> <key>: the frozen manifest records these bytes under this key.
 shipped() { grep -Fxq "$1  $2" "$HASHES"; }
+# released_resolver <sha>: these bytes are a resolver the hub released, frozen list or maintained one.
+released_resolver() { shipped "$1" lib/hub-resolve.sh || grep -Fxq "$1  lib/hub-resolve.sh" "$RESOLVERS"; }
 # known_key <key>: the frozen manifest has any version under this key.
 known_key() { awk -v k="$1" '$2 == k { f = 1; exit } END { exit !f }' "$HASHES"; }
 # retired <installed-path>: on retired-paths.txt, itself or under a listed directory.
@@ -200,7 +203,9 @@ while IFS= read -r inst; do
   if [ "$inst" = scripts/lib/hub-resolve.sh ]; then
     cmp -s "$inst" "$T/lib/hub-resolve.sh" && continue
     h="$(sha "$inst")"
-    shipped "$h" lib/hub-resolve.sh || plan_park "$inst" lib/hub-resolve.sh
+    # An older release plans nothing: /shiploop:update's config-merge refreshes it every run.
+    released_resolver "$h" && continue
+    plan_park "$inst" lib/hub-resolve.sh
     P_BOOT="refresh scripts/lib/hub-resolve.sh to the plugin's copy (the resolver every npm script and git hook runs through)"
     continue
   fi

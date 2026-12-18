@@ -195,4 +195,21 @@ echo change > "$F/f.txt"; git -C "$F" add f.txt
 ( cd "$F" && CLAUDECODE=1 SHIPLOOP_PLUGIN_ROOT="$HUB" git commit -qm "fresh commit" ) >/dev/null 2>&1
 assert_contains "$(git -C "$F" log -1 --format=%B)" "Co-Authored-By:" "9. a fresh scaffold's commit hook runs through the resolver"
 
+# ── 10. a resolver from an older release is not an edit ──────────────────────────────────────
+cur="$(shasum -a 256 "$T/lib/hub-resolve.sh" | cut -d' ' -f1)"
+grep -Fxq "$cur  lib/hub-resolve.sh" "$T/migration/resolver-hashes.txt"
+assert_eq "$?" "0" "10. templates/lib/hub-resolve.sh is in resolver-hashes.txt; append the line: $cur  lib/hub-resolve.sh"
+if old="$(git -C "$HUB" show v1.20.56:templates/lib/hub-resolve.sh 2>/dev/null)" && [ -n "$old" ]; then
+  G="$ROOT/ws-resolver"; scaffold_ws "$G"
+  printf '%s\n' "$old" > "$G/scripts/lib/hub-resolve.sh"
+  out="$(bash "$MIGRATE" --workspace-dir "$G" --check 2>&1)"; rc=$?
+  assert_eq "$rc" "0" "10. --check exits 0 for a v1.20.56 resolver"
+  assert_contains "$out" "no copied mechanism files" "10. ...and says there is nothing to migrate"
+  plan="$(bash "$MIGRATE" --workspace-dir "$G" --dry-run 2>&1)"
+  assert_not_contains "$plan" "park " "10. a dry run parks nothing for a v1.20.56 resolver"
+  printf '# local edit\n' >> "$G/scripts/lib/hub-resolve.sh"
+  plan="$(bash "$MIGRATE" --workspace-dir "$G" --dry-run 2>&1)"
+  assert_contains "$plan" "park    scripts/lib/hub-resolve.sh" "10. an edited resolver still parks"
+fi
+
 assert_done
