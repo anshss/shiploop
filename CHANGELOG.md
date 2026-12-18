@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.20.58 - 2026-12-18
+
+### Fixed
+
+**The migration no longer mistakes an older released resolver for an edited copy.**
+
+- `scripts/lib/hub-resolve.sh` in a migrated workspace that matches any released resolver is treated as an older release: the migration plans nothing for it and `doctor` no longer reports `migration pending: ... 1 to park` after a resolver change. `/shiploop:update` refreshes it as before. A resolver that matches no release still parks.
+- `templates/migration/resolver-hashes.txt` lists every resolver released after the frozen migration inputs; a test fails when the current resolver's hash is missing from it, and CONTRIBUTING says to append it in the same PR.
+
 ## 1.20.57 - 2026-12-18
 
 ### Changed
