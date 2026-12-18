@@ -51,3 +51,4 @@ test-starter-packs
 test-beside-install
 test-doc-source-snippet
 test-session-spend
+test-doctor-unread-knobs
