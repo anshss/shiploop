@@ -40,7 +40,7 @@
 # fenced block, one `key: value` per line (date, env, proved, one `sha:` per repo, one `paths:`
 # line), so `validation-find.sh` can mark the record current or stale against HEAD later without
 # a YAML parser, and a grep finds it. `date` is always the write date. Existing records are never
-# rewritten, so one written before these flags has no block and reads as `unstructured`.
+# rewritten, so a record that has no block reads as `unstructured`.
 #
 # Resolves the meta root the same way land-resolution.sh does (govern::meta_root) and writes
 # <meta-root>/.claude/shiploop/validation/ticket-<N>-<slug>.md. The slug rule is an EXACT match to

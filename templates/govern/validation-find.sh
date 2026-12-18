@@ -9,7 +9,7 @@
 #                    verified sha in that sub-repo touches those paths, `stale: <n> commits since
 #                    <sha> in <repo>, newest <sha> <subject>` naming the newest one, or `unverified`
 #                    when the sha is unknown to that sub-repo or the sub-repo is not checked out here.
-#                    A record written before the structured block (see validation-record.sh) prints
+#                    A record without a usable structured block prints
 #                    `unstructured (read to judge)` when its body mentions the path.
 #
 #   related          an argument with no `/` is a word, matched whole-word and case-insensitively

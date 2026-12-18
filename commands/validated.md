@@ -78,6 +78,6 @@ job, not this command's.
 
 `npm run validation:find -- <path|word>...` lists records by covered path, each marked `current`
 (no commit since its verified sha touches those paths), `stale` (with the commits since) or
-`unstructured` (written before the fields existed: read it to judge), and records related by word.
+`unstructured` (no structured fields: read it to judge), and records related by word.
 A `current` record proves what its `proved:` line says, in its `env:`; whether that is the claim
 you need is your call, so read it before standing in for a new run.
