@@ -125,6 +125,11 @@
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/ticket-sweep-reminder.sh",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/session-spend.sh 2>/dev/null || true",
+            "timeout": 15
           }
         ]
       }

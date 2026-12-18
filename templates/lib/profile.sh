@@ -31,6 +31,7 @@ SHIPLOOP_ROUTER_POSTURE 0 1
 SHIPLOOP_STOP_BOOKKEEPING 0 1
 SHIPLOOP_STEER_REPORT 0 1
 SHIPLOOP_LESSONS 0 1
+SHIPLOOP_SPEND_AWARENESS 1 1
 SHIPLOOP_MAIN_CHECK 0 1
 GOVERN_RULES_ON_TOUCH 0 -
 GOVERN_SESSION_RECONCILE 0 -
@@ -169,6 +170,7 @@ shiploop_hook_on() {
     hooks/rules-on-touch.sh)         shiploop_switch_on GOVERN_RULES_ON_TOUCH ;;
     hooks/advisor-steer-guard.sh)    shiploop_switch_on SHIPLOOP_STEER_REPORT ;;
     hooks/ticket-sweep-reminder.sh)  shiploop_switch_on SHIPLOOP_STOP_BOOKKEEPING ;;
+    hooks/session-spend.sh)          shiploop_switch_on SHIPLOOP_SPEND_AWARENESS ;;
     hooks/worker-report-capture.sh)  shiploop_switch_on SHIPLOOP_WORKERS ;;
     hooks/bg-task-ledger.sh)         shiploop_switch_on GOVERN_BG_LEDGER ;;
     hooks/agent-progress-guard.sh)   shiploop_switch_on GOVERN_BG_WAIT_GUARD ;;

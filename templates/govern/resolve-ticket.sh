@@ -220,7 +220,58 @@ rt_subagent_usage() { # -> one usage JSON for every agent recorded against $N (n
   return 0
 }
 
-rt_history_enrich() { # -> json extra fields (tokens/costUsd/model/effort/attempt/usageSource/churn/repos/usageByModel/agentIds)
+# The ticket's elapsed time and turn count, read from the same agent transcripts rt_subagent_usage
+# sums: elapsedMs runs from the earliest entry timestamp to the latest across all of them, turns is
+# the number of distinct assistant message ids. Both null when no recorded transcript is readable.
+rt_agent_timing() { # -> {"elapsedMs": n|null, "turns": n|null} (never fails)
+  local adir f tp files=()
+  adir="$GOVERNOR_DIR/agents/$N"
+  if [[ -d "$adir" ]]; then
+    for f in "$adir"/*.json; do
+      [[ -f "$f" ]] || continue
+      tp="$(jq -r '.transcript // ""' "$f" 2>/dev/null || true)"
+      [[ -n "$tp" && -s "$tp" ]] && files+=("$tp")
+    done
+  fi
+  if [[ "${#files[@]}" -gt 0 ]]; then
+    { LC_ALL=C tr -d '\000' < <(cat "${files[@]}" 2>/dev/null) | LC_ALL=C grep -a . || true; } \
+      | jq -Rcs '
+          def epoch: sub("\\.[0-9]+Z$"; "Z") | try fromdateiso8601 catch null;
+          [ split("\n")[] | fromjson? | select(type == "object") ] as $e
+          | [ $e[] | .timestamp | select(type == "string") | epoch | select(. != null) ] as $t
+          | { elapsedMs: (if ($t | length) > 0 then (($t | max) - ($t | min)) * 1000 else null end),
+              turns: (if ($e | length) > 0
+                      then ([ $e[] | select(.type == "assistant") | .message.id // empty ] | unique | length)
+                      else null end) }' 2>/dev/null \
+      || echo '{"elapsedMs":null,"turns":null}'
+  else
+    echo '{"elapsedMs":null,"turns":null}'
+  fi
+  return 0
+}
+
+# The ticket's first reported PR with its open and merge times: {pr, prCreatedAt, prMergedAt}. The
+# number comes from the report; the two times from the PR itself, null when gh cannot answer.
+rt_pr_times() { # -> {"pr": n|null, "prCreatedAt": s|null, "prMergedAt": s|null} (never fails)
+  local first num repo view='{}'
+  first="$(govern::report_prs - <<<"$report" 2>/dev/null | sed -n '1p')"
+  num="$(jq -r '.number // ""' <<<"${first:-null}" 2>/dev/null || true)"
+  repo="$(jq -r '.repo // ""' <<<"${first:-null}" 2>/dev/null || true)"
+  if [[ "$num" =~ ^[0-9]+$ ]]; then
+    if declare -F govern::pr_times >/dev/null 2>&1 && [[ -n "$repo" ]]; then
+      view="$(govern::pr_times "$repo" "$num" 2>/dev/null || true)"
+      [[ "$view" == \{* ]] || view='{}'
+    fi
+    jq -nc --argjson n "$num" --argjson v "$view" \
+      '{pr: $n, prCreatedAt: ($v.createdAt // null), prMergedAt: ($v.mergedAt // null)}' 2>/dev/null \
+      || echo '{"pr":null,"prCreatedAt":null,"prMergedAt":null}'
+  else
+    echo '{"pr":null,"prCreatedAt":null,"prMergedAt":null}'
+  fi
+  return 0
+}
+
+rt_history_enrich() { # -> json extra fields (tokens/costUsd/model/effort/attempt/usageSource/churn/repos/usageByModel/agentIds/elapsedMs/turns/pr times)
   local logdir jsonl extra
   logdir="$(govern::worker_logdir "$N")"
   jsonl="$logdir/worker.jsonl"
@@ -250,9 +301,14 @@ rt_history_enrich() { # -> json extra fields (tokens/costUsd/model/effort/attemp
            done | jq -Rs 'split("\n") | map(select(length > 0))' 2>/dev/null || echo '[]')"
     [[ -n "$ids" ]] || ids='[]'
   fi
+  local timing prt
+  timing="$(rt_agent_timing 2>/dev/null || echo '{}')"; [[ -n "$timing" ]] || timing='{}'
+  prt="$(rt_pr_times 2>/dev/null || echo '{}')"; [[ -n "$prt" ]] || prt='{}'
   jq -nc --argjson e "$extra" --argjson ch "$churn" --argjson rp "$repos" --argjson ids "$ids" \
-    '{tokens:null, costUsd:null, model:null, effort:null, attempt:null, usageSource:null, usageByModel:null}
-     + $e + {churn:$ch, repos:$rp, agentIds:$ids}' 2>/dev/null || echo '{}'
+    --argjson tm "$timing" --argjson pt "$prt" \
+    '{tokens:null, costUsd:null, model:null, effort:null, attempt:null, usageSource:null, usageByModel:null,
+      elapsedMs:null, turns:null, pr:null, prCreatedAt:null, prMergedAt:null}
+     + $e + {churn:$ch, repos:$rp, agentIds:$ids} + $tm + $pt' 2>/dev/null || echo '{}'
   return 0
 }
 
