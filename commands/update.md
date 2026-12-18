@@ -189,16 +189,20 @@ reinstall (husky's `prepare`) silently wipes the attribution and pre-commit hook
 Re-run the installers, which copy the plugin's hooks:
 
 ```bash
-(
-  source scripts/lib/workspace.sh
-  source "$HUB/templates/lib/githooks.sh"
-  for repo in "${REPOS[@]}"; do
-    [ -d "$repo/.git" ] || [ -f "$repo/.git" ] || continue
-    install_subrepo_attribution_hook "$(pwd)" "$(pwd)/$repo"
-    install_subrepo_pre_commit_hook "$(pwd)" "$(pwd)/$repo"
-  done
-)
+bash -s "$HUB" <<'EOF'
+source scripts/lib/workspace.sh
+source "$1/templates/lib/githooks.sh"
+for repo in "${REPOS[@]}"; do
+  [ -d "$repo/.git" ] || [ -f "$repo/.git" ] || continue
+  install_subrepo_attribution_hook "$(pwd)" "$(pwd)/$repo"
+  install_subrepo_pre_commit_hook "$(pwd)" "$(pwd)/$repo"
+done
+EOF
 ```
+Run it under bash, as written, whatever the session's own shell: the lib finds the hooks it copies
+through `BASH_SOURCE`, which zsh does not set. From zsh it finds only the workspace's one-line
+`.githooks` stubs, and the installers refuse to copy those (a stub in a sub-repo's `.git/hooks/`
+fails every commit there).
 The pre-commit installer is chain-safe (leaves a non-ours pre-commit in place) and a no-op unless
 `WSP_LINT_FIX_CMD` is set.
 

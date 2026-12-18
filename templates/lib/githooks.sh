@@ -28,13 +28,28 @@
 # scaffolded before the plugin served it) has no githooks/ beside it, and its .githooks/ still
 # holds the full hooks, so that is the fallback.
 GITHOOKS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# subrepo_hook_src <harness_root> <hook>: the file a sub-repo's <hook> is copied from.
+# githook_is_stub <file>: rc 0 when the file is the workspace's one-line .githooks stub, which runs
+# the resolver through a path relative to itself and so works only from the workspace root.
+githook_is_stub() {
+  [ -f "$1" ] || return 1
+  [ "$(wc -l < "$1" | tr -d ' ')" -le 2 ] || return 1
+  grep -qF 'scripts/lib/hub-resolve.sh" --run githooks/' "$1"
+}
+
+# subrepo_hook_src <harness_root> <hook>: the file a sub-repo's <hook> is copied from. rc 1 and no
+# output when the only candidate is the one-line stub: copied into a sub-repo's .git/hooks/, its
+# relative path points nowhere and every commit there fails. That is the candidate left when this
+# lib is sourced by a shell that does not set BASH_SOURCE (zsh), so GITHOOKS_LIB_DIR is the caller's
+# directory instead of templates/lib/.
 subrepo_hook_src() {
+  local f
   if [ -f "$GITHOOKS_LIB_DIR/../githooks/$2" ]; then
-    printf '%s\n' "$GITHOOKS_LIB_DIR/../githooks/$2"
+    f="$GITHOOKS_LIB_DIR/../githooks/$2"
   else
-    printf '%s\n' "$1/.githooks/$2"
+    f="$1/.githooks/$2"
   fi
+  githook_is_stub "$f" && return 1
+  printf '%s\n' "$f"
 }
 
 # resolve_subrepo_hooksdir <subrepo_path>
@@ -67,7 +82,9 @@ resolve_subrepo_hooksdir() {
 install_subrepo_attribution_hook() {
   local root="$1" repo="$2"
   local name; name="$(basename "$repo")"
-  local src; src="$(subrepo_hook_src "$root" prepare-commit-msg)"
+  local src
+  src="$(subrepo_hook_src "$root" prepare-commit-msg)" \
+    || { echo "  ⚠ $name: only the workspace's one-line prepare-commit-msg stub was found, never copied into a sub-repo (source this lib from bash); skipped" >&2; return 1; }
 
   [ -f "$src" ] || { echo "  ⚠ $name: shared attribution hook missing ($src) — skipped" >&2; return 1; }
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { echo "  ⚠ $name: not a git repo — skipped hook" >&2; return 1; }
@@ -95,7 +112,9 @@ install_subrepo_attribution_hook() {
 install_subrepo_pre_commit_hook() {
   local root="$1" repo="$2"
   local name; name="$(basename "$repo")"
-  local src; src="$(subrepo_hook_src "$root" pre-commit)"
+  local src
+  src="$(subrepo_hook_src "$root" pre-commit)" \
+    || { echo "  ⚠ $name: only the workspace's one-line pre-commit stub was found, never copied into a sub-repo (source this lib from bash); skipped" >&2; return 1; }
 
   [ -f "$src" ] || { echo "  ⚠ $name: shared pre-commit hook missing ($src) — skipped" >&2; return 1; }
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { echo "  ⚠ $name: not a git repo — skipped pre-commit hook" >&2; return 1; }
@@ -144,8 +163,8 @@ install_subrepo_pre_commit_hook() {
 audit_subrepo_hooks() {
   local root="$1" repo="$2"
   local hooksdir attr_src pc_src attr_state pc_state marker='wsp-lint-fix marker'
-  attr_src="$(subrepo_hook_src "$root" prepare-commit-msg)"
-  pc_src="$(subrepo_hook_src "$root" pre-commit)"
+  attr_src="$(subrepo_hook_src "$root" prepare-commit-msg)" || attr_src=""
+  pc_src="$(subrepo_hook_src "$root" pre-commit)" || pc_src=""
 
   if ! hooksdir="$(resolve_subrepo_hooksdir "$repo")"; then
     printf 'prepare-commit-msg skip\npre-commit skip\n'
