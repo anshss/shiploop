@@ -267,6 +267,16 @@ export GOVERN_HARNESS_AGENT_TYPES="${GOVERN_HARNESS_AGENT_TYPES:-}"
 #     *) printf '%s/%s' "$META_ROOT" "$1" ;;
 #   esac
 # }
+# Two more are read only when defined. wsp_post_merge_cmd <repo> prints that repo's post-merge check
+# command (see GOVERN_POST_MERGE_CMD above). wsp_pre_dispatch_gate <N> is this workspace's own
+# dispatch gate: pre-dispatch-check.sh calls it after the hub's gates pass; return 0 to proceed,
+# 1 to skip or 2 to refuse with the reason on stdout (any other exit proceeds, its stderr shown).
+# Read the ticket with govern::ticket_block "$N" "$TICKETS_FILE" (lib/tickets.sh), never a parser of
+# your own.
+# wsp_pre_dispatch_gate() { # ticket-number -> verdict
+#   grep -q '^\*\*Diagnosis:\*\*' <<< "$(govern::ticket_block "$1" "$TICKETS_FILE")" && return 0
+#   echo "#$1 has no **Diagnosis:** line yet"; return 1
+# }
 
 # ── Worktree knobs (COMMENTED examples; effects and defaults in CONFIGURATION.md) ──
 # Uncomment ONE you actually want: uncommenting in this file sets it for every worktree

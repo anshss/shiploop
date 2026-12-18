@@ -24,9 +24,10 @@
 # Verdict on stdout, exactly one line, one of:
 #   proceed                — every gate passed (or was inconclusive); dispatch a worker.
 #   skip: <reason>         — this ticket needs no worker right now (NA-marked, already a public
-#                            issue, merged PR, an unmet dependency, or a failure streak). Not an
-#                            error.
-#   refuse: <reason>       — the ticket carries no proposal, is folded, or its local copy is stale.
+#                            issue, merged PR, an unmet dependency, a failure streak, or the
+#                            workspace gate's own reason). Not an error.
+#   refuse: <reason>       — the ticket carries no proposal, is folded, its local copy is stale, or
+#                            the workspace gate refuses it.
 # A block missing from origin/main and a hub-ahead file are `warning:` lines on stderr and never
 # change the verdict.
 # Exit code is always 0 unless the invocation itself is malformed or a required tool is missing —
@@ -68,6 +69,9 @@
 #   8. preserved-worktree note   a registered worktree named t<N> or t<N>-<slug> still on disk,
 #                                 stderr only, never a verdict; worktree/new.sh --adopt is what
 #                                 acts on it
+#   9. workspace gate            wsp_pre_dispatch_gate <N>, when workspace.sh defines it: exit 0
+#                                 proceed, 1 skip and 2 refuse with the reason on stdout, anything
+#                                 else proceeds with its stderr printed as information
 #
 # NOT ported here (deliberately out of scope): the per-ticket CLAIM lock and the "resume an existing
 # open PR" adoption. A concurrent-dispatch race is now
@@ -272,6 +276,28 @@ pdc_gate_one() {
       [[ -n "$_pwt_name" && -e "$_pwt_path" ]] || continue
       echo "note: a preserved worktree for #$N exists at $_pwt_path ('$_pwt_name'), adopt it with: worktree:new -- $_pwt_name --adopt" >&2
     done < <(jq -r --arg n "$N" '.slots[] | select(.name | test("^t" + $n + "(-.*)?$")) | "\(.name)\t\(.path)"' "$_pwt_reg" 2>/dev/null || true)
+  fi
+
+  # ── 9. the workspace's own gate ───────────────────────────────────────────────────────────────
+  # The one slot a workspace has for a dispatch condition of its own: wsp_pre_dispatch_gate in
+  # workspace.sh, called with the ticket number once every hub gate above has passed. It reads the
+  # ticket through lib/tickets.sh (govern::ticket_block and friends), never a parser of its own.
+  # Exit 0 proceeds; 1 skips and 2 refuses, each with its reason on stdout. Anything else, including
+  # a 1 or 2 with no reason, proceeds and prints the function's stderr as information: a gate that
+  # breaks must never silently drop real work.
+  if declare -F wsp_pre_dispatch_gate >/dev/null 2>&1; then
+    local _wg_out="" _wg_err="" _wg_rc=0 _wg_errf
+    _wg_errf="$(mktemp)"
+    _wg_out="$(wsp_pre_dispatch_gate "$N" 2>"$_wg_errf")" || _wg_rc=$?
+    _wg_err="$(tr '\n' ' ' < "$_wg_errf" | sed -E 's/[[:space:]]+$//')"
+    rm -f "$_wg_errf"
+    _wg_out="$(printf '%s' "$_wg_out" | tr '\n' ' ' | sed -E 's/[[:space:]]+$//')"
+    case "$_wg_rc:${_wg_out:+reason}" in
+      1:reason) echo "skip: $_wg_out"; return 0 ;;
+      2:reason) echo "refuse: $_wg_out"; return 0 ;;
+      0:*) [[ -z "$_wg_err" ]] || echo "note: wsp_pre_dispatch_gate: $_wg_err" >&2 ;;
+      *) echo "note: wsp_pre_dispatch_gate exited $_wg_rc for #$N with no usable verdict; proceeding${_wg_err:+ ($_wg_err)}" >&2 ;;
+    esac
   fi
 
   echo "proceed"
