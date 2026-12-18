@@ -868,6 +868,7 @@ harness_scripts() {
     printf 'govern:escalations-emit\t%s govern/escalations-emit-pending.sh\n' "$run"
   fi
   printf 'govern:status\t%s govern/status.sh\n' "$run"
+  printf 'govern:spend\t%s govern/spend.sh\n' "$run"
   printf 'govern:trim\t%s govern/claudemd-trim.sh\n' "$run"
   [ "$PROFILE" = "full" ] && printf 'govern:externalize\t%s govern/externalize-low-tickets.sh\n' "$run"
   printf 'govern:ticket-set\t%s govern/ticket-set.sh\n' "$run"

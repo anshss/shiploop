@@ -2237,6 +2237,56 @@ govern::session_spend_read() { # <transcript.jsonl> -> one JSON object, "" when 
   return 0
 }
 
+# The two one-line spend facts the advisor sees at its decision moments. Both read what spend.sh
+# sums (the history row, the session's spend row), so a line and a total cannot drift. Each prints
+# nothing when its data is absent.
+#   ticket line:  #N cost: X tokens, Y min worker, Z min CI wait, R retries
+#   session line: This session: $X, Yh (delta since last stop +$D, +Mm); tickets resolved here: N
+govern::spend_ticket_line() { # <N> -> one line from the ticket's rows in the history, "" without an elapsedMs
+  local n="${1:-}" f="${TICKET_HISTORY_FILE:-}"
+  [[ "$n" =~ ^[0-9]+$ && -n "$f" && -s "$f" ]] || return 0
+  command -v jq >/dev/null 2>&1 || return 0
+  jq -rs --argjson n "$n" '
+    def commas: tostring | [scan("\\d")] | reverse | [ range(0; length; 3) as $i | (.[$i:$i+3] | reverse | join("")) ] | reverse | join(",");
+    def ep: sub("\\.[0-9]+Z$"; "Z") | try fromdateiso8601 catch null;
+    def min1: (. / 60000 * 10 | round / 10);
+    [ .[] | select(type == "object" and .ticket == $n) ] as $r
+    | ($r | last) as $l
+    | select($l != null and ($l.elapsedMs | type) == "number")
+    | (if ($l.prCreatedAt | type) == "string" and ($l.prMergedAt | type) == "string"
+       then (($l.prMergedAt | ep) as $m | ($l.prCreatedAt | ep) as $c
+             | if $m != null and $c != null then (($m - $c) * 1000) else null end)
+       else null end) as $ci
+    | "#\($n) cost: "
+      + (if ($l.tokens | type) == "object" and ($l.tokens.total | type) == "number" then "\($l.tokens.total | commas) tokens, " else "" end)
+      + "\($l.elapsedMs | min1) min worker"
+      + (if $ci != null then ", \($ci | min1) min CI wait" else "" end)
+      + ", \(($r | length) - 1) retries"' "$f" 2>/dev/null | tail -1
+  return 0
+}
+
+govern::spend_session_line() { # [<session-id>] -> one line from the session's last spend row, "" without one
+  local sid="${1:-}" rows="${GOVERNOR_DIR:-}/session-spend.jsonl" hist="${TICKET_HISTORY_FILE:-/dev/null}"
+  [[ -s "$rows" ]] || return 0
+  command -v jq >/dev/null 2>&1 || return 0
+  [[ -f "$hist" ]] || hist=/dev/null
+  jq -rs --arg sid "$sid" --slurpfile h "$hist" '
+    def commas: tostring | [scan("\\d")] | reverse | [ range(0; length; 3) as $i | (.[$i:$i+3] | reverse | join("")) ] | reverse | join(",");
+    def usd: ((. * 100 | round) as $c | "\($c / 100 | floor).\(($c % 100) | tostring | if length < 2 then "0" + . else . end)");
+    ([ .[] | select(type == "object") | select($sid == "" or .sessionId == $sid) ] | last) as $r
+    | select($r != null)
+    | ([ $h[] | select(type == "object" and .status == "resolved" and ($r.startTs | type) == "number" and .ts >= $r.startTs) ] | length) as $n
+    | ([ (if ($r.dCostUSD | type) == "number" then "+$\($r.dCostUSD | usd)" else empty end),
+         (if ($r.dDurationMs | type) == "number" then "+\($r.dDurationMs / 60000 | round)m" else empty end) ]) as $d
+    | "This session: "
+      + (if ($r.costUsd | type) == "number" then "$\($r.costUsd | usd)" + (if $r.costSource == "priced" then " priced" else "" end)
+         else "\($r.tokens.total | commas) tokens" end)
+      + (if ($r.durationMs | type) == "number" then ", \($r.durationMs / 3600000 * 10 | round / 10)h" else "" end)
+      + (if ($d | length) > 0 then " (delta since last stop \($d | join(", ")))" else "" end)
+      + (if $n > 0 then "; tickets resolved here: \($n)" else "" end)' "$rows" 2>/dev/null | tail -1
+  return 0
+}
+
 # ── interrupted/mid-stream-drop detection ─────────────────────────────
 # A laptop that sleeps mid-run (e.g. clamshell-on-battery) suspends the worker's process tree and
 # drops the network, so the in-flight `claude -p` API stream dies mid-response with "API Error:
