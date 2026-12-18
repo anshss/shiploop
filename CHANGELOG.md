@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.20.60 - 2026-12-18
+
+### Added
+
+**Validation records can be found and weighed before re-running a live verification.**
+
+A validation record carries structured fields: per-repo verified sha, environment, covered paths, date and what was proved, written by `validation-record.sh` (new `--sha`, `--env`, `--paths`, `--proved`) and filled in by the resolve path from the worker report's `validatedShas`, `environment` and `measured`. Existing records are never rewritten.
+New `npm run validation:find -- <path|word>...` lists records covering those paths, each marked `current` or `stale` against HEAD (stale names the commits since), older records as `unstructured`, plus records related by word.
+The dispatch packet lists, in one line, the records overlapping the ticket's Where.
+Worker doctrine says to check before a live verification that costs a deploy, a billable run or a long job; a path match never substitutes for the worker's judgment.
+
 ## 1.20.59 - 2026-12-18
 
 ### Fixed
