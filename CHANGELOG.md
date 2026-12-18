@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.20.57 - 2026-12-18
+
+### Changed
+
+**Install beside an existing repo without moving it.**
+
+- `/shiploop:setup` on an existing single repo creates a sibling `<repo>-workspace/` folder by default, with the repo linked in by symlink, so the repo's path, `.git` and history stay where they were. Wrapping (moving the repo's contents into a subfolder of a new workspace root) stays available as an explicit choice.
+- The workspace's `.claude/settings.json` lists each linked repo's real path under `permissions.additionalDirectories`, so a session opened in the workspace can read and edit the repo. A merge into existing settings adds only missing entries.
+- A session opened inside the linked repo itself gets one SessionStart line naming the workspace to open Claude in; shiploop's hooks stay off there.
+- The workspace `.gitignore` lists each sub-repo without a trailing slash, so a symlinked repo is ignored like a directory.
+- Fixes: a single-repo scaffold gets a root `npm test` (plus `test:<repo>` for each repo with a detected test command) and never overwrites an existing `test` key; setup's hook-install step runs under bash, so it works when the session shell is zsh; SECURITY.md names the plugin install.
+
 ## 1.20.56 - 2026-12-17
 
 ### Changed
