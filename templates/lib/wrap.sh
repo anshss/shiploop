@@ -55,6 +55,23 @@
 # restores only the originally-moved entries to root, then rm -rf's <N> INCLUDING the .git
 # this mode created — there is no pre-existing repo to preserve, unlike wrap-in-place.
 #
+# ── --beside mode ─────────────────────────────────────────────────────────────
+# The default for an existing repo: nothing in the repo moves. The workspace is a new sibling
+# folder holding the usual layout, with the repo linked in as its one sub-repo:
+#
+#   wrap.sh --beside --name <N> [--beside-dir <path>] --org <ORG> --repos <spec> [--preflight] [--yes]
+#
+# <path> defaults to <repo's parent>/<N>-workspace. Order: preflight (repo root with a .git
+# directory; <path> absent or empty, outside the repo; a pointer already naming a live workspace
+# refuses) -> mkdir <path> -> <path>/<N> as an absolute symlink to the repo -> scaffold.sh
+# --workspace-dir <path> --git-init (sub-repo hooks skipped, setup installs them once this
+# succeeds) -> <repo>/.git/shiploop-workspace holds one line, <path>, so a session opened inside
+# the repo is told where the workspace is -> verify (repo HEAD, branch and status unchanged; the
+# link gitignored and untracked at the workspace root). --preflight prints `beside_dir=<path>` and
+# `worktree_base=<path>/.wt` on stdout. Rollback removes <path> (its contents when it existed
+# empty) and the pointer this run wrote; the repo's tree, .git and history are never written,
+# so there is no undo script and no manifest in the repo.
+#
 set -uo pipefail
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -91,6 +108,8 @@ PREFLIGHT_ONLY=0
 YES=0
 GREENFIELD=0
 MOVE_LIST=""
+BESIDE=0
+BESIDE_DIR=""
 # Confirm flags for the warn+confirm preflights.
 CONFIRM_CLOUD=0
 CONFIRM_NESTED=0
@@ -118,6 +137,8 @@ while [ "$#" -gt 0 ]; do
     --yes|-y)            YES=1; shift ;;
     --greenfield)        GREENFIELD=1; shift ;;
     --move)              MOVE_LIST="$2"; shift 2 ;;
+    --beside)            BESIDE=1; shift ;;
+    --beside-dir)        BESIDE_DIR="$2"; shift 2 ;;
     --confirm-cloud-sync)   CONFIRM_CLOUD=1; shift ;;
     --confirm-nested)       CONFIRM_NESTED=1; shift ;;
     --confirm-symlinks)     CONFIRM_SYMLINKS=1; shift ;;
@@ -241,6 +262,12 @@ rollback_and_exit() {
   case "$PHASE" in
     preflight|done)
       : ;;   # nothing moved (preflight) or already succeeded+cleaned (done)
+    beside)
+      # nothing in the repo moved: drop the workspace this run made and the pointer it wrote
+      _rollback_beside
+      warn "beside install FAILED: ${FAIL_REASON:-unknown}; the repo was not touched and $BESIDE_DIR was removed."
+      exit "$ec"
+      ;;
     moving|pre-rename)
       # entries are (partly) in staging; move them back, drop staging
       _restore_from_dir "$STAGING"
@@ -571,6 +598,138 @@ greenfield_preflight() {
   info "greenfield preflight OK — $WORKSPACE_DIR ready to become $NAME/"
 }
 
+# ── --beside ─────────────────────────────────────────────────────────────────
+BESIDE_CREATED_DIR=0     # 1 when this run created $BESIDE_DIR (rollback removes it whole)
+BESIDE_WROTE_POINTER=0   # 1 when this run wrote the repo's pointer file
+BESIDE_POINTER=""        # <repo git dir>/shiploop-workspace
+
+beside_preflight() {
+  log "beside preflight (all fail-closed): $WORKSPACE_DIR"
+
+  if [ -f .git ]; then
+    refuse ".git is a FILE (a linked worktree or submodule checkout). Run setup from the repo's main checkout."
+  fi
+  [ -d .git ] || refuse "no .git directory here: not at the root of a git repo. cd to the repo root and re-run."
+  if [ "$(git rev-parse --is-bare-repository 2>/dev/null)" = "true" ]; then
+    refuse "this is a bare repository: there is no working tree to link."
+  fi
+  local toplevel
+  toplevel="$(git rev-parse --show-toplevel 2>/dev/null)"
+  if [ -n "$toplevel" ] && [ "$toplevel" != "$WORKSPACE_DIR" ]; then
+    refuse "not at the repo root. cd to the repo root ($toplevel) and re-run."
+  fi
+
+  case "$NAME" in
+    .*) refuse "sub-repo name '$NAME' cannot start with '.'." ;;
+    */*) refuse "sub-repo name '$NAME' cannot contain '/'." ;;
+  esac
+  local r
+  for r in $GREENFIELD_RESERVED_NAMES; do
+    if [ "$NAME" = "$r" ]; then
+      printf 'COLLISION: "%s" is a workspace-owned path. Choose a different sub-repo name.\n' "$NAME" >&2
+      exit 4
+    fi
+  done
+
+  # A pointer naming a live workspace means this repo is already installed: a second workspace
+  # beside the first would split its tickets and worktrees, so refuse and name the existing one.
+  BESIDE_POINTER="$WORKSPACE_DIR/.git/shiploop-workspace"
+  if [ -f "$BESIDE_POINTER" ]; then
+    local prev=""
+    IFS= read -r prev < "$BESIDE_POINTER" || true
+    if [ -n "$prev" ] && [ -f "$prev/scripts/lib/workspace.sh" ]; then
+      refuse "this repo already has a shiploop workspace at $prev. Open Claude there (/shiploop:update upgrades it), or delete $BESIDE_POINTER to set up another."
+    fi
+  fi
+
+  [ -n "$BESIDE_DIR" ] || BESIDE_DIR="$(dirname "$WORKSPACE_DIR")/$NAME-workspace"
+  case "$BESIDE_DIR" in /*) ;; *) BESIDE_DIR="$(pwd -P)/$BESIDE_DIR" ;; esac
+  BESIDE_DIR="${BESIDE_DIR%/}"
+  case "$BESIDE_DIR/" in
+    "$WORKSPACE_DIR"/*) refuse "the workspace folder ($BESIDE_DIR) would sit inside the repo. Pick a folder outside it." ;;
+  esac
+  if [ -e "$BESIDE_DIR" ] || [ -L "$BESIDE_DIR" ]; then
+    if [ ! -d "$BESIDE_DIR" ] || [ -L "$BESIDE_DIR" ] \
+       || [ -n "$(find "$BESIDE_DIR" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]; then
+      printf 'COLLISION: %s already exists and is not an empty folder. Choose a different workspace folder.\n' "$BESIDE_DIR" >&2
+      exit 4
+    fi
+  else
+    [ -w "$(dirname "$BESIDE_DIR")" ] || refuse "$(dirname "$BESIDE_DIR") is not writable: the workspace folder cannot be created there."
+  fi
+
+  PRE_HEAD="$(git rev-parse HEAD 2>/dev/null || echo '')"
+  PRE_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
+  PRE_STATUS="$(git status --porcelain 2>/dev/null || true)"
+
+  printf 'beside_dir=%s\n' "$BESIDE_DIR"
+  printf 'worktree_base=%s\n' "$BESIDE_DIR/.wt"
+  info "beside preflight OK: the workspace will be $BESIDE_DIR, with $NAME linked to $WORKSPACE_DIR"
+}
+
+_rollback_beside() {
+  if [ "$BESIDE_WROTE_POINTER" -eq 1 ]; then
+    rm -f -- "$BESIDE_POINTER" 2>/dev/null || warn "rollback: could not remove $BESIDE_POINTER"
+  fi
+  [ -n "$BESIDE_DIR" ] && [ -d "$BESIDE_DIR" ] || return 0
+  # rm -rf never follows the <N> symlink: the link goes, the repo it points at stays.
+  if [ "$BESIDE_CREATED_DIR" -eq 1 ]; then
+    rm -rf -- "$BESIDE_DIR" 2>/dev/null || warn "rollback: could not remove $BESIDE_DIR"
+  else
+    find "$BESIDE_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null \
+      || warn "rollback: could not empty $BESIDE_DIR"
+  fi
+  return 0
+}
+
+do_beside() {
+  PHASE="beside"
+  if [ ! -d "$BESIDE_DIR" ]; then
+    mkdir -p "$BESIDE_DIR" || abort "could not create $BESIDE_DIR"
+    BESIDE_CREATED_DIR=1
+  fi
+  ln -s "$WORKSPACE_DIR" "$BESIDE_DIR/$NAME" || abort "could not link $BESIDE_DIR/$NAME to $WORKSPACE_DIR"
+  [ "${WRAP_TEST_FAIL_AT:-}" = "beside-linked" ] && abort "test-injected failure after the link"
+
+  log "scaffolding the workspace at $BESIDE_DIR ($NAME linked to $WORKSPACE_DIR)"
+  # --skip-subrepo-hooks: a rollback removes only what this run made outside the repo, so the
+  # repo's hooks dir is written by setup's finalization, once this run has succeeded.
+  local -a sc_args=(
+    --workspace-dir "$BESIDE_DIR"
+    --pm "$PM" --org "$ORG" --repos "$REPOS_SPEC"
+    --merge-allowlist "$MERGE_ALLOWLIST"
+    --skip-subrepo-hooks
+    --git-init --verify --yes
+  )
+  [ -n "$WORKTREE_BASE" ] && sc_args+=(--worktree-base "$WORKTREE_BASE")
+  [ -n "$TEMPLATES_DIR" ] && sc_args+=(--templates "$TEMPLATES_DIR")
+  [ -n "$PROFILE" ] && sc_args+=(--profile "$PROFILE")
+  bash "$SCAFFOLD" "${sc_args[@]}" || abort "scaffold.sh failed"
+  [ "${WRAP_TEST_FAIL_AT:-}" = "beside-scaffolded" ] && abort "test-injected failure after scaffold"
+
+  printf '%s\n' "$BESIDE_DIR" > "$BESIDE_POINTER" || abort "could not write $BESIDE_POINTER"
+  BESIDE_WROTE_POINTER=1
+}
+
+verify_beside() {
+  log "verify beside install"
+  local now
+  now="$(git rev-parse HEAD 2>/dev/null || echo '')"
+  [ "$now" = "$PRE_HEAD" ] || abort "the repo's HEAD changed during setup ($PRE_HEAD -> ${now:-<none>})"
+  now="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
+  [ "$now" = "$PRE_BRANCH" ] || abort "the repo's branch changed during setup ($PRE_BRANCH -> ${now:-<none>})"
+  now="$(git status --porcelain 2>/dev/null || true)"
+  [ "$now" = "$PRE_STATUS" ] || abort "the repo's git status changed during setup: something wrote into its tree"
+  [ -f "$BESIDE_DIR/scripts/lib/workspace.sh" ] || abort "scaffold did not produce $BESIDE_DIR/scripts/lib/workspace.sh"
+  [ -d "$BESIDE_DIR/.git" ] || abort "scaffold did not initialize the workspace root git repo"
+  [ -L "$BESIDE_DIR/$NAME" ] || abort "$BESIDE_DIR/$NAME is not the link to the repo"
+  git -C "$BESIDE_DIR" check-ignore -q "$NAME" 2>/dev/null \
+    || abort "$NAME is NOT gitignored at the workspace root (it would be committed into the workspace repo)"
+  [ -z "$(git -C "$BESIDE_DIR" ls-files -- "$NAME" 2>/dev/null)" ] \
+    || abort "$NAME is tracked by the workspace repo"
+  info "beside verify OK: the repo is untouched, $BESIDE_DIR is scaffolded, $NAME is linked and gitignored"
+}
+
 # ── The move ─────────────────────────────────────────────────────────────────
 write_undo_script() {
   # Written BEFORE any move so a hard crash still leaves a usable undo. It reads
@@ -843,6 +1002,21 @@ verify_final() {
 
 # ── Main ─────────────────────────────────────────────────────────────────────
 trap on_signal INT TERM
+
+if [ "$BESIDE" -eq 1 ]; then
+  [ "$GREENFIELD" -eq 0 ] || { printf 'wrap.sh: --beside and --greenfield are exclusive\n' >&2; exit 2; }
+  beside_preflight
+  if [ "$PREFLIGHT_ONLY" -eq 1 ]; then
+    log "preflight-only: all checks pass; nothing written."
+    exit 0
+  fi
+  do_beside
+  verify_beside
+  PHASE="done"
+  trap - INT TERM ERR EXIT
+  log "beside install complete: workspace $BESIDE_DIR/  (repo untouched at $WORKSPACE_DIR, linked as $NAME)"
+  exit 0
+fi
 
 if [ "$GREENFIELD" -eq 1 ]; then
   greenfield_preflight

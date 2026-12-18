@@ -243,6 +243,30 @@ shiploop_find_workspace() {
   printf '%s\n' "$d"
 }
 
+# shiploop_linked_workspace [dir]: for a directory inside a repo installed beside its workspace
+# (templates/lib/wrap.sh --beside), the workspace that repo belongs to: the path the repo's
+# .git/shiploop-workspace names, when that path still holds scripts/lib/workspace.sh. The walk up
+# stops at the first .git it meets; a .git file (a linked worktree of the repo) is followed to
+# the repo's own .git. Prints nothing otherwise. Pure bash, like shiploop_find_workspace.
+shiploop_linked_workspace() {
+  local d="${1:-$PWD}" line gd ws
+  while [ ! -e "$d/.git" ]; do
+    [ -n "$d" ] && [ "$d" != "/" ] || return 0
+    d="${d%/*}"
+  done
+  gd="$d/.git"
+  if [ -f "$gd" ]; then
+    line=""; IFS= read -r line < "$gd" || true
+    gd="${line#gitdir: }"
+    case "$gd" in /*) ;; ?*) gd="$d/$gd" ;; *) return 0 ;; esac
+    case "$gd" in */.git/worktrees/*) gd="${gd%/worktrees/*}" ;; esac
+  fi
+  [ -f "$gd/shiploop-workspace" ] || return 0
+  ws=""; IFS= read -r ws < "$gd/shiploop-workspace" || true
+  [ -n "$ws" ] && [ -f "$ws/scripts/lib/workspace.sh" ] && printf '%s\n' "$ws"
+  return 0
+}
+
 # shiploop_hook_registered <workspace> <path>: 0 when a settings file Claude Code loads for this
 # workspace still registers a command for this hook's workspace copy (a workspace the migration off
 # copied hooks has not reached yet), so the plugin's hook stays silent and nothing fires twice.
@@ -271,9 +295,17 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
 
   if [ "$_mode" = "--hook" ]; then
     # The preamble every plugin hook begins with: silent outside a shiploop workspace, silent while
-    # the workspace's own settings still register this hook's copy.
+    # the workspace's own settings still register this hook's copy. One exception: a session
+    # opened inside a repo installed beside its workspace gets one SessionStart line naming the
+    # workspace to open Claude in, from the learnings digest's slot (one line per session start).
     _ws="$(shiploop_find_workspace "$PWD")"
-    [ -n "$_ws" ] || exit 0
+    if [ -z "$_ws" ]; then
+      if [ "$_rel" = "hooks/learnings-digest.sh" ]; then
+        _linked="$(shiploop_linked_workspace "$PWD")"
+        [ -z "$_linked" ] || printf 'shiploop: this repo is run from its workspace at %s. Open Claude there (cd %s && claude) for worktrees, workers and the shiploop hooks; in this folder they stay off.\n' "$_linked" "$_linked"
+      fi
+      exit 0
+    fi
     shiploop_hook_registered "$_ws" "$_rel" && exit 0
   else
     _ws="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"

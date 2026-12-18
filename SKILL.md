@@ -316,14 +316,25 @@ PRs land independently — don't expect atomicity.
 ## Setup / upgrade a workspace
 
 Invoke **`/shiploop:setup`**. Detects the mode (`wrap.sh --detect`), idempotent:
-- **Inside an existing repo (wrap):** `cd your-project && /shiploop:setup`. The folder stays where it
-  is and becomes the workspace root; the repo's contents move into a `<name>/` subfolder under it, so
-  the `cd` path is unchanged and the repo's files now sit one level down. One guarded script
-  (`templates/lib/wrap.sh`): fail-closed preflight → rename-only move → byte-identical verify →
-  scaffold with the repo pre-registered → final verify, with a `trap` rollback and a manifest-based
-  `.wrap-undo.sh` written first and removed only once verified.
+- **Inside an existing repo (beside, the default):** `cd your-project && /shiploop:setup`. Nothing in
+  the repo moves: `templates/lib/wrap.sh --beside` creates `<parent>/<name>-workspace/` (the usual
+  layout, `git init`) with `<name>` inside it an absolute symlink to the repo, gitignored as
+  `/<name>`, and writes the workspace path to `<repo>/.git/shiploop-workspace` (inside `.git`, never
+  tracked) so a session opened in the repo gets one SessionStart line naming the workspace. Every
+  script joins `$ROOT/<repo>` through the link, so worktrees are linked worktrees of the real repo
+  and PRs go to its own remote. Claude Code resolves the link before its working-directory check, so
+  `.claude/settings.json` grants the repo's physical path in `permissions.additionalDirectories`
+  (applied once the workspace folder is trusted). Rollback removes only the workspace folder and
+  the pointer.
+- **Inside an existing repo (wrap, when picked):** the folder stays where it is and becomes the
+  workspace root; the repo's contents move into a `<name>/` subfolder under it, so the `cd` path is
+  unchanged and the repo's files now sit one level down. Same script: fail-closed preflight →
+  rename-only move → byte-identical verify → scaffold with the repo pre-registered → final verify,
+  with a `trap` rollback and a manifest-based `.wrap-undo.sh` written first and removed only once
+  verified.
 - **Fresh folder:** detects sub-repos (`.git/` folders), ports, dev commands; asks the root PM; writes
-  `package.json` (every key runs through the resolver), `.gitignore`, `scripts/lib/workspace.sh` (with
+  `package.json` (every harness key runs through the resolver; `test:<repo>` runs a repo's detected
+  test command and, with one repo, `test` runs it, each added only when absent), `.gitignore`, `scripts/lib/workspace.sh` (with
   `SHIPLOOP_PROFILE="thin"`, or `full` when chosen), the bootstrap `scripts/lib/hub-resolve.sh`,
   one-line `.githooks` stubs, seeds `queue/tickets.md`/`learnings.md`/`CLAUDE.md` (rendered with the
   repo's name and its detected dev, test and run commands; the workspace takes the name of its one

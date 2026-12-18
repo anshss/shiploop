@@ -282,6 +282,20 @@ wt_base_outside_root() { # <wt_base> <root>
   case "$1" in "$2"|"$2"/*) return 1 ;; *) return 0 ;; esac
 }
 
+# linked_subrepo_dirs: the physical path of every sub-repo that is a symlink (a repo installed
+# beside its workspace), one per line. Claude Code resolves symlinks before its working-directory
+# check, so without a grant a session at the workspace root can neither Read nor Edit a linked
+# repo's files. A sub-repo that is a real directory needs no grant and prints nothing.
+linked_subrepo_dirs() {
+  local r
+  hydrate_from_workspace_sh
+  for r in ${REPO_NAMES[@]+"${REPO_NAMES[@]}"}; do
+    [ -n "$r" ] && [ -L "$WORKSPACE_DIR/$r" ] && [ -d "$WORKSPACE_DIR/$r" ] || continue
+    (cd -P "$WORKSPACE_DIR/$r" 2>/dev/null && pwd -P) || true
+  done
+  return 0
+}
+
 # ── Component implementations ───────────────────────────────────────────────
 
 component_dirs() {
@@ -760,10 +774,12 @@ component_gitignore() {
   # through workspace.sh. Without hydration the file and the report would carry the wrong
   # lockfile ignores and no sub-repo lines at all.
   hydrate_from_workspace_sh
+  # `/<repo>`, never `/<repo>/`: a trailing slash matches directories only, so a sub-repo linked
+  # in as a symlink (an install beside an existing repo) would stay tracked.
   local subrepo_lines=""
   local i
   for i in "${!REPO_NAMES[@]}"; do
-    subrepo_lines+="/${REPO_NAMES[$i]}/"$'\n'
+    subrepo_lines+="/${REPO_NAMES[$i]}"$'\n'
   done
   subrepo_lines="${subrepo_lines%$'\n'}"
 
@@ -794,6 +810,10 @@ component_gitignore() {
       [ -n "$line" ] || continue
       case "$line" in \#*) continue ;; esac
       grep -Fxq -- "$line" .gitignore 2>/dev/null && continue
+      # `/<repo>/` in an existing .gitignore covers every sub-repo that is not a symlink.
+      if [ ! -L ".$line" ] && grep -Fxq -- "$line/" .gitignore 2>/dev/null; then
+        continue
+      fi
       missing+="${missing:+, }$line"; n=$((n+1))
     done <<<"$content"
     if [ "$n" -eq 0 ]; then
@@ -811,14 +831,27 @@ component_gitignore() {
 # harness_scripts: "<key><TAB><command>" for every npm script the harness installs under the
 # workspace's profile, in the order a fresh package.json lists them. The full profile adds the
 # escalation and externalize lanes' entry points, which a thin install leaves out (those components
-# are off there, and nothing should point at them).
+# are off there, and nothing should point at them). Each repo with a test command
+# (templates/lib/detect-inputs.sh --repo-dir) gets `test:<repo>`, run from the root (a worktree's
+# root too, whose sub-repo sits at the same relative path); with exactly one repo, `test` runs it.
 harness_scripts() {
-  local r run='bash scripts/lib/hub-resolve.sh --run'
+  local r run='bash scripts/lib/hub-resolve.sh --run' tcmd tests="" ntests=0
   hydrate_from_workspace_sh
   printf 'dev\t%s dev.sh\n' "$run"
   for r in ${REPO_NAMES[@]+"${REPO_NAMES[@]}"}; do
     [ -n "$r" ] && printf 'dev:%s\t%s dev.sh --only %s\n' "$r" "$run" "$r"
   done
+  for r in ${REPO_NAMES[@]+"${REPO_NAMES[@]}"}; do
+    [ -n "$r" ] && [ -d "$WORKSPACE_DIR/$r" ] && [ -f "$T/lib/detect-inputs.sh" ] || continue
+    tcmd="$(bash "$T/lib/detect-inputs.sh" --repo-dir "$WORKSPACE_DIR/$r" 2>/dev/null | sed -n 's/^test=//p' | sed -n '1p')" || tcmd=""
+    [ -n "$tcmd" ] || continue
+    tests+="test:$r"$'\t'"cd $r && $tcmd"$'\n'
+    ntests=$((ntests + 1))
+  done
+  if [ -n "$tests" ]; then
+    printf '%s' "$tests"
+    [ "${#REPO_NAMES[@]}" -eq 1 ] && [ "$ntests" -eq 1 ] && printf 'test\t%s run test:%s\n' "$PM" "${REPO_NAMES[0]}"
+  fi
   printf 'doctor\t%s doctor.sh\n' "$run"
   printf 'sync\t%s sync.sh\n' "$run"
   printf 'worktree:new\t%s worktree/new.sh\n' "$run"
@@ -847,10 +880,21 @@ harness_scripts() {
 
 component_package_json() {
   log "component: package.json"
-  local key cmd lines=""
+  local key cmd kept lines=""
   while IFS=$'\t' read -r key cmd; do
     [ -n "$key" ] || continue
-    lines+="    \"$key\": \"$cmd\","$'\n'
+    # A test command is the operator's once one is there: an overwrite keeps theirs.
+    kept=""
+    case "$key" in
+      test|test:*)
+        [ -f package.json ] && command -v jq >/dev/null 2>&1 \
+          && { kept="$(jq -c --arg k "$key" '.scripts[$k] // empty' package.json 2>/dev/null)" || kept=""; } ;;
+    esac
+    if [ -n "$kept" ]; then
+      lines+="    \"$key\": $kept,"$'\n'
+    else
+      lines+="    \"$key\": \"$cmd\","$'\n'
+    fi
   done < <(harness_scripts)
   lines="${lines%,$'\n'}"
   local content
@@ -987,11 +1031,19 @@ component_settings() {
   # Outside the workspace root, a worker's Read/Write/Edit under the worktree base need an
   # explicit grant (the workspace's own working-directory grant doesn't cover it) — merging never
   # applies here since this is a WHOLE fresh file, nothing pre-existing to preserve.
-  local extra_props=""
+  # A linked sub-repo resolves outside the root too (linked_subrepo_dirs), so it gets the same grant.
+  local grants="" d
   if wt_base_outside_root "$wt_base" "$root"; then
+    grants="\"$wt_base\""
+  fi
+  while IFS= read -r d; do
+    [ -n "$d" ] && grants="${grants:+$grants, }\"$d\""
+  done < <(linked_subrepo_dirs)
+  local extra_props=""
+  if [ -n "$grants" ]; then
     extra_props=",
   \"permissions\": {
-    \"additionalDirectories\": [\"$wt_base\"]
+    \"additionalDirectories\": [$grants]
   }"
   fi
   # Every worktree is its own `git worktree add` checkout of the meta-repo, so it carries its OWN
@@ -1093,6 +1145,29 @@ component_settings_merge() {
     rm -f "$tmp2"
     die "jq failed to merge worktree-base permissions into $target"
   fi
+
+  # ── linked sub-repos: each one's physical path in additionalDirectories (linked_subrepo_dirs), ──
+  # appended only when absent; an operator's entries are never removed or reordered.
+  local linked; linked="$(linked_subrepo_dirs)"
+  [ -n "$linked" ] || return 0
+  local tmp3; tmp3="$(mktemp)"
+  if jq --arg dirs "$linked" '
+    reduce ($dirs | split("\n")[] | select(length > 0)) as $d (.;
+      (.permissions //= {})
+      | (.permissions.additionalDirectories //= [])
+      | (if (.permissions.additionalDirectories | index($d)) then . else .permissions.additionalDirectories += [$d] end))
+  ' "$target" > "$tmp3"; then
+    if ! diff -q "$target" "$tmp3" >/dev/null 2>&1; then
+      mv "$tmp3" "$target"
+      info "granted the linked sub-repo path(s) in $target"
+    else
+      rm -f "$tmp3"
+    fi
+  else
+    rm -f "$tmp3"
+    die "jq failed to merge the linked sub-repo grant into $target"
+  fi
+  return 0
 }
 
 # probe_files: "installed-path<TAB>expected" for every file a run keeps byte-identical to what the
