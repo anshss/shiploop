@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.20.63 - 2026-12-18
+
+### Added
+
+**Each session's spend is recorded at Stop, and a resolved ticket's history row carries its own time.**
+
+- New Stop hook `session-spend.sh` (component `SHIPLOOP_SPEND_AWARENESS`, on in both profiles, `GOVERN_SESSION_SPEND=0` to silence) appends one row per Stop to `governor/session-spend.jsonl`: the session's tokens, cost and duration, and the change since its previous Stop. The cost is the transcript's reported total when it carries one, else the summed usage priced through the active model profile; a model the profile does not price carries no cost.
+- The ticket history row `resolve-ticket.sh` writes gains `elapsedMs`, `turns`, `pr`, `prCreatedAt` and `prMergedAt`, derived at resolve from the worker transcripts and the PR.
+
 ## 1.20.62 - 2026-12-18
 
 ### Removed
