@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.20.69 - 2026-12-18
+
+### Added
+
+**Session hooks share one payload reader and one session-marker check.**
+
+- `lib/session-state.sh` gains `govern::hook_payload_once`, which reads a hook's payload from stdin once and exports `session_id`, `transcript_path`, `stop_hook_active` and the whole payload, with or without jq, and `govern::session_marker <dir> <session_id> [<hours>] [--touch]`, which prints `seen` when a marker for the session is younger than the window (default 12 hours) and `new` otherwise, writing the marker only with `--touch`. Both are pure functions a Stop hook of any shape can source.
+- `ticket-sweep-reminder.sh` reads its payload and its `GOVERN_SESSION_OPTOUT_DIR` marker through them, with unchanged behavior.
+
 ## 1.20.68 - 2026-12-18
 
 ### Added
