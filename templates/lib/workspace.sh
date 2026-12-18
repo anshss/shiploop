@@ -94,7 +94,7 @@ SHIPLOOP_PROFILE="__SHIPLOOP_PROFILE__"   # thin | full
 GOVERN_MERGE_REPOS="${GOVERN_MERGE_REPOS:-__GOVERN_MERGE_REPOS__}"   # space-separated; e.g. "api"
 # ── Levers added in v1.17.0 — all default to the pre-v1.17.0 behaviour ───────
 # Every one is deterministic (no model call) and ships INERT, so enabling each is a deliberate act.
-# Flip one at a time and read `npm run govern:health` between changes.
+# Flip one at a time and read `npm run doctor` between changes.
 export GOVERN_VERIFY_FILTER="${GOVERN_VERIFY_FILTER:-1}"                   # 0 = stop collapsing a passing build/test run to one line
 
 # ── Trust ladder (GOVERN_AUTONOMY) ───────────────────────────────────────────

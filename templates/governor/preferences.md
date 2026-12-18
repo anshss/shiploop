@@ -42,8 +42,7 @@ decision (`escalations.md`).
 ## Closing & escalation judgment
 - Closeable umbrella → CLOSE, don't park. If the core deliverable is merged + verified and every
   residual is already its own child ticket, close it (note "resolved — core shipped + verified;
-  residuals tracked as #a/#b/…") rather than park-and-escalate. See `decisions-log.md` for the
-  operator decisions this generalizes.
+  residuals tracked as #a/#b/…") rather than park-and-escalate.
 - Respect an embedded operator deferral: a dated DECISION in the ticket body deferring remaining work
   (with the reactive mitigation already shipped) stays parked/closed-as-mitigated per that deferral.
   Don't autonomously re-attempt before its stated condition is met, even if technically feasible —

@@ -165,6 +165,23 @@ file comes from:
 | `SHIPLOOP_PLUGIN_ROOT` | unset | A hub checkout to serve every hook and npm script from instead of the installed plugin, for example a hub worktree under test (`SHIPLOOP_PLUGIN_ROOT=~/code/shiploop.wt/fix npm run govern:status`, or exported before launching `claude` for the hooks). A value with no `templates/lib/hub-resolve.sh` is refused. Unset, the plugin is found at run time: the live plugin root inside a hook, else the install Claude Code records in `installed_plugins.json`, else `~/.claude/skills/shiploop` |
 | `<workspace>/.shiploop/overrides/<path>` | none | A workspace's own version of one plugin file, at its `templates/` path (`govern/verify-filter.sh`, `hooks/rules-on-touch.sh`). It runs in place of the plugin's file, and the plugin's other files are served beside it, so its sibling lookups still resolve. An override shadows every upstream fix to its file until it is removed. A session in a workspace other than the hub never edits the plugin dir: a local improvement is written as an override. SessionStart (`check-main-on-main.sh`) deletes an override once it equals the plugin's file, and reports one that differs while the plugin's file changed since the override was first seen (`override shadows a newer upstream version`; the plugin's file at that first sight is kept at `.shiploop/override-base/<path>`, delete it to re-baseline) and one not yet pushed (`unpushed override`). `/shiploop:push` sends the overrides upstream as a reviewed PR. Agent files are not served this way: Claude Code loads the plugin's agents from the plugin |
 
+A workspace's own script (a Stop hook, a guard, a test) reaches plugin code through the same
+resolver, never through a `scripts/govern/` or `scripts/hooks/` path, which the workspace no longer
+holds. To run a plugin script: `bash "$ROOT/scripts/lib/hub-resolve.sh" --run govern/<x>.sh [args]`.
+To source a plugin library:
+
+```bash
+export GOVERN_WS_ROOT="$ROOT"
+source "$ROOT/scripts/lib/hub-resolve.sh"
+export SHIPLOOP_PLUGIN_ROOT="$(shiploop_plugin_root)"
+source "$(shiploop_resolve "$ROOT" govern/lib/common.sh)"
+```
+
+The two exports are what `--run` sets for a served script: without them the library takes the plugin
+directory for the workspace root and never loads the workspace's helpers.
+
+`npm run doctor` lists each tracked workspace file that still names a path that no longer exists.
+
 ### Script-level overrides (not seeded in workspace.sh)
 
 A handful of toggles are read straight out of the environment by the one script that uses them,
