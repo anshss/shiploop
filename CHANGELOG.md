@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.62 - 2026-12-18
+
+### Removed
+
+**The model-ladder helpers with no production caller are gone.**
+
+`govern::model_ceiling`, `govern::model_rank` and `govern::session_model` are deleted along with their memo variables, the `GOVERN_SESSION_MODEL` / `GOVERN_SESSION_MODEL_TAIL` test seam, and the test section that exercised them. No shipped script called them once the model clamp was removed. Model routing is unchanged: the router still caps a spawn against the profile's `PICKER` order, and the `SESSION_MODEL` profile knob that `launcher-setup.sh` reads is untouched. CONFIGURATION.md's ladder description now states that behavior without naming the deleted functions.
+
 ## 1.20.61 - 2026-12-18
 
 ### Fixed
