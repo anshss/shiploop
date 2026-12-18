@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.20.76 - 2026-12-18
+
+### Changed
+
+- CI: every govern shard uploads its per-test logs as a `suite-logs-shard-N` artifact, kept 3 days, so a red run carries its full logs.
+- CI: a newer push to a pull request cancels that pull request's superseded run. Runs on main and the daily schedule each get their own group, so they never wait on or cancel each other.
+
 ## 1.20.75 - 2026-12-18
 
 ### Changed
