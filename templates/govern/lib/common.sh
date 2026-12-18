@@ -573,15 +573,24 @@ govern::queue_foreign_refusal() { # <label> <changes>
 # edit` can be broken repo-wide by the classic-Projects deprecation, so we PATCH via the REST API.
 # Commit SUBJECTS can also carry #N, but rewriting pushed history = force-push = a hard-stop, so those
 # stay prompt-enforced only; title+body is what renders most prominently.
-govern::_strip_ticket_ref() { # text N -> text with #N ticket-refs removed + tidied
+# Token substitutions only, safe for a multi-line body: every other byte (bullets, indentation,
+# trailing spaces) passes through untouched. A bare #N removed mid-sentence can leave a double space.
+govern::_strip_ticket_ref_body() { # text N -> text with #N ticket-refs removed
   local t="$1" n="$2"
   [[ "$n" =~ ^[0-9]+$ ]] || { printf '%s' "$t"; return 0; }
   # Wrapper forms first, then bare #N (trailing boundary via a captured non-digit char, BSD-sed safe).
-  t="$(printf '%s' "$t" | sed -E \
+  printf '%s' "$t" | sed -E \
     -e "s/[Ff]ix\(#$n\):?[[:space:]]*//g" \
     -e "s/[Ff]ix #$n:[[:space:]]*//g" \
     -e "s/[[:space:]]*\(#$n\)//g" \
-    -e "s/#$n([^0-9]|$)/\1/g")"
+    -e "s/#$n([^0-9]|$)/\1/g"
+}
+
+# Title form: the substitutions plus a tidy that is only right for a single line.
+govern::_strip_ticket_ref() { # text N -> text with #N ticket-refs removed + tidied
+  local t="$1" n="$2"
+  [[ "$n" =~ ^[0-9]+$ ]] || { printf '%s' "$t"; return 0; }
+  t="$(govern::_strip_ticket_ref_body "$t" "$n")"
   # Tidy: collapse runs of spaces, trim, drop a now-dangling leading ':' / em-dash.
   printf '%s' "$t" | sed -E 's/[[:space:]]{2,}/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//; s/^[:—-][[:space:]]*//'
 }
@@ -599,7 +608,7 @@ govern::scrub_pr_ticket_ref() { # slug pr N   (slug = owner/repo)
   cur="$(printf '%s' "$j" | jq -r '.title // ""' 2>/dev/null || true)"
   body="$(printf '%s' "$j" | jq -r '.body // ""' 2>/dev/null || true)"
   newt="$(govern::_strip_ticket_ref "$cur" "$n")"
-  newb="$(govern::_strip_ticket_ref "$body" "$n")"
+  newb="$(govern::_strip_ticket_ref_body "$body" "$n")"
   [[ "$newt" == "$cur" && "$newb" == "$body" ]] && return 0    # nothing leaked — idempotent no-op
   if gh api -X PATCH "repos/$slug/pulls/$pr" -f title="$newt" -f body="$newb" >/dev/null 2>&1; then
     govern::log "scrubbed internal ticket-id #$n from $slug#$pr title/body (local id, not for the public repo)"

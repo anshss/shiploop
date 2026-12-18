@@ -36,6 +36,14 @@ assert_eq "$(govern::_strip_ticket_ref 'clean title with no ref' 42)" \
 assert_eq "$(govern::_strip_ticket_ref '#42 in title' 'abc')" \
   "#42 in title" "no-op when N is not numeric"
 
+# ── _strip_ticket_ref_body: only the reference goes; bullets, nesting, code indents, trailing
+# double-space breaks and ':'-leading lines survive byte for byte.
+body_in=$'### Changed\n- Contributor flow (#42)\n  - nested item\n    - deeper item\n\n    indented code  block\nline break  \n: colon lead\n- keeps  spacing'
+body_want=$'### Changed\n- Contributor flow\n  - nested item\n    - deeper item\n\n    indented code  block\nline break  \n: colon lead\n- keeps  spacing'
+assert_eq "$(govern::_strip_ticket_ref_body "$body_in" 42)" "$body_want" "body: only the #N reference removed, all else byte-identical"
+assert_eq "$(govern::_strip_ticket_ref_body "$body_want" 42)" "$body_want" "body: no-op when no ref present"
+assert_eq "$(govern::_strip_ticket_ref_body '#42 in body' 'abc')" "#42 in body" "body: no-op when N is not numeric"
+
 # ── out_of_scope_tickets: allowlist-based, flags only tickets whose Where names NOTHING in-scope.
 cat > "$T/tickets.md" <<'EOF'
 # Tickets

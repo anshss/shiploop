@@ -61,7 +61,7 @@ export PATH="$T/bin:$PATH"
 # A PR whose title + body leak the internal id #45 → the wrapper must PATCH the exact PR endpoint with
 # the scrubbed strings.
 cat > "$T/pr.json" <<'EOF'
-{"title":"fix #45: harden the widget","body":"Implements the widget. Closes #45 in the runbook."}
+{"title":"fix #45: harden the widget","body":"Implements the widget.\n- Closes #45\n  - nested (#45)\n\n    code  block"}
 EOF
 rm -f "$T/patch.endpoint" "$T/patch.title" "$T/patch.body"
 
@@ -73,7 +73,7 @@ assert_eq "$(cat "$T/patch.endpoint" 2>/dev/null)" "repos/acme/alpha/pulls/99" \
   "PATCH targets the exact repos/<slug>/pulls/<pr> endpoint (red on endpoint regression)"
 assert_eq "$(cat "$T/patch.title" 2>/dev/null)" "harden the widget" \
   "PATCH title has the leaked #45 stripped (red on .title jq-path regression)"
-assert_eq "$(cat "$T/patch.body" 2>/dev/null)" "Implements the widget. Closes in the runbook." \
+assert_eq "$(cat "$T/patch.body" 2>/dev/null)" $'Implements the widget.\n- Closes \n  - nested\n\n    code  block' \
   "PATCH body has the leaked #45 stripped (red on .body jq-path regression)"
 
 # Idempotent guard: a clean PR (no leaked ref) must NOT trigger a PATCH at all.
