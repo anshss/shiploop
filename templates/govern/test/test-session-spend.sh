@@ -2,6 +2,7 @@
 # The Stop hook that records a session's spend (hooks/session-spend.sh):
 #   1. a transcript with a cost-state entry yields a row with source cost-state, the reported cost
 #      and per-model tokens; the second Stop of the same session carries the deltas, the first none;
+#      the hook prints nothing at Stop (added context there would start a new model turn);
 #   2. a transcript with only message.usage yields source usage-summed, priced through the active
 #      profile, durationKind span, summing the subagent transcripts beside it, with one response
 #      written as several lines counted once;
@@ -42,9 +43,7 @@ TP1="$ROOT/proj/s1.jsonl"; mkdir -p "$ROOT/proj"
 } > "$TP1"
 out1="$(run "$(stop_payload s1 "$TP1")")"
 assert_eq "$(rows)" "1" "1. the first Stop appends one row"
-assert_eq "$(jq -r '.hookSpecificOutput.hookEventName' <<<"$out1")" "Stop" "1. the Stop prints added context for the Stop event"
-assert_eq "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out1")" 'This session: $1.50, 0h' "1. the first Stop's line has no delta clause"
-assert_eq "$(jq -r 'has("decision")' <<<"$out1")" "false" "1. the output never blocks"
+assert_eq "$out1" "" "1. the first Stop prints nothing (no added context, no block)"
 r="$(sed -n '1p' "$ROWS")"
 assert_eq "$(jq -r '.source' <<<"$r")" "cost-state" "1. source is cost-state"
 assert_eq "$(jq -r '.costUsd' <<<"$r")" "1.5" "1. the reported cost is recorded"
@@ -58,7 +57,7 @@ assert_eq "$(jq -r '.sessionId' <<<"$r")" "s1" "1. the row names the session"
   echo '{"type":"cost-state","sessionId":"s1","totalCostUSD":2.25,"totalDuration":150000,"modelUsage":{"claude-opus-5-5":{"inputTokens":300,"outputTokens":150,"cacheReadInputTokens":2000,"cacheCreationInputTokens":250,"costUSD":2.25}}}'
 } >> "$TP1"
 out2="$(run "$(stop_payload s1 "$TP1")")"
-assert_eq "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out2")" 'This session: $2.25, 0h (delta since last stop +$0.75, +2m)' "1. the second Stop's line carries the delta since the last stop"
+assert_eq "$out2" "" "1. the second Stop prints nothing either"
 r="$(sed -n '2p' "$ROWS")"
 assert_eq "$(jq -r '.dCostUSD' <<<"$r")" "0.75" "1. the second Stop carries the cost delta"
 assert_eq "$(jq -r '.dTokens' <<<"$r")" "1350" "1. the second Stop carries the token delta (2700 - 1350)"
