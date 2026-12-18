@@ -161,7 +161,7 @@ for entry in \
   '.claude/commands/why-failed.md sha256:4fec2bcb5bb9f78f1625fa6a38c55f37075b457282f371d874962b04d3ec5f25' \
   'npm:deploy-drift bash scripts/lib/hub-resolve.sh --run packs/deploy-drift/deploy-drift.sh' \
   'npm:why-failed bash scripts/lib/hub-resolve.sh --run packs/why-failed/why-failed.sh'; do
-  printf '%s\n' "$real" | grep -qxF "$entry"
+  grep -qxF "$entry" <<< "$real"
   assert_eq "$?" "0" "10. purge.txt carries: ${entry%% *}"
 done
 
