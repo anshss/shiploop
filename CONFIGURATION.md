@@ -171,9 +171,14 @@ holds. To run a plugin script: `bash "$ROOT/scripts/lib/hub-resolve.sh" --run go
 To source a plugin library:
 
 ```bash
+export GOVERN_WS_ROOT="$ROOT"
 source "$ROOT/scripts/lib/hub-resolve.sh"
+export SHIPLOOP_PLUGIN_ROOT="$(shiploop_plugin_root)"
 source "$(shiploop_resolve "$ROOT" govern/lib/common.sh)"
 ```
+
+The two exports are what `--run` sets for a served script: without them the library takes the plugin
+directory for the workspace root and never loads the workspace's helpers.
 
 `npm run doctor` lists each tracked workspace file that still names a path that no longer exists.
 

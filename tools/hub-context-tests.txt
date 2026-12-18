@@ -49,3 +49,4 @@ test-install-profile
 test-thin-scaffold
 test-starter-packs
 test-beside-install
+test-doc-source-snippet

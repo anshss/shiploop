@@ -56,9 +56,8 @@ is not a detached process making its own connection.
 - `pending-escalations.json` — machine-readable driver→relay hand-off of the unanswered `## Open`
   entries (regenerated at SessionStart by `templates/hooks/session-reconcile.sh`; gitignored runtime
   state).
-- `improvements.md` and `decisions-log.md` are no longer seeded on a fresh scaffold (#301: nothing
-  in the hub reads or writes either). A copy an existing workspace holds is workspace-owned and
-  stays: operator-maintained notes, no automated pipeline writes to them.
+- `improvements.md` and `decisions-log.md`: the scaffold does not create them and nothing in the hub
+  reads or writes either. A workspace that holds them owns them as operator-maintained notes.
 - `govern/*.sh` (served from the plugin): the mechanism (gate / dispatch-packet / ship / await-ci /
   merge / land-resolution / escalation lifecycle).
 - `queue/tickets-parked.md` — manual defer queue the governor ignores. A `defer` escalation answer

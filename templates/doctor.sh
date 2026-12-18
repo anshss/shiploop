@@ -547,7 +547,7 @@ if [ -n "$_stale" ]; then
   while IFS= read -r _l; do
     [ -n "$_l" ] && info "$_l does not exist"
   done <<< "$_stale"
-  info "the plugin serves those files: reach one through scripts/lib/hub-resolve.sh (--run <path> to run a script, or source it and call shiploop_resolve \"\$ws\" <path> to source a library)"
+  info "the plugin serves those files: reach one through scripts/lib/hub-resolve.sh (--run <path> to run a script, or source it the way CONFIGURATION.md shows: export GOVERN_WS_ROOT, source hub-resolve.sh, export SHIPLOOP_PLUGIN_ROOT, then source \"\$(shiploop_resolve \"\$ROOT\" <path>)\")"
 fi
 
 # ── Summary ──
