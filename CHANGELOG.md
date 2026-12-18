@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.20.70 - 2026-12-18
+
+### Added
+
+**`CONFIGURATION.md` gains one "Specialize" section listing every seam a workspace extends shiploop through.**
+
+- Three words for what a workspace builds: a kit (a domain a session enters), an adapter (a script that calls something and returns facts), and a workspace-owned skill, command, agent or adapter, which the hub never serves and does not aim to promote. A heavy integration is a user-level Claude Code plugin.
+- Every seam with what the workspace writes and the file that implements it: `workspace.sh` and its overridable repo helpers, the hooks directory, the dispatch gate, the session-scoped hook helpers, rules on touch, agents, commands, skills and rules, the run probe, the post-merge check, and the harness as a product sub-repo; one-line recipes for a hook, a gate, a Stop guard and a kit; aquanode's seo kit as the worked example.
+- `SKILL.md` and the "Harness workspaces" paragraph point at the section instead of restating it.
+
 ## 1.20.69 - 2026-12-18
 
 ### Added
