@@ -880,4 +880,10 @@ else
 fi
 
 echo "resolve-ticket #$N: landed${_rnote:+ — PRs: $_rnote}" >&2
+# One fact line on what the ticket cost, read from the history row just written; nothing prints
+# when the row has no elapsed time or the spend component is off.
+if [[ "${SHIPLOOP_SPEND_AWARENESS:-1}" != "0" ]] && declare -F govern::spend_ticket_line >/dev/null 2>&1; then
+  _spend_line="$(govern::spend_ticket_line "$N" 2>/dev/null || true)"
+  [[ -z "$_spend_line" ]] || echo "$_spend_line" >&2
+fi
 exit 0

@@ -11,11 +11,17 @@
 # where the d* fields are the difference from the last row of the same sessionId, null on a
 # session's first Stop (or when either side lacks the figure).
 #
+# After the row is written the hook prints the same totals as one line of added context
+# ({"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":...}}, never a block), built by
+# govern::spend_session_line, the function govern:spend --session-line calls. SHIPLOOP_SPEND_AWARENESS=0
+# prints neither the row nor the line.
+#
 # Numbers only, never blocks: an absent or malformed transcript, a missing payload field, or
 # GOVERN_SESSION_SPEND=0 exits 0 and writes nothing.
 set -uo pipefail
 
 [ "${GOVERN_SESSION_SPEND:-1}" = "1" ] || exit 0
+[ "${SHIPLOOP_SPEND_AWARENESS:-1}" != "0" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
 payload="$(cat 2>/dev/null || true)"
@@ -55,5 +61,8 @@ common="$SELF_ROOT/scripts/govern/lib/common.sh"
        dDurationMs: (if $p == null then null else dlt($b.durationMs; $p.durationMs) end)}' 2>/dev/null)"
   [[ "$row" == \{* ]] || exit 0
   printf '%s\n' "$row" >> "$file" 2>/dev/null || exit 0
+  line="$(govern::spend_session_line "$session_id")"
+  [[ -n "$line" ]] || exit 0
+  jq -cn --arg c "$line" '{hookSpecificOutput: {hookEventName: "Stop", additionalContext: $c}}'
 )
 exit 0
