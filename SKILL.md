@@ -45,6 +45,7 @@ switch overrides it (`templates/lib/profile.sh` holds the table, the hook runner
 | Rule packs by hook (thin uses native `.claude/rules/shiploop-*.md` for the path packs) | `GOVERN_RULES_ON_TOUCH` | off | on |
 | Steer report | `SHIPLOOP_STEER_REPORT` | off | on |
 | Escalations | `GOVERN_SESSION_RECONCILE` | off | on |
+| Spend record | `SHIPLOOP_SPEND_AWARENESS` | on | on |
 | Lesson pipeline | `SHIPLOOP_LESSONS` | off | on |
 | Main-checkout check | `SHIPLOOP_MAIN_CHECK` | off | on |
 | Post-merge gate | `GOVERN_POST_MERGE_GATE` | off | as configured |
@@ -292,7 +293,7 @@ component is off.
   edits a matching file.
 - **PreToolUse (*):** `advisor-steer-guard.sh` (the steer report: one fact line per message the
   advisor sends a worker, carrying that worker's own count; `SHIPLOOP_STEER_REPORT=0` silences it).
-- **Stop:** `ticket-sweep-reminder.sh` (reconcile tickets once per code-touching session).
+- **Stop:** `ticket-sweep-reminder.sh` (reconcile tickets once per code-touching session) · `session-spend.sh` (append the session's spend row to `governor/session-spend.jsonl`).
 - **SubagentStop:** `agent-progress-guard.sh` (a child that stops while a background task it started
   is still unreported is held until the task finishes) · `worker-report-capture.sh` (write the
   worker's structured JSON report to `governor/reports/<N>.json`).

@@ -15,6 +15,8 @@ governor/.locks/
 governor/.pending-sync/
 # governor cross-run failure history — per-machine runtime state, not source
 governor/ticket-history.jsonl
+# per-session spend rows the Stop hook appends: per-machine runtime state, not source.
+governor/session-spend.jsonl
 # CLAUDE.md trim proposals: regenerated on every claudemd-trim.sh / govern:context-budgets run, derived
 # state, never source. The verdicts file (claudemd-verdicts.json) IS tracked: operator decisions.
 governor/claudemd-trim-proposals.md

@@ -5,6 +5,7 @@
 # shell options, so a caller running without `set -e` (the worktree scripts) sources it unchanged,
 # and every function ends with an explicit return so a caller's `set -e` never trips on a test.
 #
+#   govern::pr_times <repo> <pr>           {createdAt,mergedAt} of one PR; rc 1 when gh gives no object
 #   govern::pr_view <repo> <pr>            one `gh pr view` shape: {number,state,mergedAt,headRefName,
 #                                          headRefOid,baseRefName,url}; rc 1 when gh gives no object
 #   govern::pr_state <repo> <pr>           OPEN | MERGED | CLOSED, squash-aware; rc 1 + empty when
@@ -67,6 +68,18 @@ govern::_facts_gh() { # <gh args...>
   else
     gh "$@"
   fi
+}
+
+# When a PR was opened and merged, for the history row: {createdAt, mergedAt}, either null while
+# unknown. A separate reader from pr_view so asking for the times never asks for anything else.
+govern::pr_times() { # <repo> <pr> -> compact JSON object; rc 1 when gh gives no object
+  local slug out
+  command -v gh >/dev/null 2>&1 || return 1
+  slug="$(govern::_facts_slug "$1")"
+  [[ -n "$slug" && -n "${2:-}" ]] || return 1
+  out="$(govern::_facts_gh pr view "$2" --repo "$slug" --json createdAt,mergedAt 2>/dev/null || true)"
+  jq -ce 'select(type == "object")' <<<"$out" 2>/dev/null || return 1
+  return 0
 }
 
 govern::pr_view() { # <repo> <pr> -> compact JSON object

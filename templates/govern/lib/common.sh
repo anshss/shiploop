@@ -2162,6 +2162,81 @@ govern::usage_merge() { # <usage-json>... -> one usage JSON (never fails)
   return 0
 }
 
+# ── session spend ───────────────────────────────────────────────────────
+# What a session cost, read from its own transcript. Two sources, in priority order:
+#   1. the last `cost-state` entry: Claude Code's running totals (totalCostUSD, totalDuration and
+#      modelUsage per model, subagents already summed in), so the cost is "reported";
+#   2. else every assistant entry's message.usage, grouped by response and summed per model across
+#      the session transcript and the subagent transcripts beside it, priced through the active
+#      model profile's PRICE_* lines ("priced"; a model the profile does not price carries no cost,
+#      and cache writes are priced at the input rate because the profile has no write price). The
+#      duration is first to last entry timestamp, "span".
+# Output: one JSON object {source, durationKind, durationMs, startTs, tokens:{input,output,cacheRead,
+# cacheCreation,total}, costUsd, costSource, models:{<model>:{...tokens, costUsd}}}, or "" when the
+# transcript is absent, unreadable or carries neither source. Never fails.
+govern::session_spend_read() { # <transcript.jsonl> -> one JSON object, "" when nothing is readable
+  local f="${1:-}" cs out="" first last start_ts="null" dur="null" usage=() sub m p prices='{}' merged
+  [[ -n "$f" && -s "$f" ]] || return 0
+  command -v jq >/dev/null 2>&1 || return 0
+  first="$( { LC_ALL=C tr -d '\000' < "$f" 2>/dev/null | LC_ALL=C grep -a -m1 '"timestamp":"' || true; } \
+    | jq -r '.timestamp // empty' 2>/dev/null || true)"
+  last="$( { LC_ALL=C tr -d '\000' < "$f" 2>/dev/null | LC_ALL=C grep -a '"timestamp":"' || true; } | tail -1 \
+    | jq -r '.timestamp // empty' 2>/dev/null || true)"
+  if [[ -n "$first" && -n "$last" ]]; then
+    start_ts="$(jq -nr --arg a "$first" '$a | sub("\\.[0-9]+Z$"; "Z") | try fromdateiso8601 catch "null"' 2>/dev/null || echo null)"
+    dur="$(jq -nr --arg a "$first" --arg b "$last" \
+      '[$a, $b] | map(sub("\\.[0-9]+Z$"; "Z") | try fromdateiso8601 catch null)
+       | if all(. != null) then ((.[1] - .[0]) * 1000) else "null" end' 2>/dev/null || echo null)"
+  fi
+  [[ "$start_ts" =~ ^[0-9]+$ ]] || start_ts=null
+  [[ "$dur" =~ ^[0-9]+$ ]] || dur=null
+
+  cs="$( { LC_ALL=C tr -d '\000' < "$f" 2>/dev/null | LC_ALL=C grep -a '"type":"cost-state"' || true; } | tail -1)"
+  if [[ -n "$cs" ]]; then
+    out="$(printf '%s' "$cs" | jq -c --argjson st "$start_ts" '
+      select((.totalCostUSD | type) == "number" and (.modelUsage | type) == "object" and (.modelUsage | length) > 0)
+      | (.modelUsage | with_entries(.value |= ({input: (.inputTokens // 0), output: (.outputTokens // 0),
+            cacheRead: (.cacheReadInputTokens // 0), cacheCreation: (.cacheCreationInputTokens // 0),
+            costUsd: (.costUSD // null)}
+          | .total = (.input + .output + .cacheRead + .cacheCreation)))) as $m
+      | {source: "cost-state", durationKind: "api", durationMs: (.totalDuration // null), startTs: $st,
+         tokens: {input: ([$m[].input] | add), output: ([$m[].output] | add),
+                  cacheRead: ([$m[].cacheRead] | add), cacheCreation: ([$m[].cacheCreation] | add),
+                  total: ([$m[].total] | add)},
+         costUsd: .totalCostUSD, costSource: "reported", models: $m}' 2>/dev/null || true)"
+    [[ "$out" == \{* ]] || out=""
+  fi
+
+  if [[ -z "$out" ]]; then
+    usage+=("$(govern::subagent_usage "$f")")
+    for sub in "${f%.jsonl}"/subagents/agent-*.jsonl; do
+      [[ -s "$sub" ]] && usage+=("$(govern::subagent_usage "$sub")")
+    done
+    merged="$(govern::usage_merge ${usage[@]+"${usage[@]}"})"
+    [[ "$(printf '%s' "$merged" | jq -r '.tokens != null' 2>/dev/null || echo false)" == "true" ]] || return 0
+    while IFS= read -r m; do
+      [[ -n "$m" ]] || continue
+      p="$(govern::model_profile_price "$m")"
+      [[ -n "$p" ]] || continue
+      prices="$(jq -c --arg m "$m" --arg p "$p" '. + {($m): ($p | split("/") | map(tonumber? // null))}' <<<"$prices" 2>/dev/null || echo "$prices")"
+    done < <(printf '%s' "$merged" | jq -r '.usageByModel | keys[]' 2>/dev/null || true)
+    out="$(printf '%s' "$merged" | jq -c --argjson pr "$prices" --argjson d "$dur" --argjson st "$start_ts" '
+      (.usageByModel | with_entries(
+         . as $e
+         | .value |= (. + {costUsd: (($pr[$e.key] // null) as $p
+             | if ($p | type) == "array" and ($p | length) == 3 and ($p | all(type == "number"))
+               then ((.input + .cacheCreation) * $p[0] + .cacheRead * $p[1] + .output * $p[2]) / 1000000
+               else null end)}))) as $m
+      | ([$m[].costUsd | select(. != null)]) as $priced
+      | {source: "usage-summed", durationKind: "span", durationMs: $d, startTs: $st, tokens: .tokens,
+         costUsd: (if ($priced | length) > 0 then ($priced | add) else null end),
+         costSource: (if ($priced | length) > 0 then "priced" else null end), models: $m}' 2>/dev/null || true)"
+    [[ "$out" == \{* ]] || out=""
+  fi
+  [[ -n "$out" ]] && printf '%s' "$out"
+  return 0
+}
+
 # ── interrupted/mid-stream-drop detection ─────────────────────────────
 # A laptop that sleeps mid-run (e.g. clamshell-on-battery) suspends the worker's process tree and
 # drops the network, so the in-flight `claude -p` API stream dies mid-response with "API Error:
