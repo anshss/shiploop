@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.71 - 2026-12-18
+
+### Fixed
+
+**The session-spend Stop hook no longer starts an extra model turn at every Stop.**
+
+- `session-spend.sh` printed the session's spend line at Stop as added context, and Claude Code answers added context at Stop with a new model turn that re-sends the whole conversation, so every stop cost at least one more full turn. The hook now writes its row to `governor/session-spend.jsonl` and prints nothing; the line is available on demand as `npm run govern:spend -- --session-line`. The resolve line is unchanged.
+
 ## 1.20.70 - 2026-12-18
 
 ### Added
