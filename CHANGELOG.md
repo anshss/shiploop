@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.20.72 - 2026-12-18
+
+### Fixed
+
+**Session hours are labeled as time open, which is what they measure.**
+
+- A session row read from Claude Code's cost-state entry now says `durationKind: "wall"`: its duration is the time the session was open, idle time included, not the model's own time. `govern:spend` prints session hours as `Nh open` and says that sessions running side by side each count their own hours; the on-demand session line says `open` too.
+
 ## 1.20.71 - 2026-12-18
 
 ### Fixed
