@@ -8,7 +8,9 @@
 # Executed, it is the runner every plugin hook and every workspace npm script calls through:
 #
 #   bash hub-resolve.sh --hook <path> [args]   a plugin hook (hooks/hooks.json): the preamble below,
-#                                              then the resolved script
+#                                              then the resolved script; for scripts/hooks/<x>.sh, a
+#                                              workspace's own hook (.claude/settings.json), the
+#                                              preamble, then the workspace's file
 #   bash hub-resolve.sh --run  <path> [args]   a workspace npm script (package.json): the resolved
 #                                              script, run for the workspace this copy sits in
 #                                              (<workspace>/scripts/lib/hub-resolve.sh)
@@ -333,6 +335,23 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     if [ "$_mode" = "--hook" ]; then
       shiploop_hook_on "$_rel" || exit 0
     fi
+  fi
+
+  # A workspace's own hook, scripts/hooks/<name>.sh: scaffold.sh's settings-merge registers it from
+  # its header, the gate above switches it by its declared component, and it runs from the
+  # workspace, since the plugin never serves it. Same contract as a plugin hook: the payload on
+  # stdin, GOVERN_WS_ROOT and SHIPLOOP_PLUGIN_ROOT exported. A missing file is silent (its entry
+  # leaves settings on the next settings-merge).
+  if [ "$_mode" = "--hook" ]; then
+    case "$_rel" in
+      scripts/hooks/*..*) exit 0 ;;
+      scripts/hooks/*)
+        [ -f "$_ws/$_rel" ] || exit 0
+        export GOVERN_WS_ROOT="$_ws" SHIPLOOP_WS_HOOK=1
+        [ -n "$_plugin" ] && export SHIPLOOP_PLUGIN_ROOT="$_plugin"
+        exec bash "$_ws/$_rel" "$@"
+        ;;
+    esac
   fi
 
   _target="$(shiploop_resolve "$_ws" "$_rel")"

@@ -6,7 +6,8 @@
 #      worker-report-capture.sh on SubagentStop, and gives agent-progress-guard.sh a 1800s timeout on
 #      SubagentStop and TeammateIdle only;
 #   2. --component settings-merge into an existing file adds the missing env keys, NEVER clobbers a
-#      key already set, and never writes or touches a hook entry;
+#      key already set, and never writes or touches a hand-written hook entry (it writes only the
+#      entries of hooks declared in scripts/hooks/, which this fixture has none of);
 #   3. a second merge changes nothing.
 # Asserts on the hub's scaffold.sh, so it runs only from a hub checkout (tools/hub-context-tests.txt).
 set -uo pipefail

@@ -52,3 +52,4 @@ test-beside-install
 test-doc-source-snippet
 test-session-spend
 test-doctor-unread-knobs
+test-ws-hooks-registry
