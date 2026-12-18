@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.20.67 - 2026-12-18
+
+### Added
+
+**A workspace's own hooks declare themselves in `scripts/hooks/`, and `settings-merge` registers them.**
+
+- A workspace hook is a file `scripts/hooks/<name>.sh` whose header declares it: `# event:`, and optionally `# matcher:`, `# timeout:`, `# component:` and `# what:`. `scaffold.sh --component settings-merge` (run by `/shiploop:update`) gives each declared hook one entry in `.claude/settings.json` under its event, `bash "${CLAUDE_PROJECT_DIR}/scripts/lib/hub-resolve.sh" --hook scripts/hooks/<name>.sh`, so the same entry runs from the main checkout and every worktree, and removes such an entry when its file is gone. An entry the workspace wrote by hand is never touched.
+- The hook runner switches a workspace hook by the component its header names, the same way it switches the plugin's own hooks (a name outside the profile table is read from the environment, then from `workspace.sh`), and runs the workspace's file with the plugin hook contract. A hook with no `# component:` always runs.
+- `doctor` gains a "workspace hooks" section: each declared hook with its event, matcher and component, and each settings entry the registry does not own, listed as undeclared. A hook's declared component is not reported as an unread knob.
+
 ## 1.20.66 - 2026-12-18
 
 ### Added
