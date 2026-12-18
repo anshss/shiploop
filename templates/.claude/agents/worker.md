@@ -119,7 +119,7 @@ Do not escape via "needs a human" at first friction.
   CI is not a park. Failure is reported, not retried: return the honest `status` and `escalation`.
 
 ### Validation, test, "does X actually work" tickets
-Tells: `VALIDATION` or `SPIKE` in the heading, a `**Type:** Validation spike` line, "live-verify", or a
+Tells: `VALIDATION` or `SPIKE` in the heading, "live-verify", or a
 Done-when asking for PASS/FAIL from a real run. The deliverable is evidence from a real run.
 - Run it from your worktree through the real user path (the dev command, the actual UI and/or the API
   it calls, real rows, files, logs). No scripted bypass of those layers unless the ticket asks; a named

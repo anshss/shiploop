@@ -104,6 +104,20 @@ EOF
 out="$( cd "$T2" && GOVERN_WS_ROOT="$T2" GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 GOVERN_LESSON_BUDGET_CHARS=100000 bash scripts/doctor.sh 2>&1 )"
 assert_contains "$out" "1 open escalation(s) awaiting an operator answer" "6. the escalations count is reported"
 
+# ── 6b. a workspace script naming a deleted copy is listed (information); a valid reference is not ──
+T3="$(mktemp -d)"; cp -R "$T/." "$T3/"
+printf '#!/usr/bin/env bash\nsource "$ROOT/scripts/govern/lib/common.sh" 2>/dev/null || exit 0\n' > "$T3/scripts/delegate-guard.sh"
+printf '#!/usr/bin/env bash\nsource "$ROOT/scripts/govern/lib/lock.sh"\n' > "$T3/scripts/valid-ref.sh"
+( cd "$T3" && git add -A && git commit -qm refs ) >/dev/null 2>&1
+out="$( cd "$T3" && GOVERN_WS_ROOT="$T3" GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
+assert_contains "$out" "scripts/delegate-guard.sh:2 (scripts/govern/lib/common.sh) does not exist" "6b. the broken reference is listed with file:line"
+assert_contains "$out" "shiploop_resolve" "6b. the line says how to reach plugin code"
+assert_not_contains "$out" "valid-ref.sh" "6b. an existing path is not listed"
+assert_not_contains "$out" "FAIL: " "6b. it is information, not a failure"
+out="$( cd "$T" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"
+assert_not_contains "$out" "naming a deleted copy" "6b. silent when no file names a deleted copy"
+rm -rf "$T3"
+
 # ── 7. the SessionStart digest no longer prints the CLAUDE.md budget line ────────────────────────
 DIGEST=""
 for c in "$DIR/../../hooks/learnings-digest.sh"; do

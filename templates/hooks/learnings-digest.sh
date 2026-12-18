@@ -35,10 +35,9 @@ set -uo pipefail
 MAX_ENTRIES="${SHIPLOOP_LEARNINGS_MAX_ENTRIES:-3}"   # newest N entries
 MAX_LINES="${SHIPLOOP_LEARNINGS_MAX_LINES:-40}"      # hard ceiling on injected lines
 
-# The root-CLAUDE.md over-budget line this slot used to print is gone: `npm run doctor`
-# reports the budget (and the pending compression candidates) where an operator can act on it,
-# and a SessionStart line that fired every session for a month without being acted on was noise,
-# not signal. The manifest check below stays — it measures a surface nothing else measured.
+# This slot prints no root-CLAUDE.md budget line: `npm run doctor` reports the budget (and the
+# pending compression candidates) where an operator can act on it. The manifest check below
+# measures a surface nothing else measures.
 
 # --- free size-trigger: plugin manifest description surface over budget ----
 # CLAUDE.md isn't the only always-on tax: the INSTALLED PLUGIN's own manifest metadata —

@@ -43,7 +43,6 @@ self-correcting and does not clear the bar, **delete it rather than demote it**.
 | `npm run govern:trim` | Evidence-based CLAUDE.md trim: auto-move provably dead or duplicate blocks, propose the rest |
 | `npm run govern:ticket-set -- <N> <Label>` | Set one field of one ticket (value on stdin), locked, committed and pushed |
 | `npm run govern:externalize` | File open Low-severity tickets as public issues (no-op until opted in) |
-| `npm run govern:validations` | Run the governor validation suite |
 
 **Pass args and flags after the script with `--`** — `npm run worktree:new -- <slug>`,
 `npm run dev -- --only console`. npm and pnpm require the `--`; yarn classic tolerates it. Substitute
@@ -324,9 +323,7 @@ ROOT `CLAUDE.md`/`learnings.md` and in each SUB-REPO's own copies, and `govern/g
 surfaces every match for the worker to read as its own first step, before it touches anything: a
 sub-repo's own `CLAUDE.md` is never auto-loaded by a worker (its cwd at session start is the
 meta-repo worktree root), so this is the only channel that reaches it at all. Match is dir-boundary,
-either direction, same rule the flow-staleness
-heads-up already uses for `**Paths:**` entries — one convention,
-three consumers. An entry with no `**Paths:**` line is invisible to this mechanism and costs nothing;
+either direction, the one convention every `**Paths:**` consumer uses. An entry with no `**Paths:**` line is invisible to this mechanism and costs nothing;
 it still reaches a session only the way it does today (read the file, or the root `learnings.md`
 recency digest). Knobs: `GOVERN_GOTCHA_INJECT=0` (off), `GOVERN_GOTCHA_MAX` (entries per file, default
 3), `GOVERN_GOTCHA_MAX_BYTES` (total injected size, default 3000).

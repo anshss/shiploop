@@ -373,7 +373,7 @@ if [ -f "$ROOT/governor/escalations.md" ] && [ "${GOVERN_SESSION_RECONCILE:-1}" 
 fi
 
 # ── Govern config — the smoke config-check.sh used to print ──
-# Folded from scripts/govern/config-check.sh (deleted): required knobs resolve, no npm script
+# Folded from the retired config-check script: required knobs resolve, no npm script
 # or CLAUDE.md rule names a missing file, helper probes return, and the hub-default knob-drift
 # advisory. Same contract: a required knob empty or a named script missing is a FAIL; everything
 # else is advisory.
@@ -523,6 +523,31 @@ if [ -f "$MECH/lib/abilities.sh" ] && [ "${SHIPLOOP_ABILITY_HABIT:-1}" != "0" ];
       info "never used: $_path ($_kind: nothing calls it, and no session transcript shows it in use)"
     done <<< "$_never"
   fi
+fi
+
+# ── Workspace scripts that name a deleted copy ──
+# A workspace-owned file (tracked, outside queue/, governor/, *.md, .shiploop/) that names a
+# govern/, worktree/ or hooks/ path under scripts/ that the workspace no longer holds: the plugin
+# serves those files now, so the reference silently finds nothing. Information only.
+_stale=""
+while IFS= read -r _f; do
+  case "$_f" in
+    queue/*|governor/*|.shiploop/*|*.md|package.json|package-lock.json) continue ;;
+  esac
+  [ -f "$ROOT/$_f" ] || continue
+  while IFS=: read -r _ln _hit; do
+    [ -n "$_hit" ] || continue
+    _hit="${_hit%%[.,;:)\"\']}"
+    [ -e "$ROOT/$_hit" ] && continue
+    _stale="$_stale$_f:$_ln ($_hit)"$'\n'
+  done < <(command grep -noE 'scripts/(govern|worktree|hooks)/[A-Za-z0-9_./-]+' "$ROOT/$_f" 2>/dev/null || true)
+done < <(git -C "$ROOT" ls-files 2>/dev/null)
+if [ -n "$_stale" ]; then
+  section "scripts naming a deleted copy"
+  while IFS= read -r _l; do
+    [ -n "$_l" ] && info "$_l does not exist"
+  done <<< "$_stale"
+  info "the plugin serves those files: reach one through scripts/lib/hub-resolve.sh (--run <path> to run a script, or source it and call shiploop_resolve \"\$ws\" <path> to source a library)"
 fi
 
 # ── Summary ──
