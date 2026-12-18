@@ -55,15 +55,6 @@ done
 unset _slp_name
 export SHIPLOOP_PROFILE=full
 
-# Hermetic model ceiling: govern::model_clamp derives its ceiling from the model of the session that
-# is spawning the process, and this suite is routinely run BY a governor worker (or a driver session)
-# whose model is whatever the operator happened to be on. Leaving it ambient would make the sizing
-# tests assert against a moving ceiling: a haiku-driven run clamps nothing (opus is the floor of the
-# ceiling), but a run driven from a tier above opus would let a fable tier through where the fixture
-# expects it clamped. Pin it to `opus`, the same value an undetectable session falls back to, so the
-# suite behaves exactly like the fail-safe path. The ceiling's own test sets what it needs per case.
-export GOVERN_SESSION_MODEL=opus
-
 # Dispatch-path mechanisms that skip, cap or cut short a worker dispatch, forced OFF for the whole suite.
 #
 # Standing rule (narrowed 2026-12-15): rule 12's guard obligation now covers ONLY a NEW `claude` CLI

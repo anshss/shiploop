@@ -6,10 +6,8 @@
 #   1. the reader (govern::model_profile_* in lib/common.sh): no profile answers "" everywhere; an
 #      active profile answers its values; a name that is not a plain name, a missing file and an
 #      unknown key each read as unset; GOVERN_MODEL_PROFILE_DIR overrides where profiles live.
-#   2. the model ladder: with no profile the Claude ladder is unchanged; under a profile a model
-#      ranks by its position on PICKER (every family model ranks, role or not), an alias falls
-#      through to the Claude ladder, the session ceiling reads the same ladder, and a profile whose
-#      file is missing changes nothing.
+#   2. the PICKER helpers: under a profile the PICKER models come back one per line, highest
+#      first, and a PICKER entry is found by its bare id.
 #   3. dispatch-packet.sh: under a profile the packet carries `Role:`, the role comes from --role,
 #      then GOVERN_WORKER_ROLE, then worker; --model takes a PICKER model and adds a `Model: <id>`
 #      line (and a prompt that starts with it), an alias is refused with the family's models
@@ -96,30 +94,11 @@ ws_dir="$(GOVERN_WS_ROOT="$R" GOVERN_MODEL_PROFILE_DIR= bash -c '. "$1" >/dev/nu
 assert_eq "$ws_dir" "$R/scripts/lib/model-profiles" "1. with no override the workspace's scripts/lib/model-profiles is where profiles are read from"
 rm -rf "$R"
 
-# ── 2. the model ladder ────────────────────────────────────────────────────────────────────────
-unset SHIPLOOP_MODEL_PROFILE
-assert_eq "$(govern::model_rank opus)|$(govern::model_rank sonnet)|$(govern::model_rank claude-opus-5)|$(govern::model_rank 'tf-top[1m]')" "30000|20000|30500|0" \
-  "2. no profile: the Claude ladder is unchanged and a profile model does not rank"
-assert_eq "$(GOVERN_SESSION_MODEL= govern::model_ceiling)" "opus" "2. no profile: an undetectable session keeps the opus ceiling"
+# ── 2. the PICKER helpers ──────────────────────────────────────────────────────────────────────
 SHIPLOOP_MODEL_PROFILE=testfam
-r_top="$(govern::model_rank 'tf-top[1m]')"; r_mid="$(govern::model_rank tf-mid)"; r_floor="$(govern::model_rank 'tf-floor[1m]')"
-assert_eq "$([ "$r_top" -gt "$r_mid" ] && [ "$r_mid" -gt "$r_floor" ] && [ "$r_floor" -gt "$(govern::model_rank opus)" ] && echo ordered)" "ordered" \
-  "2. under a profile: top > mid > floor, and every profile tier outranks any Claude name"
-assert_eq "$(govern::model_rank TF-TOP)" "$r_top" "2. the comparison ignores case and the [1m] suffix"
-assert_eq "$(govern::model_rank sonnet)" "20000" "2. a Claude alias still falls through to the Claude ladder"
-assert_eq "$(govern::model_rank tf-unknown)" "0" "2. a model the profile does not place does not rank"
-r_spare="$(govern::model_rank tf-spare)"
-assert_eq "$([ "$r_mid" -gt "$r_spare" ] && [ "$r_spare" -gt "$r_floor" ] && echo ordered)" "ordered" \
-  "2. a family model no role runs on still ranks, by its PICKER position"
-assert_eq "$(GOVERN_SESSION_MODEL=tf-spare govern::model_ceiling)" "tf-spare" "2. a session on a model no role runs is its own ceiling, not the ladder's top"
 assert_eq "$(govern::model_profile_picker | tr '\n' ' ')" "tf-top[1m] tf-mid tf-spare tf-floor[1m] " "2. the PICKER models come back one per line, highest first"
 assert_eq "$(govern::model_profile_picker_entry TF-TOP)|$(govern::model_profile_picker_entry 'tf-floor')|$(govern::model_profile_picker_entry opus)|$(govern::model_profile_picker_entry '')" "tf-top[1m]|tf-floor[1m]||" \
   "2. a PICKER entry is found by its bare id and an alias or an empty id is none"
-assert_eq "$(GOVERN_SESSION_MODEL= govern::model_ceiling)" "tf-top[1m]" "2. an undetectable session gets the ladder's top as its ceiling"
-assert_eq "$(GOVERN_SESSION_MODEL=tf-mid govern::model_ceiling)" "tf-mid" "2. a session on the middle tier is its own ceiling"
-SHIPLOOP_MODEL_PROFILE=nosuchfile
-assert_eq "$(govern::model_rank 'tf-top[1m]')|$(GOVERN_SESSION_MODEL= govern::model_ceiling)" "0|opus" \
-  "2. a profile whose file is missing leaves the Claude ladder and the opus ceiling in place"
 unset SHIPLOOP_MODEL_PROFILE
 
 # ── the real dispatch scripts, in a real meta root (as test-dispatch-packet.sh builds one) ─────

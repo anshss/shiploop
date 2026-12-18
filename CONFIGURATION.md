@@ -272,7 +272,6 @@ operator use, and a test seam is marked as one.
 | `GOVERN_TICKET_PART` / `GOVERN_TICKET_RAW_AWK` | The ticket field labels (`**Severity:**` …) and the awk program `lib/tickets.sh` scans a queue file with; tests re-seed them to assert field placement on the wire |
 | `GOVERN_TICKET_HEADING_RE` / `GOVERN_TICKET_QUAL_RE` / `GOVERN_TICKET_GENERIC_RE` / `GOVERN_TICKET_FIELD_LABELS` | The heading, qualification and generic-block regexes, and the strict field-label list, behind `lib/tickets.sh`'s parsing |
 | `GOVERN_PR_STATE_JQ` | The jq program `lib/facts.sh` reads a PR's state with (a test seam for `gh` doubles) |
-| `GOVERN_SESSION_MODEL` / `GOVERN_SESSION_MODEL_TAIL` | Test seam over `govern::session_model`: an explicit session model, else how many transcript lines the probe may read (default 400) |
 | `GOVERN_EDP_PROBE_TIMEOUT_S` | Wall-clock bound (default 5s) on the cached `claude -p <flag> <value>` parse probe; `_GOVERN_EDP_TIMED_OUT`/`_GOVERN_EDP_SUPPORTED` report its verdict |
 | `GOVERN_INTERRUPTED_ERROR_RE` / `GOVERN_LABEL_PERM_ERROR_RE` / `GOVERN_LESSON_CROSSCUT_RE` / `GOVERN_VALIDATION_PROSE_RE` | The mechanism's own error/regex constants (mid-stream API errors, label-permission failures, cross-cutting lesson detection, validation-shaped prose); `set` at source, so an env value never overrides them |
 | `GOVERN_NA_SKIP_FILE` | Where the not-automatable counter persists (default `governor/na-skip-counts.json`) |
@@ -352,10 +351,9 @@ A launcher selects one with `SHIPLOOP_MODEL_PROFILE=<family>` (the installer bel
   role's type, carries no `model` param, and its prompt starts with the `Model: <id>` line. `--model`
   takes a `PICKER` model; an alias is refused with the family's models listed. `worker-retry` is the
   worker on its one retry, on the family's top model; `investigator-retry` is the investigator's.
-- **The ladder.** `govern::model_rank` ranks a model by its `PICKER` position, so every family model
-  ranks whether or not a role runs on it, and `govern::model_ceiling` reads the same ladder. The
-  router caps spawns on it; no shipped script launches a headless `claude`, so there is no
-  launch-model clamp to cap beyond that.
+- **The ladder.** The router caps a spawn against the profile's `PICKER` order, highest first: every
+  family model ranks whether or not a role runs on it. No shipped script launches a headless
+  `claude`, so there is no launch-model clamp to cap beyond that.
 - **The advisor is told.** `scripts/model-family-line.sh` runs at SessionStart under a profile and
   prints the family and its models, highest first, plus the operator's `/model` hint: press `s` to
   switch for this session only, because `Enter` saves the id into the user settings every launch
