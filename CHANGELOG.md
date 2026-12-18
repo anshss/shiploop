@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.75 - 2026-12-18
+
+### Changed
+
+- Contributor flow: `tools/hub-context-pre-push.sh --run-all` runs every hub-context test from a hub checkout with CI's semantics. A hub-root `CLAUDE.md` and `CONTRIBUTING.md` now say a PR does not touch `VERSION`, the manifests or `CHANGELOG.md`; the release is cut after merge.
+
 ## 1.20.74 - 2026-12-18
 
 ### Removed
