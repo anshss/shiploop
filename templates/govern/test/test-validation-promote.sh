@@ -21,7 +21,7 @@ export GOVERN_WS_ROOT="$T"
 mkdir -p "$T/queue" "$T/governor" "$T/logs/govern" 2>/dev/null || true
 
 mk_ws_stub "$T"
-export # keep this fixture's tickets.md at the sandbox root
+# tickets.md stays at the sandbox root for this fixture
 mkdir -p "$T/governor" "$T/.claude/shiploop/validation"
 source "$DIR/../lib/common.sh"   # helpers bound to the temp WS_ROOT
 ( cd "$T" && git init -q && git config user.email t@t && git config user.name t )
@@ -91,7 +91,8 @@ assert_contains "$(cat "$BK")" "validationDoc" "bookkeep records the greppable e
 # paths, reach the record's validation block; with no measured line the first evidence line is
 # what was proved; a report carrying none of them writes only date and proved ─────────────────
 mk_tickets; : > "$HIST"; rm -f "$T/.claude/shiploop/validation"/ticket-41-*
-sed -i '' 's/^\*\*Severity:\*\* Low$/**Severity:** Low\n\n**Where:** `alpha\/deploy\/restore.sh` (lines 1-9)/' "$T/queue/tickets.md"
+awk '$0 == "**Severity:** Low" && !done { print; print ""; print "**Where:** `alpha/deploy/restore.sh` (lines 1-9)"; done = 1; next } { print }' \
+  "$T/queue/tickets.md" > "$T/queue/tickets.tmp" && mv "$T/queue/tickets.tmp" "$T/queue/tickets.md"
 ( cd "$T" && git commit -qam where >/dev/null 2>&1 )
 rpt='{"status":"resolved","pr":{"repo":"alpha","number":8},"newTickets":[],"lessonPatch":null,"validation":{"ranLiveTest":true,"evidence":"table in PR","gatePassed":true,"measured":"+2.1%, n=140","validatedShas":{"alpha":"e4f5a6b","web":"00ff00"},"environment":"prod"}}'
 printf '%s' "$rpt" | GOVERN_NO_PUSH=1 bash "$BK" 41 >/dev/null 2>&1
