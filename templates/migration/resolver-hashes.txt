@@ -1,0 +1,14 @@
+# MAINTAINED INPUT of templates/migration/migrate.sh. Unlike the frozen mechanism-hashes.txt (which
+# stays untouched), this file is appended to whenever templates/lib/hub-resolve.sh changes: add the
+# sha256 of the new resolver, in the same PR, in the same `<sha256>  lib/hub-resolve.sh` line format.
+#
+# A workspace's scripts/lib/hub-resolve.sh whose bytes appear here (or in mechanism-hashes.txt) is an
+# older release, not an operator edit: the migration plans nothing for it, and /shiploop:update's
+# config-merge refreshes it. test-migrate-off-copies.sh fails when the current resolver is missing.
+#
+# v1.20.54 and v1.20.55 (same bytes)
+d3622342d0f957cd62b780f425795bced62c885378cf2a98b6850dc1619e71bc  lib/hub-resolve.sh
+# v1.20.56
+20e404dc909d48e2dc0e30820b9d03e15e00e04a853eb105c9ec5993ead18aa2  lib/hub-resolve.sh
+# v1.20.57
+7e665067db396e8974b2b8c1e2d6c352c615445bb74ff1ed2d653424289c1bb6  lib/hub-resolve.sh
