@@ -37,24 +37,35 @@ misrepresent what happened. Go run the thing first, or leave the ticket unvalida
 4. **State the evidence** in your own words: the empirical thing from the section above. Keep it
    to what you actually observed: ids, output, verdict. Multi-line evidence is fine; write it to a
    scratch file and pass `--evidence-file` instead of trying to cram it into one shell argument.
-5. **Call the script**:
+5. **Gather the structured fields** so the record can be found and weighed later. Ask when one is
+   not obvious from the session; never invent a value.
+   - `--sha <repo>=<sha>` for each sub-repo the test exercised: its `git rev-parse HEAD` at the
+     moment the test passed (repeat the flag per repo).
+   - `--env <name>`: where it ran (`prod`, `staging`, `local`).
+   - `--paths "<path> ..."`: the paths the test covered, as `<repo>/<path>` from the workspace
+     root. The ticket's `**Where:**` paths are the usual answer.
+   - `--proved "<one line>"`: the one thing the run established, e.g. `restore round-trips
+     byte-identical on prod`.
+6. **Call the script**:
    ```bash
    bash scripts/lib/hub-resolve.sh --run govern/validation-record.sh \
      --ticket <N> --title "<title>" \
      --evidence "<what you actually observed, PASS/FAIL and all>" \
      --pr <repo>#<number> \
+     --sha <repo>=<sha> --env <name> --paths "<repo>/<path> ..." --proved "<one line>" \
      --source "interactive session" --gating self
    ```
-   Repeat `--pr` for each PR. Omit it entirely when there is none yet. Cite any screenshot or log
-   file by path in the evidence: untracked files it names are copied into the tracked sink beside
-   the record (relative paths resolve against the current directory, or `--evidence-root <dir>`).
+   Repeat `--pr` and `--sha` for each one. Omit a structured flag you have no value for; the
+   record then simply carries no line for it. Cite any screenshot or log file by path in the
+   evidence: untracked files it names are copied into the tracked sink beside the record (relative
+   paths resolve against the current directory, or `--evidence-root <dir>`).
 
 `--gating self` is not optional and not a formality: it stamps the record as **self-attested**, meaning
 you asserted this evidence and nothing mechanical checked it. The resolve path passes `--gating machine`
 instead, because a structured report had to claim a real live test before the writer could be reached.
 A later reader weighs the two differently, which only works if you never claim the stronger one.
 
-6. **Report the printed path** to the operator (the script prints ONLY the repo-relative path on
+7. **Report the printed path** to the operator (the script prints ONLY the repo-relative path on
    stdout). If it says the file already existed, that means someone already recorded this ticket:
    say so rather than treating it as a failure.
 
@@ -62,3 +73,11 @@ Never clobbers a pre-existing (possibly hand-richer) summary: a second call for 
 always safe, and simply confirms the existing record. Nothing here writes to `tickets.md`; ticket
 bookkeeping (deleting a resolved ticket's block, filing a new one) is the ticket-sweep Stop hook's
 job, not this command's.
+
+## Finding a record later
+
+`npm run validation:find -- <path|word>...` lists records by covered path, each marked `current`
+(no commit since its verified sha touches those paths), `stale` (with the commits since) or
+`unstructured` (written before the fields existed: read it to judge), and records related by word.
+A `current` record proves what its `proved:` line says, in its `env:`; whether that is the claim
+you need is your call, so read it before standing in for a new run.

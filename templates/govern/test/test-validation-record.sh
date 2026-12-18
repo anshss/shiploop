@@ -156,4 +156,34 @@ assert_contains "$rec" "ok.png\` -> \`.claude/shiploop/validation/ticket-73-cont
   "8. a copy that a gitignore matches is flagged"
 rm -rf "$WT" "$OUT"
 
+# ── 9. structured fields: a fenced block after the heading, one `key: value` per line ───────────
+blk() { awk '/^```validation[[:space:]]*$/ { f = 1; next } f && /^```/ { exit } f' "$1"; }
+out9="$(bash "$VR" --ticket 60 --title "VALIDATION: restore round-trips" --evidence "PASS" --source test --gating self \
+  --sha alpha=abc1234 --sha web=00FF00 --env prod --paths "alpha/deploy/a.sh ./alpha/deploy/b/ alpha/deploy/a.sh" \
+  --paths "web/x.ts" --proved $'deploy 3045 restore\nbyte-identical' 2>/dev/null)"
+f9="$T/$out9"
+assert_contains "$(sed -n '3p' "$f9")" '```validation' "9. with a structured flag the block opens right after the heading"
+assert_eq "$(blk "$f9")" "$(printf 'date: %s\nenv: prod\nproved: deploy 3045 restore byte-identical\nsha: alpha=abc1234\nsha: web=00FF00\npaths: alpha/deploy/a.sh alpha/deploy/b web/x.ts' "$(date +%F)")" \
+  "9. the block is one key: value per line: write date, env, proved folded to one line, a sha per repo, paths deduped"
+assert_eq "$(sed -n '/^paths: /{n;p;}' "$f9")" '```' "9. the block is fenced shut right after its last line"
+assert_contains "$(cat "$f9")" "**Promoted by test.**" "9. the rest of the record is unchanged"
+
+out10="$(bash "$VR" --ticket 61 --title "no fields" --evidence "PASS" --source test --gating self 2>/dev/null)"
+assert_eq "$(blk "$T/$out10")" "" "9. without a structured flag no block is written"
+assert_not_contains "$(cat "$T/$out10")" '```validation' "9. ...and the record is the shape it had before"
+
+out11="$(bash "$VR" --ticket 62 --title "env only" --evidence "PASS" --source test --gating self --env staging 2>/dev/null)"
+assert_eq "$(blk "$T/$out11")" "$(printf 'date: %s\nenv: staging' "$(date +%F)")" "9. a partial set writes only the lines it has, with the date"
+
+bash "$VR" --ticket 63 --title x --evidence x --source s --gating self --sha novalue >/dev/null 2>&1
+assert_eq "$?" "1" "9. a --sha without <repo>=<sha> refuses"
+bash "$VR" --ticket 63 --title x --evidence x --source s --gating self --sha "alpha=zzz" >/dev/null 2>&1
+assert_eq "$?" "1" "9. a --sha whose sha is not hex refuses"
+assert_eq "$(ls "$T/.claude/shiploop/validation" | grep -c 'ticket-63-')" "0" "9. a refused record is not written"
+
+# a kept record is never rewritten: re-running with the flags leaves a pre-fields record as it was
+out12="$(bash "$VR" --ticket 61 --title "no fields" --evidence "PASS" --source test --gating self --sha alpha=abc1234 --paths alpha/x 2>/dev/null)"
+assert_eq "$out12" "$out10" "9. re-running with fields for an existing record keeps the same file"
+assert_eq "$(blk "$T/$out12")" "" "9. ...and does not retrofit the block onto it"
+
 assert_done

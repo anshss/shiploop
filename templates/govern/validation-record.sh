@@ -30,6 +30,17 @@
 #   --evidence-root    directory that relative paths cited in the evidence resolve against (default:
 #                       the caller's cwd). The resolve path passes the ticket's worktree.
 #   --print-path-only  compute and print the target path without writing anything (dry preview)
+#   --sha              a "<repo>=<sha>" pair: the commit each sub-repo stood at when the live test
+#                       passed; repeatable. Refused unless it has that shape.
+#   --env              where the live test ran, e.g. prod, staging, local
+#   --paths            the paths the live test covered, space-separated in one argument; repeatable
+#   --proved           one line: what the live test established
+#
+# STRUCTURED FIELDS: when any of --sha/--env/--paths/--proved is given, the record opens with a
+# fenced block, one `key: value` per line (date, env, proved, one `sha:` per repo, one `paths:`
+# line), so `validation-find.sh` can mark the record current or stale against HEAD later without
+# a YAML parser, and a grep finds it. `date` is always the write date. Existing records are never
+# rewritten, so one written before these flags has no block and reads as `unstructured`.
 #
 # Resolves the meta root the same way land-resolution.sh does (govern::meta_root) and writes
 # <meta-root>/.claude/shiploop/validation/ticket-<N>-<slug>.md. The slug rule is an EXACT match to
@@ -63,7 +74,8 @@ fi
 
 vr_ticket="" vr_title="" vr_evidence="" vr_evidence_file="" vr_source="" vr_gating="" vr_print_only=0
 vr_evidence_root=
-declare -a vr_prs=()
+vr_env="" vr_proved="" vr_paths=""
+declare -a vr_prs=() vr_shas=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --ticket)          vr_ticket="${2:?--ticket requires a value}"; shift 2 ;;
@@ -75,7 +87,11 @@ while [[ $# -gt 0 ]]; do
     --gating)          vr_gating="${2:?--gating requires a value}"; shift 2 ;;
     --evidence-root)   vr_evidence_root="${2:?--evidence-root requires a value}"; shift 2 ;;
     --print-path-only) vr_print_only=1; shift ;;
-    -h|--help) sed -n '2,56p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --sha)             vr_shas+=("${2:---sha requires a value}"); shift 2 ;;
+    --env)             vr_env="${2:---env requires a value}"; shift 2 ;;
+    --paths)           vr_paths+="${2:---paths requires a value}"$'\n'; shift 2 ;;
+    --proved)          vr_proved="${2:---proved requires a value}"; shift 2 ;;
+    -h|--help) sed -n '2,68p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) govern::die "validation-record.sh: unknown argument: $1 (try --help)" ;;
   esac
 done
@@ -97,6 +113,18 @@ case "${vr_gating:-}" in
   "") govern::die "validation-record.sh: --gating <machine|self> is required" ;;
   *)  govern::die "validation-record.sh: --gating must be 'machine' or 'self', got '$vr_gating'" ;;
 esac
+for vr_sha in ${vr_shas[@]+"${vr_shas[@]}"}; do
+  [[ "$vr_sha" =~ ^[A-Za-z0-9_.-]+=[0-9a-fA-F]{4,64}$ ]] \
+    || govern::die "validation-record.sh: --sha must be <repo>=<sha>, got '$vr_sha'"
+done
+
+# One `key: value` per line is the whole format, so a value that carries a newline would forge
+# another key. Fold whitespace runs to one space; an empty result contributes no line.
+vr_oneline() { tr -s '[:space:]' ' ' <<<"$1" | sed 's/^ //; s/ $//'; }
+vr_env="$(vr_oneline "$vr_env")"
+vr_proved="$(vr_oneline "$vr_proved")"
+# Covered paths: whitespace-split, `./` and a trailing `/` stripped, deduplicated, first-seen order.
+vr_paths="$(printf '%s' "$vr_paths" | tr -s '[:space:]' '\n' | sed -E 's#^\./##; s#/$##' | awk 'NF && !seen[$0]++' | paste -sd' ' -)"
 
 vr_meta_root="$(govern::meta_root)"
 vr_dir="$vr_meta_root/.claude/shiploop/validation"
@@ -233,8 +261,23 @@ case "$vr_gating" in
   self)    vr_gate_label="self-attested (a session recorded its own evidence, nothing mechanical checked it)" ;;
 esac
 
+# The structured block, empty when no structured flag was given. The fence tag is what
+# validation-find.sh keys on; the date is the write date, since a committed file's mtime says
+# nothing about when the test ran.
+vr_fields=""
+if [[ ${#vr_shas[@]} -gt 0 || -n "$vr_env" || -n "$vr_paths" || -n "$vr_proved" ]]; then
+  vr_fields="date: $(date +%F)"$'\n'
+  [[ -z "$vr_env" ]]    || vr_fields+="env: $vr_env"$'\n'
+  [[ -z "$vr_proved" ]] || vr_fields+="proved: $vr_proved"$'\n'
+  for vr_sha in "${vr_shas[@]}"; do vr_fields+="sha: $vr_sha"$'\n'; done
+  [[ -z "$vr_paths" ]]  || vr_fields+="paths: $vr_paths"$'\n'
+fi
+
 {
   printf '# Ticket #%s - %s - VALIDATION RESULT\n\n' "$vr_ticket" "$vr_title"
+  if [[ -n "$vr_fields" ]]; then
+    printf '```validation\n%s```\n\n' "$vr_fields"
+  fi
   printf '**Promoted by %s.**\n' "$vr_src_label"
   printf '**Gating: %s.**\n\n' "$vr_gate_label"
   printf 'This is the durable, git-tracked evidence summary for a validated\n' 
