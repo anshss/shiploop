@@ -11,10 +11,10 @@
 # where the d* fields are the difference from the last row of the same sessionId, null on a
 # session's first Stop (or when either side lacks the figure).
 #
-# After the row is written the hook prints the same totals as one line of added context
-# ({"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":...}}, never a block), built by
-# govern::spend_session_line, the function govern:spend --session-line calls. SHIPLOOP_SPEND_AWARENESS=0
-# prints neither the row nor the line.
+# The hook prints nothing. Claude Code answers any added context at Stop with a new model turn,
+# which re-sends the whole conversation, so a Stop line would cost a full turn on every stop. The
+# session's line is `npm run govern:spend -- --session-line`, read when wanted.
+# SHIPLOOP_SPEND_AWARENESS=0 writes no row.
 #
 # Numbers only, never blocks: an absent or malformed transcript, a missing payload field, or
 # GOVERN_SESSION_SPEND=0 exits 0 and writes nothing.
@@ -61,8 +61,5 @@ common="$SELF_ROOT/scripts/govern/lib/common.sh"
        dDurationMs: (if $p == null then null else dlt($b.durationMs; $p.durationMs) end)}' 2>/dev/null)"
   [[ "$row" == \{* ]] || exit 0
   printf '%s\n' "$row" >> "$file" 2>/dev/null || exit 0
-  line="$(govern::spend_session_line "$session_id")"
-  [[ -n "$line" ]] || exit 0
-  jq -cn --arg c "$line" '{hookSpecificOutput: {hookEventName: "Stop", additionalContext: $c}}'
 )
 exit 0
