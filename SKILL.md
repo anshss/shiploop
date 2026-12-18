@@ -71,8 +71,8 @@ Don't use when: all services deploy together (Turborepo / single repo) · sub-re
 If unsure, default to a single repo or Turborepo — meta-repo is a deliberate, opinionated choice.
 
 **N=1 is fine** — ticket queue, governor, worktrees, and lesson-accretion pay for themselves on one
-repo. Fastest first taste: `/shiploop:flows extract` on an existing repo — inventories every
-user-facing path that might break, staged for approval, nothing deployed.
+repo. Fastest first taste: `/shiploop:setup` beside an existing repo — the workspace wraps it in
+place (nothing in the repo moves) and you can dispatch a worker on it the same day.
 
 ## Operating commands (once installed)
 
@@ -85,7 +85,6 @@ Examples use `npm run` (default `ROOT_PM`); substitute `pnpm <script>` / `yarn <
 | `npm run dev:<name>` | Boot one sub-repo |
 | `npm run doctor` | Health audit: tooling, env files, ports, sub-repo presence (+ project `doctor-extra.sh`) |
 | `npm run sync` | Pull/rebase every sub-repo onto its origin `main`, pruning dead branches |
-| `npm run tail` | Tail sub-repo dev logs, interleaved and prefixed by name |
 | `npm run worktree:new -- <slug>` | Allocate a slot; create isolated worktrees on branch `<slug>` |
 | `npm run worktree:rm -- <slug>` | Clean up + remove a worktree, free its slot |
 | `npm run worktree:status` | Slot table (`-- --gc` prunes orphans) |
@@ -93,8 +92,10 @@ Examples use `npm run` (default `ROOT_PM`); substitute `pnpm <script>` / `yarn <
 | `npm run govern:status` | What is running now: active workers, their age and pending background tasks |
 | *(say "work on \<tickets\>")* | Dispatch a `worker` subagent for ticket N and pipe its JSON report onward (see Dispatch below) |
 | `npm run govern:resolve -- <N>` | Reads the worker's report from `governor/reports/<N>.json` (or JSON on stdin): awaits CI, merges, lands the resolution and deletes the queue block |
-| `npm run govern:context-budgets` | Report context budgets (lesson-cap and total-budget overage) outside a dispatch; never edits `CLAUDE.md` |
 | `npm run govern:trim` | Evidence-based CLAUDE.md compression detector alone: classifies every over-budget block, never edits the file |
+| `npm run validation:record -- <N>` | Record durable, git-tracked validation evidence for ticket N at `.claude/shiploop/validation/ticket-<N>-<slug>.md` |
+| `npm run validation:find -- <path\|word>` | List existing validation records worth reading before verifying the same thing again, and whether each still holds at HEAD |
+| `/shiploop:validated <N>` | The interactive twin of `validation:record`: you gather and state the evidence, the script writes it |
 | `npm run govern:ticket-set -- <N> <Label>` | Set one field of one ticket (value on stdin) under the queue lock, then commit and push it; the supported way to edit a ticket |
 | `npm run govern:externalize` | File open low-severity tickets as public good-first-issues and drop them from the queue (no-op until `GOVERN_EXTERNALIZE_REPO` is set) |
 | `/shiploop:compress` | Move mechanically-triggered `CLAUDE.md` rules into just-in-time rule packs (no rule is deleted) |
@@ -262,10 +263,18 @@ not reached yet) the plugin's hook stays silent so nothing fires twice. The hook
 Each hook belongs to a component of the install profile (above); the runner skips a hook whose
 component is off.
 - **SessionStart:** `learnings-digest.sh` (inject newest `learnings.md` entries, nothing if none) ·
-  `check-main-on-main.sh` (warn on drift) · `ability-habit.sh` (the first session after setup is
-  asked to offer one repeated action as a script or skill) · optional project drift check.
+  `check-main-on-main.sh` (warn on drift) · `session-reconcile.sh` (apply answered escalations and
+  regenerate `governor/pending-escalations.json`; the stale-queue warning) · `model-family-line.sh`
+  (under a model profile, print the family and its models, highest first) · `ability-habit.sh` (the
+  first session after setup is asked to offer one repeated action as a script or skill) · optional
+  project drift check.
 - **UserPromptSubmit:** `router-posture-reminder.sh` (prime delegate-heavy-work-to-a-child posture
-  once per session).
+  once per session) · `child-usage-line.sh` (a prompt carrying a `<task-notification>` from a
+  background child gets its usage line).
+- **PostToolUse (Bash|Monitor):** `bg-task-ledger.sh` (record each background launch for the wait
+  guard; subagent calls only).
+- **PostToolUse (Agent):** `child-usage-line.sh` (one usage line per child: type, model, turns,
+  tokens).
 - **PostToolUse (Bash|Edit|Write|MultiEdit):** `ability-habit.sh` (the same command run three times,
   or the same file edited six times, adds one `[ABILITY]` note per session; never blocks).
 - **PreToolUse (Read|Bash|Agent):** `router-posture-guard.sh`. Workers: it DENIES a worker spawning
@@ -281,7 +290,13 @@ component is off.
   template. A path pack whose native copy (`.claude/rules/shiploop-<pack>.md`, what a thin install
   gets) is in the workspace is left to Claude Code, which loads it when a session reads, writes or
   edits a matching file.
+- **PreToolUse (*):** `advisor-steer-guard.sh` (the steer report: one fact line per message the
+  advisor sends a worker, carrying that worker's own count; `SHIPLOOP_STEER_REPORT=0` silences it).
 - **Stop:** `ticket-sweep-reminder.sh` (reconcile tickets once per code-touching session).
+- **SubagentStop:** `agent-progress-guard.sh` (a child that stops while a background task it started
+  is still unreported is held until the task finishes) · `worker-report-capture.sh` (write the
+  worker's structured JSON report to `governor/reports/<N>.json`).
+- **TeammateIdle:** `agent-progress-guard.sh` (the same wait guard, reason to stderr).
 - **SessionEnd:** `worktree/session-end-cleanup.sh` (project cleanup, then kill this worktree's
   stack ports).
 

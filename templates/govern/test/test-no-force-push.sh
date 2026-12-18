@@ -26,8 +26,8 @@
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
-GOVERN_DIR="$(cd "$DIR/.." && pwd)"
-GOVERN_LIB_DIR="$GOVERN_DIR/lib"
+SUITE_GOVERN_DIR="$(cd "$DIR/.." && pwd)"
+GOVERN_LIB_DIR="$SUITE_GOVERN_DIR/lib"
 LIB_DIR="$(cd "$DIR/../../lib" && pwd)"
 
 # ── 1. No govern mechanism script force-pushes a shared branch ──────────────────────────────────
@@ -36,7 +36,7 @@ LIB_DIR="$(cd "$DIR/../../lib" && pwd)"
 # string literals (this very file does). Match a `git push` that forces:
 #   git push --force / -f / --force-with-lease   |   git push ... +<ref>  (forced refspec)
 shopt -s nullglob
-SCRIPTS=( "$GOVERN_DIR"/*.sh "$GOVERN_LIB_DIR"/*.sh "$LIB_DIR"/*.sh )
+SCRIPTS=( "$SUITE_GOVERN_DIR"/*.sh "$GOVERN_LIB_DIR"/*.sh "$LIB_DIR"/*.sh )
 violations=""
 for f in "${SCRIPTS[@]}"; do
   # strip comments so a comment that merely MENTIONS force-push doesn't trip the guard, then look
@@ -49,11 +49,11 @@ done
 assert_eq "$violations" "" "no govern mechanism script force-pushes (no --force / -f / --force-with-lease / +refspec)"
 
 # Also assert no script rewrites a SHARED branch via filter-repo / filter-branch.
-filter="$(grep -rnE 'filter-repo|filter-branch' "$GOVERN_DIR"/*.sh "$GOVERN_LIB_DIR"/*.sh "$LIB_DIR"/*.sh 2>/dev/null || true)"
+filter="$(grep -rnE 'filter-repo|filter-branch' "$SUITE_GOVERN_DIR"/*.sh "$GOVERN_LIB_DIR"/*.sh "$LIB_DIR"/*.sh 2>/dev/null || true)"
 assert_eq "$filter" "" "no govern script rewrites history with filter-repo / filter-branch"
 
 # ── 2. The single main-push path uses a plain ff-only `git push origin HEAD:main` ────────────────
-BOOKKEEP="$(cat "$GOVERN_DIR/land-resolution.sh")"
+BOOKKEEP="$(cat "$SUITE_GOVERN_DIR/land-resolution.sh")"
 
 assert_contains "$BOOKKEEP" "git push origin HEAD:main" "bookkeep pushes main via plain ff-only 'git push origin HEAD:main'"
 

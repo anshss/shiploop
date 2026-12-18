@@ -7,7 +7,7 @@
 #   2. land-resolution.sh exits 10 when origin rejects every push of the resolve commit
 #   3. file-ticket.sh and ticket-set.sh exit 10 when origin rejects every push, say the edit is
 #      UNPUBLISHED, and file-ticket.sh prints no ticket number
-# _GOVERN_LOCK_TIMEOUT is the test seam that shortens the 60s wait.
+# _SUITE_LOCK_TIMEOUT is the test seam that shortens the 60s wait.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -45,7 +45,7 @@ LOCK="$T/governor/.bookkeep.lock"
 bg_reap "$holder"
 for _ in $(seq 1 50); do [[ -s "$LOCK/holder" ]] && break; sleep 0.1; done
 
-out="$( cd "$T" && printf '%s' "$report" | _GOVERN_LOCK_TIMEOUT=1 GOVERN_NO_PUSH=1 bash "$BK" 60 2>&1 )"; rc=$?
+out="$( cd "$T" && printf '%s' "$report" | _SUITE_LOCK_TIMEOUT=1 GOVERN_NO_PUSH=1 bash "$BK" 60 2>&1 )"; rc=$?
 assert_eq "$([[ "$rc" -ne 0 ]] && echo refused || echo "proceeded rc=$rc")" "refused" "1. land-resolution refuses on a held lock"
 assert_contains "$out" "busy" "1. ...saying the lock is busy"
 assert_contains "$out" "held by live pid" "1. ...and naming its live holder"
@@ -54,18 +54,18 @@ assert_eq "$(git -C "$T" rev-parse HEAD)" "$HEAD0" "1. no resolve commit was mad
 assert_contains "$(cat "$T/queue/tickets.md")" "## #60" "1. the queue block is untouched"
 assert_eq "$([[ -d "$LOCK" ]] && echo held || echo released)" "held" "1. the holder's lock is left in place"
 
-out="$( printf 'body\n' | _GOVERN_LOCK_TIMEOUT=1 GOVERN_WS_ROOT="$T" GOVERN_NO_PUSH=1 bash "$FT" "a new ticket" Low 2>&1 )"; rc=$?
+out="$( printf 'body\n' | _SUITE_LOCK_TIMEOUT=1 GOVERN_WS_ROOT="$T" GOVERN_NO_PUSH=1 bash "$FT" "a new ticket" Low 2>&1 )"; rc=$?
 assert_eq "$([[ "$rc" -ne 0 ]] && echo refused || echo "proceeded rc=$rc")" "refused" "1. file-ticket refuses on a held lock"
 assert_not_contains "$(cat "$T/queue/tickets.md")" "a new ticket" "1. ...and appends nothing"
 assert_eq "$(git -C "$T" rev-parse HEAD)" "$HEAD0" "1. ...and commits nothing"
 
-out="$( printf 'a new where\n' | _GOVERN_LOCK_TIMEOUT=1 GOVERN_WS_ROOT="$T" GOVERN_NO_PUSH=1 bash "$TS" 60 Where 2>&1 )"; rc=$?
+out="$( printf 'a new where\n' | _SUITE_LOCK_TIMEOUT=1 GOVERN_WS_ROOT="$T" GOVERN_NO_PUSH=1 bash "$TS" 60 Where 2>&1 )"; rc=$?
 assert_eq "$([[ "$rc" -ne 0 ]] && echo refused || echo "proceeded rc=$rc")" "refused" "1. ticket-set refuses on a held lock"
 assert_contains "$out" "busy" "1. ...saying the lock is busy"
 assert_not_contains "$(cat "$T/queue/tickets.md")" "a new where" "1. ...and writes nothing"
 assert_eq "$(git -C "$T" rev-parse HEAD)" "$HEAD0" "1. ...and commits nothing"
 
-n="$( source "$DIR/../lib/common.sh"; set +e; _GOVERN_LOCK_TIMEOUT=1 govern::next_ticket_number "$T/queue/tickets.md" 2>/dev/null; echo "rc=$?" )"
+n="$( source "$DIR/../lib/common.sh"; set +e; _SUITE_LOCK_TIMEOUT=1 govern::next_ticket_number "$T/queue/tickets.md" 2>/dev/null; echo "rc=$?" )"
 assert_eq "$n" "rc=1" "1. next_ticket_number prints no number and returns 1 on a held lock"
 
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null

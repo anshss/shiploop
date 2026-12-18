@@ -77,7 +77,7 @@ TIX
 HIST="$T/governor/ticket-history.jsonl"
 report='{"status":"resolved","pr":{"repo":"alpha","number":901,"url":"http://pr/1"},"prs":[],"lessonPatch":null,"newTickets":[],"migration":{"needed":true,"destructive":false,"name":"20260623_add_index","note":"CREATE INDEX"}}'
 
-# There is no GOVERN_MIGRATE_CMD anymore: any needed migration on a non-local-first repo refuses
+# There is no apply path: any needed migration on a non-local-first repo refuses
 # with the ONE message (apply by hand, re-run with --no-merge), parks, and never lands — even
 # though the PR itself was merged by the stub above.
 : > "$LANDED"

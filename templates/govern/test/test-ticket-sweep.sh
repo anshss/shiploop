@@ -99,6 +99,45 @@ agent_line 'Resolve #99. Read your packet at /x/.dispatch-packet.md first and fo
 printf '{"status":"resolved"}' > "$T/main/governor/reports/99.json"
 assert_eq "$(sweep "$T" s5e "$TR")" "" "a shiploop:investigator spawn is not a worker (negative control)"
 
+# ── 5f. A resolve for #9871 still running withholds the resolved-report fact; once the resolve has
+#       ended without landing the ticket, the fact is reported. Two running forms: a live
+#       resolve-ticket.sh process (a background `govern:resolve` start carries its result at once,
+#       so only the process finds it), and a foreground call the transcript shows with no result yet.
+fakebin="$T/fakebin"; mkdir -p "$fakebin"
+printf '#!/usr/bin/env bash\nsleep 30\n' > "$fakebin/resolve-ticket.sh"
+chmod +x "$fakebin/resolve-ticket.sh"
+T="$(mk_main)"; TR="$T/tr.jsonl"
+printf '\n## #9871 — stale\n' >> "$T/main/queue/tickets.md"
+agent_line 'Resolve #9871. Read your packet at /x/.dispatch-packet.md first and follow it.' > "$TR"
+{ python3 -c 'import json; print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","id":"res1","name":"Bash","input":{"command":"npm run govern:resolve -- 9871"}}]}}))'
+  python3 -c 'import json; print(json.dumps({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"res1","content":"background task started"}]}}))'
+} >> "$TR"
+assert_contains "$(sweep "$T" s5f "$TR")" 'ran govern:resolve' "the resolve fact is reported at the first Stop"
+# the worker lands its report while the background resolve waits on CI: the next Stop stays silent
+# about #9871.
+printf '{"status":"resolved"}' > "$T/main/governor/reports/9871.json"
+bash "$fakebin/resolve-ticket.sh" 9871 & bgpid=$!
+bg_reap "$bgpid"
+assert_eq "$(sweep "$T" s5f "$TR")" "" "a live resolve-ticket.sh 9871 withholds the fact"
+# the resolve has ended without landing: the next Stop reports the ticket.
+kill "$bgpid" 2>/dev/null || true
+wait "$bgpid" 2>/dev/null || true
+assert_contains "$(sweep "$T" s5f "$TR")" '#9871: worker reported resolved' "once the resolve has ended without landing #9871, the fact is reported"
+
+# the transcript form: a foreground call with no result yet also withholds it.
+T="$(mk_main)"; TR="$T/tr.jsonl"
+printf '\n## #9871 — stale\n' >> "$T/main/queue/tickets.md"
+agent_line 'Resolve #9871. Read your packet at /x/.dispatch-packet.md first and follow it.' > "$TR"
+printf '{"status":"resolved"}' > "$T/main/governor/reports/9871.json"
+{ python3 -c 'import json; print(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","id":"res2","name":"Bash","input":{"command":"npm run govern:resolve -- 9871"}}]}}))'
+  python3 -c 'import json; print(json.dumps({"type":"user","message":{"role":"user","content":"Stop hook feedback:\nTicket facts this session: ran govern:resolve. Check queue/tickets.md matches."}}))'
+} >> "$TR"
+out="$(sweep "$T" s5g "$TR")"
+assert_not_contains "$out" '#9871: worker reported resolved' "a govern:resolve call with no result yet withholds the fact"
+assert_eq "$out" "" "...and nothing else fires either (the resolve fact is already reported)"
+python3 -c 'import json; print(json.dumps({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"res2","content":"exit 3"}]}}))' >> "$TR"
+assert_contains "$(sweep "$T" s5g "$TR")" '#9871: worker reported resolved' "the resolve result arriving without landing reports the fact"
+
 # ── 6. stop_hook_active, GOVERN_RUN and a missing transcript all stay silent.
 T="$(mk_main)"; TR="$T/tr.jsonl"; bash_line 'scripts/govern/file-ticket.sh x Low' > "$TR"
 out="$(printf '{"session_id":"s6","cwd":"%s/wt","transcript_path":"%s","stop_hook_active":true}' "$T" "$TR" | env META_ROOT="$T/main" bash "$SWEEP" 2>/dev/null)"

@@ -27,7 +27,7 @@ HOOK="$DIR/../../githooks/pre-push"
 [ -x "$HOOK" ] || HOOK="$DIR/../../../.githooks/pre-push"
 [ -x "$HOOK" ] || { echo "SKIP: pre-push hook not found/executable"; exit 0; }
 
-# run_hook GOVERN_RUN_VALUE REMOTEREF  -> sets $rc and $err (stderr)
+# run_hook GOVERN_RUN REMOTEREF  -> sets $rc and $err (stderr)
 run_hook() {
   local gr="$1" remoteref="$2" line
   line="refs/heads/local abc123 $remoteref def456"

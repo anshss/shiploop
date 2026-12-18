@@ -34,7 +34,6 @@ self-correcting and does not clear the bar, **delete it rather than demote it**.
 | `npm run dev:<name>` | Boot one sub-repo |
 | `npm run doctor` | Health audit: tooling, env, ports, repo presence |
 | `npm run sync` | Pull/rebase every sub-repo onto its origin `main`, pruning dead branches |
-| `npm run tail` | Tail sub-repo dev logs, interleaved and prefixed by name |
 | `npm run worktree:new -- <slug>` | Allocate a slot; create isolated worktrees on branch `<slug>` |
 | `npm run worktree:rm -- <slug>` | Clean up + remove a worktree, free its slot |
 | `npm run worktree:status` | List allocated worktree slots |

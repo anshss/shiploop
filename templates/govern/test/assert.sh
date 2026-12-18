@@ -6,11 +6,11 @@ ASSERT_FAILS=0
 # Ambient GOVERN_* names as they arrived from the PARENT environment, snapshotted
 # before this file exports anything of its own. The sweep at the bottom of the file
 # unsets the ones this file does not pin itself, so a run is identical inside and
-# outside a live governor session. Guarded on GOVERN_SANDBOX_SWEPT so a second
+# outside a live governor session. Guarded on SUITE_SANDBOX_SWEPT so a second
 # source never re-sweeps away a knob the test opted back in after the first source.
-if [[ -z "${GOVERN_SANDBOX_SWEPT:-}" ]]; then
-  GOVERN_SANDBOX_AMBIENT="$(env | sed -n 's/^\(GOVERN_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u)"
-  GOVERN_SANDBOX_AMBIENT_META_ROOT="${META_ROOT+set}"
+if [[ -z "${SUITE_SANDBOX_SWEPT:-}" ]]; then
+  SUITE_SANDBOX_AMBIENT="$(env | sed -n 's/^\(GOVERN_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u)"
+  SUITE_SANDBOX_AMBIENT_META_ROOT="${META_ROOT+set}"
 fi
 
 # ── Layout resolver ──────────────────────────────────────────────────────────
@@ -173,7 +173,7 @@ EOF
 # runs it after the reap, so set the test's own trap BEFORE the first bg_reap
 # call; a trap installed later replaces the chain (re-arm by calling bg_reap
 # again, or call bg_kill_all from the new trap).
-GOVERN_TEST_BG_PIDS=()
+SUITE_BG_PIDS=()
 bg_reap_one() { # <pid> reap one recorded fixture's subtree
   local pid="$1" i=0
   [[ "$pid" =~ ^[0-9]+$ ]] || return 0
@@ -195,7 +195,7 @@ bg_kill_all() { # reap every recorded pid's whole subtree
   local p had_e=0 had_u=0
   case $- in *e*) had_e=1 ;; esac
   case $- in *u*) had_u=1 ;; esac
-  [[ "${#GOVERN_TEST_BG_PIDS[@]}" -gt 0 ]] || return 0
+  [[ "${#SUITE_BG_PIDS[@]}" -gt 0 ]] || return 0
   if ! command -v govern::kill_tree >/dev/null 2>&1; then
     # common.sh sources scripts/lib/workspace.sh from the workspace root at source
     # time, so a test that never seeded a stub (or ran inside a real workspace)
@@ -218,15 +218,15 @@ bg_kill_all() { # reap every recorded pid's whole subtree
     [[ "$had_e" == 1 ]] || set +e
     [[ "$had_u" == 1 ]] || set +u
   fi
-  for p in ${GOVERN_TEST_BG_PIDS[@]+"${GOVERN_TEST_BG_PIDS[@]}"}; do
+  for p in ${SUITE_BG_PIDS[@]+"${SUITE_BG_PIDS[@]}"}; do
     bg_reap_one "$p"
   done
-  GOVERN_TEST_BG_PIDS=()
+  SUITE_BG_PIDS=()
   return 0
 }
 govern_bg_exit() { # chained EXIT trap: reap recorded fixtures, then the test's own trap
   bg_kill_all
-  if [[ -n "${GOVERN_BG_PREV_EXIT_CMD:-}" ]]; then eval "$GOVERN_BG_PREV_EXIT_CMD"; fi
+  if [[ -n "${SUITE_BG_PREV_EXIT_CMD:-}" ]]; then eval "$SUITE_BG_PREV_EXIT_CMD"; fi
 }
 bg_reap() { # pid... call right after `cmd &` with "$!"
   local p spec
@@ -236,18 +236,18 @@ bg_reap() { # pid... call right after `cmd &` with "$!"
     # the recorded pids when the SUBSHELL exits, killing live fixtures. Refuse.
     return 0
   fi
-  for p in "$@"; do GOVERN_TEST_BG_PIDS+=("$p"); done
+  for p in "$@"; do SUITE_BG_PIDS+=("$p"); done
   spec="$(trap -p EXIT)"
   if [[ "$spec" == "trap -- 'govern_bg_exit' EXIT" ]]; then return 0; fi
-  GOVERN_BG_PREV_EXIT_CMD=""
+  SUITE_BG_PREV_EXIT_CMD=""
   if [[ -n "$spec" ]]; then
     # `trap -p` prints `trap -- '<command>' EXIT`; peel the frame so what remains
     # is the bare command text, ready for eval. A trap whose own text contains
     # single quotes would need the escapes preserved instead; none in this suite.
-    GOVERN_BG_PREV_EXIT_CMD="${spec#trap -- }"
-    GOVERN_BG_PREV_EXIT_CMD="${GOVERN_BG_PREV_EXIT_CMD% EXIT}"
-    GOVERN_BG_PREV_EXIT_CMD="${GOVERN_BG_PREV_EXIT_CMD#\'}"
-    GOVERN_BG_PREV_EXIT_CMD="${GOVERN_BG_PREV_EXIT_CMD%\'}"
+    SUITE_BG_PREV_EXIT_CMD="${spec#trap -- }"
+    SUITE_BG_PREV_EXIT_CMD="${SUITE_BG_PREV_EXIT_CMD% EXIT}"
+    SUITE_BG_PREV_EXIT_CMD="${SUITE_BG_PREV_EXIT_CMD#\'}"
+    SUITE_BG_PREV_EXIT_CMD="${SUITE_BG_PREV_EXIT_CMD%\'}"
   fi
   trap 'govern_bg_exit' EXIT
   return 0
@@ -285,45 +285,45 @@ assert_not_contains() { # haystack needle message
 #   govern_sandbox_off  # reason: this test drives the real host X
 # The sandbox is additive: tests that never think about it keep passing, they
 # just stop seeing each other's residue.
-GOVERN_SANDBOX_REAL_HOME="${HOME}"
-GOVERN_SANDBOX_REAL_TMPDIR="${TMPDIR:-}"
-GOVERN_SANDBOX_REAL_GIT_CONFIG_GLOBAL="${GIT_CONFIG_GLOBAL:-}"
-GOVERN_SANDBOX_REAL_GIT_CONFIG_SYSTEM="${GIT_CONFIG_SYSTEM:-}"
-GOVERN_SANDBOX_REAL_GIT_CONFIG_NOSYSTEM="${GIT_CONFIG_NOSYSTEM:-}"
-GOVERN_SANDBOX_ROOT=""
-if [[ "${GOVERN_SANDBOX:-1}" != "0" && -z "${GOVERN_SANDBOX_ROOT:-}" ]]; then
+SUITE_SANDBOX_REAL_HOME="${HOME}"
+SUITE_SANDBOX_REAL_TMPDIR="${TMPDIR:-}"
+SUITE_SANDBOX_REAL_GIT_CONFIG_GLOBAL="${GIT_CONFIG_GLOBAL:-}"
+SUITE_SANDBOX_REAL_GIT_CONFIG_SYSTEM="${GIT_CONFIG_SYSTEM:-}"
+SUITE_SANDBOX_REAL_GIT_CONFIG_NOSYSTEM="${GIT_CONFIG_NOSYSTEM:-}"
+SUITE_SANDBOX_ROOT=""
+if [[ "${SUITE_SANDBOX:-1}" != "0" && -z "${SUITE_SANDBOX_ROOT:-}" ]]; then
   # Normalize the trailing slash (macOS's TMPDIR ends in one): a doubled slash in
   # the sandbox root leaks into every path a mechanism resolves from TMPDIR, and
   # mechanisms that canonicalize then disagree with tests that compare verbatim.
-  _sbx_tmpbase="${GOVERN_SANDBOX_REAL_TMPDIR:-/tmp}"
-  GOVERN_SANDBOX_ROOT="$(mktemp -d "${_sbx_tmpbase%/}/govern-sandbox.XXXXXXXX")"
+  _sbx_tmpbase="${SUITE_SANDBOX_REAL_TMPDIR:-/tmp}"
+  SUITE_SANDBOX_ROOT="$(mktemp -d "${_sbx_tmpbase%/}/govern-sandbox.XXXXXXXX")"
   unset _sbx_tmpbase
-  mkdir -p "$GOVERN_SANDBOX_ROOT/home" "$GOVERN_SANDBOX_ROOT/tmp"
+  mkdir -p "$SUITE_SANDBOX_ROOT/home" "$SUITE_SANDBOX_ROOT/tmp"
   # The canary: a dotfile inside the private HOME whose ONLY copy carries the
   # sandbox root as its token. Reading it anywhere proves which HOME answered.
-  printf '%s\n' "$GOVERN_SANDBOX_ROOT" > "$GOVERN_SANDBOX_ROOT/home/.govern-sandbox-canary"
+  printf '%s\n' "$SUITE_SANDBOX_ROOT" > "$SUITE_SANDBOX_ROOT/home/.govern-sandbox-canary"
   # Pin the branch name every fixture in this suite assumes: the host operator's
   # global gitconfig may or may not set init.defaultBranch, and a fixture inited
   # on master while its assertions say main is exactly the class of hidden host
   # dependency the sandbox exists to remove.
-  printf '[init]\n\tdefaultBranch = main\n' > "$GOVERN_SANDBOX_ROOT/home/.gitconfig"
-  HOME="$GOVERN_SANDBOX_ROOT/home"; export HOME
-  TMPDIR="$GOVERN_SANDBOX_ROOT/tmp"; export TMPDIR
-  GIT_CONFIG_GLOBAL="$GOVERN_SANDBOX_ROOT/home/.gitconfig"; export GIT_CONFIG_GLOBAL
-  GIT_CONFIG_SYSTEM="$GOVERN_SANDBOX_ROOT/home/.gitconfig-system"; export GIT_CONFIG_SYSTEM
+  printf '[init]\n\tdefaultBranch = main\n' > "$SUITE_SANDBOX_ROOT/home/.gitconfig"
+  HOME="$SUITE_SANDBOX_ROOT/home"; export HOME
+  TMPDIR="$SUITE_SANDBOX_ROOT/tmp"; export TMPDIR
+  GIT_CONFIG_GLOBAL="$SUITE_SANDBOX_ROOT/home/.gitconfig"; export GIT_CONFIG_GLOBAL
+  GIT_CONFIG_SYSTEM="$SUITE_SANDBOX_ROOT/home/.gitconfig-system"; export GIT_CONFIG_SYSTEM
   GIT_CONFIG_NOSYSTEM=1; export GIT_CONFIG_NOSYSTEM
   # BSD mktemp (macOS) ignores TMPDIR entirely and always lands in the shared
   # per-user temp dir, so a bare `mktemp` inside a mechanism script would write
   # cross-test residue the private TMPDIR cannot contain. Shim it: a no-template
   # call gets a template inside the sandbox TMPDIR, everything else passes
   # through verbatim. Tests that prepend their own stub dirs keep winning.
-  GOVERN_SANDBOX_REAL_PATH="$PATH"
-  GOVERN_SANDBOX_REAL_MKTEMP="$(command -v mktemp || command -v /usr/bin/mktemp)"
-  mkdir -p "$GOVERN_SANDBOX_ROOT/bin"
+  SUITE_SANDBOX_REAL_PATH="$PATH"
+  SUITE_SANDBOX_REAL_MKTEMP="$(command -v mktemp || command -v /usr/bin/mktemp)"
+  mkdir -p "$SUITE_SANDBOX_ROOT/bin"
   # Quoted heredoc on purpose: every $ below must reach the shim literally, and
   # the real mktemp path is spliced in by sed (a placeholder, not an unquoted
   # heredoc, so no expansion surprises in the shim's own array arithmetic).
-  cat > "$GOVERN_SANDBOX_ROOT/bin/mktemp" <<'EOF'
+  cat > "$SUITE_SANDBOX_ROOT/bin/mktemp" <<'EOF'
 #!/usr/bin/env bash
 # Sandbox mktemp shim: BSD mktemp ignores the TMPDIR variable, so a bare call
 # would land in the shared per-user temp dir instead of this test's sandbox. A
@@ -341,13 +341,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ -z "$tpl" ]; then args+=("${TMPDIR:-/tmp}/tmp.XXXXXXXXXX"); fi
-exec __GOVERN_REAL_MKTEMP__ ${args[@]+"${args[@]}"}
+exec __SUITE_REAL_MKTEMP__ ${args[@]+"${args[@]}"}
 EOF
-  sed "s|__GOVERN_REAL_MKTEMP__|$GOVERN_SANDBOX_REAL_MKTEMP|" \
-    "$GOVERN_SANDBOX_ROOT/bin/mktemp" > "$GOVERN_SANDBOX_ROOT/bin/mktemp.2"
-  mv "$GOVERN_SANDBOX_ROOT/bin/mktemp.2" "$GOVERN_SANDBOX_ROOT/bin/mktemp"
-  chmod +x "$GOVERN_SANDBOX_ROOT/bin/mktemp"
-  PATH="$GOVERN_SANDBOX_ROOT/bin:$PATH"; export PATH
+  sed "s|__SUITE_REAL_MKTEMP__|$SUITE_SANDBOX_REAL_MKTEMP|" \
+    "$SUITE_SANDBOX_ROOT/bin/mktemp" > "$SUITE_SANDBOX_ROOT/bin/mktemp.2"
+  mv "$SUITE_SANDBOX_ROOT/bin/mktemp.2" "$SUITE_SANDBOX_ROOT/bin/mktemp"
+  chmod +x "$SUITE_SANDBOX_ROOT/bin/mktemp"
+  PATH="$SUITE_SANDBOX_ROOT/bin:$PATH"; export PATH
   # Drop the sandbox tree on ANY exit path, not just assert_done: a test that
   # exits 77 (hub-context skip) or dies mid-body must not leave the tree behind.
   # assert_done re-arms this as a chain that runs AFTER the test's own cleanup.
@@ -356,10 +356,10 @@ fi
 
 govern_sandbox_verify() { # -> FAIL lines for any breach; nonzero when breached
   local bad=0 hit tok
-  tok="$(cat "$GOVERN_SANDBOX_ROOT/home/.govern-sandbox-canary" 2>/dev/null || true)"
-  if [[ "$tok" != "$GOVERN_SANDBOX_ROOT" ]]; then
+  tok="$(cat "$SUITE_SANDBOX_ROOT/home/.govern-sandbox-canary" 2>/dev/null || true)"
+  if [[ "$tok" != "$SUITE_SANDBOX_ROOT" ]]; then
     printf 'FAIL - sandbox canary missing or rewritten in the private HOME (%s)\n' \
-      "$GOVERN_SANDBOX_ROOT/home/.govern-sandbox-canary"
+      "$SUITE_SANDBOX_ROOT/home/.govern-sandbox-canary"
     bad=1
   fi
   # An escape is any file the test dropped OUTSIDE its sandbox carrying the
@@ -371,8 +371,8 @@ govern_sandbox_verify() { # -> FAIL lines for any breach; nonzero when breached
     [[ -n "$hit" ]] || continue
     printf 'FAIL - test escaped its sandbox: wrote %s outside it\n' "$hit"
     bad=1
-  done < <(find "$GOVERN_SANDBOX_REAL_HOME" /private/tmp /tmp \
-             ${GOVERN_SANDBOX_REAL_TMPDIR:+"$GOVERN_SANDBOX_REAL_TMPDIR"} \
+  done < <(find "$SUITE_SANDBOX_REAL_HOME" /private/tmp /tmp \
+             ${SUITE_SANDBOX_REAL_TMPDIR:+"$SUITE_SANDBOX_REAL_TMPDIR"} \
              -maxdepth 1 -name 'govern-sandbox-escape-*' 2>/dev/null)
   return "$bad"
 }
@@ -382,50 +382,50 @@ govern_sandbox_drop() { # remove the sandbox tree. Deliberately does NOT touch t
   # in their own EXIT traps, and that late code still reads sandbox paths, so a
   # mid-test restore of $TMPDIR here turned a test's own `rm -rf "$TMPDIR"` trap
   # into a wipe of the HOST temp dir. Restoration is the opt-out's job only.
-  [[ -n "${GOVERN_SANDBOX_ROOT:-}" ]] || return 0
+  [[ -n "${SUITE_SANDBOX_ROOT:-}" ]] || return 0
   # `command rm`: a test may shadow rm with a logging wrapper (test-lock-vanished
   # does); the drop must never route through it.
-  command rm -rf "$GOVERN_SANDBOX_ROOT"
-  GOVERN_SANDBOX_ROOT=""
+  command rm -rf "$SUITE_SANDBOX_ROOT"
+  SUITE_SANDBOX_ROOT=""
   return 0
 }
 
 govern_sandbox_off() { # opt out: drop the sandbox and restore host behavior. Call
   # right after sourcing assert.sh with a named one-line reason in the comment.
   govern_sandbox_drop
-  PATH="$GOVERN_SANDBOX_REAL_PATH"; export PATH
-  HOME="$GOVERN_SANDBOX_REAL_HOME"; export HOME
-  if [[ -n "$GOVERN_SANDBOX_REAL_TMPDIR" ]]; then TMPDIR="$GOVERN_SANDBOX_REAL_TMPDIR"; export TMPDIR; else unset TMPDIR; fi
-  if [[ -n "$GOVERN_SANDBOX_REAL_GIT_CONFIG_GLOBAL" ]]; then GIT_CONFIG_GLOBAL="$GOVERN_SANDBOX_REAL_GIT_CONFIG_GLOBAL"; export GIT_CONFIG_GLOBAL; else unset GIT_CONFIG_GLOBAL 2>/dev/null || true; fi
-  if [[ -n "$GOVERN_SANDBOX_REAL_GIT_CONFIG_SYSTEM" ]]; then GIT_CONFIG_SYSTEM="$GOVERN_SANDBOX_REAL_GIT_CONFIG_SYSTEM"; export GIT_CONFIG_SYSTEM; else unset GIT_CONFIG_SYSTEM 2>/dev/null || true; fi
-  if [[ -n "$GOVERN_SANDBOX_REAL_GIT_CONFIG_NOSYSTEM" ]]; then GIT_CONFIG_NOSYSTEM="$GOVERN_SANDBOX_REAL_GIT_CONFIG_NOSYSTEM"; export GIT_CONFIG_NOSYSTEM; else unset GIT_CONFIG_NOSYSTEM 2>/dev/null || true; fi
+  PATH="$SUITE_SANDBOX_REAL_PATH"; export PATH
+  HOME="$SUITE_SANDBOX_REAL_HOME"; export HOME
+  if [[ -n "$SUITE_SANDBOX_REAL_TMPDIR" ]]; then TMPDIR="$SUITE_SANDBOX_REAL_TMPDIR"; export TMPDIR; else unset TMPDIR; fi
+  if [[ -n "$SUITE_SANDBOX_REAL_GIT_CONFIG_GLOBAL" ]]; then GIT_CONFIG_GLOBAL="$SUITE_SANDBOX_REAL_GIT_CONFIG_GLOBAL"; export GIT_CONFIG_GLOBAL; else unset GIT_CONFIG_GLOBAL 2>/dev/null || true; fi
+  if [[ -n "$SUITE_SANDBOX_REAL_GIT_CONFIG_SYSTEM" ]]; then GIT_CONFIG_SYSTEM="$SUITE_SANDBOX_REAL_GIT_CONFIG_SYSTEM"; export GIT_CONFIG_SYSTEM; else unset GIT_CONFIG_SYSTEM 2>/dev/null || true; fi
+  if [[ -n "$SUITE_SANDBOX_REAL_GIT_CONFIG_NOSYSTEM" ]]; then GIT_CONFIG_NOSYSTEM="$SUITE_SANDBOX_REAL_GIT_CONFIG_NOSYSTEM"; export GIT_CONFIG_NOSYSTEM; else unset GIT_CONFIG_NOSYSTEM 2>/dev/null || true; fi
   return 0
 }
 
 # Final EXIT chain: run whatever EXIT trap the test had in place (its own fixture
 # cleanup, the bg-reap chain), THEN drop the sandbox. Same peel bg_reap uses.
 govern_sandbox_exit() {
-  if [[ -n "${GOVERN_SANDBOX_PREV_EXIT_CMD:-}" ]]; then eval "$GOVERN_SANDBOX_PREV_EXIT_CMD"; fi
+  if [[ -n "${SUITE_SANDBOX_PREV_EXIT_CMD:-}" ]]; then eval "$SUITE_SANDBOX_PREV_EXIT_CMD"; fi
   govern_sandbox_drop
 }
 
 assert_done() {
-  if [[ -n "${GOVERN_SANDBOX_ROOT:-}" ]] && ! govern_sandbox_verify; then
+  if [[ -n "${SUITE_SANDBOX_ROOT:-}" ]] && ! govern_sandbox_verify; then
     ASSERT_FAILS=$((ASSERT_FAILS + 1))
   fi
   # Wrap the current EXIT trap so the sandbox drops AFTER the test's own cleanup
   # (which still reads sandbox paths), not before it. The source-armed
   # govern_sandbox_drop trap is replaced by this chain; a test that later swaps
   # the trap for its own simply loses the drop and leaks the (small) tree.
-  if [[ -n "${GOVERN_SANDBOX_ROOT:-}" ]]; then
+  if [[ -n "${SUITE_SANDBOX_ROOT:-}" ]]; then
     local __spec
     __spec="$(trap -p EXIT)"
-    GOVERN_SANDBOX_PREV_EXIT_CMD=""
+    SUITE_SANDBOX_PREV_EXIT_CMD=""
     if [[ "$__spec" == trap\ --\ * ]]; then
-      GOVERN_SANDBOX_PREV_EXIT_CMD="${__spec#trap -- }"
-      GOVERN_SANDBOX_PREV_EXIT_CMD="${GOVERN_SANDBOX_PREV_EXIT_CMD% EXIT}"
-      GOVERN_SANDBOX_PREV_EXIT_CMD="${GOVERN_SANDBOX_PREV_EXIT_CMD#\'}"
-      GOVERN_SANDBOX_PREV_EXIT_CMD="${GOVERN_SANDBOX_PREV_EXIT_CMD%\'}"
+      SUITE_SANDBOX_PREV_EXIT_CMD="${__spec#trap -- }"
+      SUITE_SANDBOX_PREV_EXIT_CMD="${SUITE_SANDBOX_PREV_EXIT_CMD% EXIT}"
+      SUITE_SANDBOX_PREV_EXIT_CMD="${SUITE_SANDBOX_PREV_EXIT_CMD#\'}"
+      SUITE_SANDBOX_PREV_EXIT_CMD="${SUITE_SANDBOX_PREV_EXIT_CMD%\'}"
     fi
     trap 'govern_sandbox_exit' EXIT
   fi
@@ -435,11 +435,11 @@ assert_done() {
 
 # Sweep ambient GOVERN_* knobs this file does not pin: the pins above are the
 # suite defaults, and a live governor session's exported knobs (GOVERN_ALLOW_CONCURRENT,
-# GOVERN_WORKER_TIMEOUT, ...) must not perturb a run from
+# GOVERN_VERIFY_FILTER, ...) must not perturb a run from
 # inside one. The sandbox control knob is excluded so a caller may still pass
-# GOVERN_SANDBOX=0 through the environment. Runs once per process, first source only.
-if [[ -z "${GOVERN_SANDBOX_SWEPT:-}" ]]; then
-  if [[ -n "${GOVERN_SANDBOX_AMBIENT:-}" ]]; then
+# SUITE_SANDBOX=0 through the environment. Runs once per process, first source only.
+if [[ -z "${SUITE_SANDBOX_SWEPT:-}" ]]; then
+  if [[ -n "${SUITE_SANDBOX_AMBIENT:-}" ]]; then
     # The pinned set is derived from THIS file's own column-0 `export GOVERN_*`
     # lines, never from the current environment: a knob the test process itself
     # was launched with must stay unsettable-by-inheritance, while a pin this
@@ -450,27 +450,27 @@ if [[ -z "${GOVERN_SANDBOX_SWEPT:-}" ]]; then
     # automatically; nothing to maintain twice.
     _gov_pinned="$(sed -n 's/^export \(.*\)$/\1/p' "${BASH_SOURCE[0]}" \
       | grep -oE 'GOVERN_[A-Za-z0-9_]+' | sort -u || true)"
-    GOVERN_SANDBOX_PINNED=" $(printf '%s\n' "$_gov_pinned" | tr '\n' ' ') "
+    SUITE_SANDBOX_PINNED=" $(printf '%s\n' "$_gov_pinned" | tr '\n' ' ') "
     unset _gov_pinned
-    for _g in ${GOVERN_SANDBOX_AMBIENT}; do
+    for _g in ${SUITE_SANDBOX_AMBIENT}; do
       # The sandbox's own control knobs are never swept (a caller may pass
-      # GOVERN_SANDBOX=0 through the environment to skip arming).
-      case "$_g" in GOVERN_SANDBOX|GOVERN_SANDBOX_SWEPT) continue ;; esac
-      case "$GOVERN_SANDBOX_PINNED" in *" $_g "*) continue ;; esac
+      # SUITE_SANDBOX=0 through the environment to skip arming).
+      case "$_g" in SUITE_SANDBOX|SUITE_SANDBOX_SWEPT) continue ;; esac
+      case "$SUITE_SANDBOX_PINNED" in *" $_g "*) continue ;; esac
       unset "$_g"
     done
-    unset GOVERN_SANDBOX_PINNED
+    unset SUITE_SANDBOX_PINNED
   fi
-  unset GOVERN_SANDBOX_AMBIENT
+  unset SUITE_SANDBOX_AMBIENT
   # META_ROOT is the one non-GOVERN export a govern session leaks into a suite
   # run: lib/common.sh pins it for its own children at source time, and a value
   # inherited past that resolves a fixture workspace's `META_ROOT="${META_ROOT:-$T}"`
   # default against the OUTER workspace, sending probe lookups and pending-sync
   # markers outside the fixture. Swept like the GOVERN_ names; the mechanisms
   # that need it export it themselves.
-  if [[ -n "${GOVERN_SANDBOX_AMBIENT_META_ROOT:-}" ]]; then
+  if [[ -n "${SUITE_SANDBOX_AMBIENT_META_ROOT:-}" ]]; then
     unset META_ROOT
   fi
-  unset GOVERN_SANDBOX_AMBIENT_META_ROOT
-  GOVERN_SANDBOX_SWEPT=1
+  unset SUITE_SANDBOX_AMBIENT_META_ROOT
+  SUITE_SANDBOX_SWEPT=1
 fi

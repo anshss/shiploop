@@ -483,8 +483,8 @@ else
 fi
 
 # ── 4. Prod migration: ONE refusal for any needed migration ──────────────────────────────────
-# There is no GOVERN_MIGRATE_CMD and no apply path anymore: no workspace ever configured one, and
-# the destructive/additive distinction only decided WHICH refusal message a human got. Every
+# There is no apply path: no shipped script applies a migration, and the destructive/additive
+# distinction only decided WHICH refusal message a human got. Every
 # migration is now the same human step, so every needed migration gets the same message. The one
 # carve-out: an additive migration on a local-first repo ships as auto-applying code inside the
 # merged PR itself, so for those there is nothing to apply by hand and the resolve proceeds.

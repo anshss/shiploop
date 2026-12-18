@@ -1953,8 +1953,8 @@ govern::commit_meta_to_main() {
 # ── worker-stream reading (binary/NUL-hole safe) ────────────────────────────
 # EVERY read of a worker.jsonl must go through this helper instead of a bare `grep`.
 # A worker.jsonl can legitimately end up with a BINARY prefix: a ticket can be spawned more than
-# once against the same run-scoped log dir (an in-run infra/interrupted auto-retry, a CI-fix
-# or GOVERN_RESOLVE_CONFLICT re-dispatch), and each spawn reopened the same path with a truncating
+# once against the same run-scoped log dir (an in-run infra/interrupted auto-retry, a CI-fix or a
+# re-dispatch after a resolve conflict), and each spawn reopened the same path with a truncating
 # `>` — if the previous attempt's fd was still open at a high offset, its next write landed PAST a
 # hole and the file gained a multi-hundred-KB run of NUL bytes at the head. Plain `grep` then
 # classifies the whole file as BINARY and prints NOTHING, silently reporting "no match" for a stream
@@ -2398,10 +2398,10 @@ govern::model_rank() { # model alias OR full model id -> total-ordered int (0 = 
 }
 
 # The model of the session that is SPAWNING this process, or "" when it cannot be established.
-# Memoised: the transcript probe below touches the filesystem, and one govern::model_clamp call
+# Memoised: the transcript probe below touches the filesystem, and one govern::model_ceiling call
 # resolves it twice (once for the ceiling, once for the log line). The latch is per-SHELL, so it does
-# not survive the command substitution each call site wraps the clamp in: it saves the second probe
-# within one clamp, not one probe per script. That is the whole win available, and it is enough.
+# not survive the command substitution each call site wraps the ceiling in: it saves the second probe
+# within one call, not one probe per script. That is the whole win available, and it is enough.
 _GOVERN_SESSION_MODEL=""
 _GOVERN_SESSION_MODEL_RESOLVED=0
 govern::session_model() { # -> canonical model string of the spawning session, or "" (never fails)
@@ -2462,34 +2462,6 @@ govern::model_ceiling() { # -> "opus", or the session model verbatim when its FA
   fam_sm="$(( $(govern::model_rank "$sm") / 10000 ))"
   fam_opus="$(( $(govern::model_rank opus) / 10000 ))"
   if [[ "$fam_sm" -gt "$fam_opus" ]]; then printf '%s' "$sm"; else printf 'opus'; fi
-  return 0
-}
-
-# Clamp one requested tier down to that ceiling. Called at the LAST choke point before each `--model`
-# flag, so no selection path (ticket field, floor, execute-only shortcut, retry escalation) can route
-# around it. An unrankable or empty tier passes through untouched: rank 0 outranks nothing, and the
-# clamp must never invent a model where the caller deliberately had none.
-govern::model_clamp() { # <tier> -> <tier>, or the ceiling when <tier> outranks it
-  local tier="${1:-}" ceil rt rc sm
-  [[ "${GOVERN_MODEL_CEILING:-1}" == "0" ]] && { printf '%s' "$tier"; return 0; }
-  ceil="$(govern::model_ceiling)"
-  sm="$(govern::session_model)"
-  rt="$(govern::model_rank "$tier")"; rc="$(govern::model_rank "$ceil")"
-  # A BARE ALIAS used as the ceiling admits its whole family, so it is compared at the family top.
-  # Without this, an opus session (ceiling `opus` = the family floor) would clamp an explicitly
-  # requested `claude-opus-5` down to `opus`: a same-family rewrite that buys no safety and could
-  # silently drop a variant the operator chose on purpose (e.g. a [1m] context window). A versioned
-  # ceiling, which only happens when the SESSION's own model set it, is still compared exactly, so a
-  # fable-5 session cannot spawn fable-5-1.
-  [[ "$(( rc % 10000 ))" -eq 0 ]] && rc="$(( rc + 9999 ))"
-  if [[ "$rt" -gt "$rc" ]]; then
-    # A silent downgrade is unacceptable: a run must be able to explain why it ran below its
-    # configured tier. Call sites that own an event emitter log this again there, structured.
-    govern::log "model ceiling: requested tier '$tier' outranks this session's ceiling '$ceil' (spawning session: ${sm:-undetectable}). Dispatching at '$ceil'. Set GOVERN_MODEL_CEILING=0 to disable this rail."
-    printf '%s' "$ceil"
-  else
-    printf '%s' "$tier"
-  fi
   return 0
 }
 
