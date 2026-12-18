@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.20.68 - 2026-12-18
+
+### Added
+
+**A workspace gets one dispatch gate of its own, `wsp_pre_dispatch_gate`.**
+
+- When a workspace's `workspace.sh` defines `wsp_pre_dispatch_gate`, `pre-dispatch-check.sh` calls it with the ticket number after every hub gate has passed and folds its verdict into its own line: return 0 to proceed, 1 to skip or 2 to refuse, with the reason on stdout. Any other exit, or a skip or refuse with no reason, proceeds and prints the function's stderr as information, so a broken gate never drops work. In a plan, a refused member leaves its batch and the rest proceed.
+- `govern:dispatch` prints no spawn call on a skip or refuse; a worker spawned directly receives the verdict as context. The function is documented in the `workspace.sh` template beside `wsp_post_merge_cmd`, and in `CONFIGURATION.md`, with an example that reads the ticket through `govern::ticket_block`.
+
 ## 1.20.67 - 2026-12-18
 
 ### Added
