@@ -40,8 +40,11 @@ TP1="$ROOT/proj/s1.jsonl"; mkdir -p "$ROOT/proj"
   echo '{"type":"assistant","timestamp":"2026-12-18T10:00:05.000Z","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":5,"output_tokens":5}}}'
   echo '{"type":"cost-state","sessionId":"s1","totalCostUSD":1.5,"totalAPIDuration":4000,"totalDuration":60000,"modelUsage":{"claude-opus-5-5":{"inputTokens":100,"outputTokens":50,"cacheReadInputTokens":1000,"cacheCreationInputTokens":200,"costUSD":1.5}}}'
 } > "$TP1"
-run "$(stop_payload s1 "$TP1")"
+out1="$(run "$(stop_payload s1 "$TP1")")"
 assert_eq "$(rows)" "1" "1. the first Stop appends one row"
+assert_eq "$(jq -r '.hookSpecificOutput.hookEventName' <<<"$out1")" "Stop" "1. the Stop prints added context for the Stop event"
+assert_eq "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out1")" 'This session: $1.50, 0h' "1. the first Stop's line has no delta clause"
+assert_eq "$(jq -r 'has("decision")' <<<"$out1")" "false" "1. the output never blocks"
 r="$(sed -n '1p' "$ROWS")"
 assert_eq "$(jq -r '.source' <<<"$r")" "cost-state" "1. source is cost-state"
 assert_eq "$(jq -r '.costUsd' <<<"$r")" "1.5" "1. the reported cost is recorded"
@@ -54,13 +57,14 @@ assert_eq "$(jq -r '.sessionId' <<<"$r")" "s1" "1. the row names the session"
 {
   echo '{"type":"cost-state","sessionId":"s1","totalCostUSD":2.25,"totalDuration":150000,"modelUsage":{"claude-opus-5-5":{"inputTokens":300,"outputTokens":150,"cacheReadInputTokens":2000,"cacheCreationInputTokens":250,"costUSD":2.25}}}'
 } >> "$TP1"
-run "$(stop_payload s1 "$TP1")"
+out2="$(run "$(stop_payload s1 "$TP1")")"
+assert_eq "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out2")" 'This session: $2.25, 0h (delta since last stop +$0.75, +2m)' "1. the second Stop's line carries the delta since the last stop"
 r="$(sed -n '2p' "$ROWS")"
 assert_eq "$(jq -r '.dCostUSD' <<<"$r")" "0.75" "1. the second Stop carries the cost delta"
 assert_eq "$(jq -r '.dTokens' <<<"$r")" "1350" "1. the second Stop carries the token delta (2700 - 1350)"
 assert_eq "$(jq -r '.dDurationMs' <<<"$r")" "90000" "1. the second Stop carries the duration delta"
 # another session's rows are never the baseline
-run "$(stop_payload s9 "$TP1")"
+run "$(stop_payload s9 "$TP1")" >/dev/null
 assert_eq "$(sed -n '3p' "$ROWS" | jq -r '.dCostUSD')" "null" "1. a different session starts with no delta"
 
 # 2. usage only: priced through the glm profile, one response on two lines counted once, subagent summed
@@ -71,7 +75,7 @@ TP2="$ROOT/proj/s2.jsonl"; mkdir -p "$ROOT/proj/s2/subagents"
   echo '{"type":"user","timestamp":"2026-12-18T10:02:00.000Z","message":{"role":"user"}}'
 } > "$TP2"
 echo '{"type":"assistant","timestamp":"2026-12-18T10:01:00.000Z","message":{"id":"c1","model":"glm-5.3-flash","usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":30,"cache_creation_input_tokens":40}}}' > "$ROOT/proj/s2/subagents/agent-x1.jsonl"
-run "$(stop_payload s2 "$TP2")" SHIPLOOP_MODEL_PROFILE=glm
+run "$(stop_payload s2 "$TP2")" SHIPLOOP_MODEL_PROFILE=glm >/dev/null
 r="$(tail -1 "$ROWS")"
 assert_eq "$(jq -r '.source' <<<"$r")" "usage-summed" "2. source is usage-summed"
 assert_eq "$(jq -r '.durationKind' <<<"$r")" "span" "2. durationKind is span"
@@ -80,7 +84,7 @@ assert_eq "$(jq -r '.tokens.total' <<<"$r")" "11800" "2. tokens sum the session 
 assert_eq "$(jq -r '.costSource' <<<"$r")" "priced" "2. costSource is priced"
 assert_eq "$(jq -r '.costUsd * 1000000 | round' <<<"$r")" "643" "2. cost is priced from the profile for session and subagent (input+write at 0.15, read 0.03, out 0.50, per 1M)"
 n="$(rows)"
-run "$(stop_payload s3 "$TP2")"
+run "$(stop_payload s3 "$TP2")" >/dev/null
 assert_eq "$(tail -1 "$ROWS" | jq -r '.costUsd')" "null" "2. with no profile a usage-only session carries no cost"
 assert_eq "$(tail -1 "$ROWS" | jq -r '.costSource')" "null" "2. and no costSource"
 
@@ -94,6 +98,11 @@ run "$(jq -nc --arg tp "$TP1" '{hook_event_name:"PostToolUse",session_id:"s5",tr
 run ""
 run "$(stop_payload s6 "$TP1")" GOVERN_SESSION_SPEND=0
 assert_eq "$(rows)" "$n" "3. malformed, absent, non-Stop, empty and switched-off inputs write no row"
+
+# the spend component off: neither the row nor the line
+n="$(rows)"
+assert_eq "$(run "$(stop_payload s8 "$TP1")" SHIPLOOP_SPEND_AWARENESS=0)" "" "3. with the spend component off the hook prints no line"
+assert_eq "$(rows)" "$n" "3. and appends no row"
 
 # 4. the runner gates the hook on its component
 mkdir -p "$ROOT/gate/scripts/lib" "$ROOT/gate/governor"
