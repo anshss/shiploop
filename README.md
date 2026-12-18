@@ -158,7 +158,7 @@ agents". In shiploop they mean exactly this:
 | `/shiploop:setup` | Scaffold or upgrade a workspace: from a folder of repos, or around an existing repo (which moves into a subfolder) |
 | *(say "work on 42")* | Ship the items you name: natural language onto the session lane (`npm run govern:dispatch -- <N>[,<N>] [--model <id>]` → a worker → `govern:resolve`, which the advisor runs in the background), end to end |
 | `/shiploop:compress` | Compress this workspace's `CLAUDE.md` by moving mechanically-triggered rules into just-in-time rule packs, deleting none of them (operator-triggered, never automatic) |
-| `/shiploop:update` | Converge this workspace's seeds, config, native rules with the installed plugin, and once move it off copied scripts (`workspace.sh` is never overwritten) |
+| `/shiploop:update` | Converge this workspace's seeds, config and native rules with the installed plugin, and once move it off copied scripts (`workspace.sh` is never overwritten) |
 | `/shiploop:push` | Send the workspace's overrides of plugin files to the hub as a human-reviewed PR, ported by a subagent (never auto-merges) |
 | `/shiploop:validated <N>` | Record a work item as validated: the durable, git-tracked evidence summary at `.claude/shiploop/validation/ticket-<N>-<slug>.md` |
 | `npm run validation:record -- <N>` | The script behind that record (also the one the resolve path calls on a passing autonomous validation) |

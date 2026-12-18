@@ -1298,7 +1298,7 @@ purge_removed() {
         if [ "$count" -eq 0 ]; then log "purge: removing dead workspace state"; fi
         count=$((count+1))
         if [ "$mode" = "warn" ]; then
-          warn "retired-but-present: npm script '$key' (a writer run — scaffold/update — removes it)"
+          warn "retired-but-present: npm script '$key' (the next scaffold or /shiploop:update run removes it)"
           continue
         fi
         f="$(mktemp)"
@@ -1318,7 +1318,7 @@ purge_removed() {
     if [ "$count" -eq 0 ]; then log "purge: removing dead workspace state"; fi
     count=$((count+1))
     if [ "$mode" = "warn" ]; then
-      warn "retired-but-present: $line (a writer run — scaffold/update — removes it)"
+      warn "retired-but-present: $line (the next scaffold or /shiploop:update run removes it)"
       continue
     fi
     if [ -d "$line" ] && [ ! -L "$line" ]; then

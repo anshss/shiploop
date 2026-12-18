@@ -6,7 +6,7 @@
 
 **The starter packs (incident-response, why-failed, deploy-drift) and their `SHIPLOOP_PACK_*` switches.**
 
-- No workspace enabled one. `templates/packs/`, the `packs` scaffold component and the three switch rows are gone, with their docs and test.
+- `templates/packs/`, the `packs` scaffold component and the three switch rows are gone, with their docs and test.
 - A workspace that had switched one on loses the pack's unedited files and its npm scripts on the next `/shiploop:update`. An edited copy stays, and so does an npm script whose command differs from the one the pack installed.
 - The purge manifest (`templates/lib/purge.txt`) gains two entry forms for this: `<path> sha256:<hex>` (removes a file only on those exact bytes, then its emptied directories) and `npm:<key> <command>` (removes a `package.json` script only on an exact command match).
 
