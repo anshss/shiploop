@@ -53,28 +53,22 @@ MAIN="$META_ROOT"
 # this hook's JSON decision.
 if declare -F wsp_pending_sync_drain >/dev/null 2>&1; then wsp_pending_sync_drain >&2 || true; fi
 
-payload="$(cat 2>/dev/null || true)"
-get() { printf '%s' "$payload" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" | sed -n '1p'; }
-session_id="$(get session_id)"
-transcript_path="$(get transcript_path)"
-case "$payload" in *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0 ;; esac
+# The payload, read once (lib/session-state.sh): session_id, transcript_path, stop_hook_active.
+declare -F govern::hook_payload_once >/dev/null 2>&1 || exit 0
+govern::hook_payload_once
+[ "$stop_hook_active" = "true" ] && exit 0
 [ -n "$session_id" ] || session_id="nosession"
 
 # --- session opt-out (GOVERN_SESSION_OPTOUT_DIR; unset = off) ---
 # A workspace whose own tooling drives some sessions marks them by touching
 # $GOVERN_SESSION_OPTOUT_DIR/<session_id>; a marker younger than GOVERN_SESSION_OPTOUT_HOURS
-# (default 6) makes this hook exit silently. Set it in .claude/settings.json `env`; settings `env`
-# is inherited by every subprocess, so a test that spawns a reader of this folder sets it itself.
+# (default 6) makes this hook exit silently. The check never writes a marker. Set it in
+# .claude/settings.json `env`; settings `env` is inherited by every subprocess, so a test that
+# spawns a reader of this folder sets it itself.
 if [ -n "${GOVERN_SESSION_OPTOUT_DIR:-}" ] && [ "$session_id" != "nosession" ]; then
-  _optout="${GOVERN_SESSION_OPTOUT_DIR%/}/$session_id"
-  if [ -f "$_optout" ]; then
-    _hours="${GOVERN_SESSION_OPTOUT_HOURS:-6}"
-    case "$_hours" in (""|*[!0-9]*) _hours=6 ;; esac
-    # GNU stat first, then BSD; on GNU, `stat -f` prints file-system noise, hence the digit strip.
-    _mt="$(stat -c %Y "$_optout" 2>/dev/null || stat -f %m "$_optout" 2>/dev/null || echo 0)"
-    _mt="${_mt//[!0-9]/}"; [ -n "$_mt" ] || _mt=0
-    [ $(( $(date +%s) - _mt )) -le $(( _hours * 3600 )) ] && exit 0
-  fi
+  _hours="${GOVERN_SESSION_OPTOUT_HOURS:-6}"
+  case "$_hours" in (""|*[!0-9]*) _hours=6 ;; esac
+  [ "$(govern::session_marker "$GOVERN_SESSION_OPTOUT_DIR" "$session_id" "$_hours")" = "seen" ] && exit 0
 fi
 
 [ -n "$transcript_path" ] && [ -f "$transcript_path" ] || exit 0
