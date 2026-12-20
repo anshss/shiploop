@@ -641,6 +641,7 @@ if not files:
     sys.exit(0)
 nested = {}   # path -> [loads, total chars]
 hooks = {}    # hook -> [count, max chars, over 10000]
+delivered = 0  # worktree CLAUDE.md files claudemd-on-touch.sh delivered (its text carries this marker)
 for f in files:
     try:
         fh = open(f, encoding="utf-8", errors="replace")
@@ -670,6 +671,8 @@ for f in files:
                 if isinstance(c, str):
                     c = [c]
                 total = sum(len(x) for x in c if isinstance(x, str)) if isinstance(c, list) else 0
+                if isinstance(c, list):
+                    delivered += sum(x.count("(worktree copy") for x in c if isinstance(x, str))
                 h = hooks.setdefault(name, [0, 0, 0])
                 h[0] += 1
                 h[1] = max(h[1], total)
@@ -694,8 +697,11 @@ print()
 wt = 0
 if wtb:
     wt = sum(v[0] for k, v in nested.items() if k.startswith(wtb.rstrip("/") + "/"))
-print("worktree CLAUDE.md loads: %d" % wt)
-if wt == 0 and wtb and not inside:
+# Claude Code loads nothing under an outside-root base itself, so a load there arrives either natively
+# (a session launched inside the worktree) or through claudemd-on-touch.sh; the gap is real only when
+# neither happened.
+print("worktree CLAUDE.md loads: %d (%d native, %d delivered by claudemd-on-touch)" % (wt + delivered, wt, delivered))
+if wt + delivered == 0 and wtb and not inside:
     print("worktree gap: no CLAUDE.md under %s loaded in %d sessions" % (wtb, len(mains)))
 PY
   return 0

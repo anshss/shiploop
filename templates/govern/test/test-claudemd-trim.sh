@@ -465,6 +465,10 @@ lines = [att({"type": "nested_memory", "path": T + "/alpha/CLAUDE.md", "content"
          "{not json at all"]
 if wt == "1":
     lines.append(att({"type": "nested_memory", "path": OUT + "/t1/alpha/CLAUDE.md", "content": {"path": "x", "type": "Project", "content": "c" * 50}}))
+if wt == "hook":
+    lines.append(att({"type": "hook_additional_context", "hookName": "PreToolUse:Read", "content": [
+        "Contents of " + OUT + "/t1/alpha/CLAUDE.md (worktree copy; Claude Code does not load this path itself):\n\nrules\n\n"
+        + OUT + "/t1/alpha/big/CLAUDE.md (worktree copy, 12000 chars; Claude Code does not load this path itself). Read this file before editing under x: it holds that directory's rules."]}))
 open(proj + "/main.jsonl", "w").write("\n".join(lines) + "\n")
 open(proj + "/sess1/subagents/a.jsonl", "w").write(att({"type": "nested_memory", "path": T + "/alpha/CLAUDE.md", "content": {"content": "a" * 300}}) + "\n")
 PY
@@ -493,6 +497,14 @@ assert_contains "$out" "no transcripts in" "Q10: transcripts older than --days a
 rc=0; out="$(GOVERN_WS_ROOT="$T" CLAUDE_CONFIG_DIR="$T/empty" bash "$CT" --loaded 2>&1)" || rc=$?
 assert_eq "$rc" "0" "Q11: no project dir is not an error"
 assert_contains "$out" "no transcripts in" "Q12: and says so"
+rm -rf "$T" "$OUT"
+# Files the worktree hook delivered count as worktree loads, so the gap line goes once the hook works.
+T="$(mktemp -d)"; mk_ws "$T"; OUT="$(mktemp -d)"; CFG="$T/cfg"
+printf 'WORKTREE_BASE="%s"\n' "$OUT" >> "$T/scripts/lib/workspace.sh"
+mk_loaded "$T" "$OUT" hook
+out="$(GOVERN_WS_ROOT="$T" CLAUDE_CONFIG_DIR="$CFG" bash "$CT" --loaded 2>&1)" || true
+assert_contains "$out" "worktree CLAUDE.md loads: 2 (0 native, 2 delivered by claudemd-on-touch)" "Q13: both files the hook delivered, a full one and a pointer, count as worktree loads"
+assert_not_contains "$out" "worktree gap" "Q14: and no gap is named once the hook delivers"
 rm -rf "$T" "$OUT"
 
 # ── R: --audit proves a compression lost no rule ───────────────────────────────────────────────
