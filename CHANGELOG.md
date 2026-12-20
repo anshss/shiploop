@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.20.80 - 2026-12-20
+
+### Added
+
+- `govern:trim --loaded [--days N]` reports what recent sessions actually loaded: nested `CLAUDE.md` files by path, hook context by hook (and how many crossed 10,000 chars), and how many `CLAUDE.md` loads came from a worktree, naming the gap when a worktree base outside the root loaded none.
+- `govern:trim --audit <repo> [--base <ref>] [--allow <file>]` proves a compression lost no rule: every paragraph of the old `CLAUDE.md` must still exist verbatim in a tracked `CLAUDE.md` or appendix unless allowed, and every `Long form:` summary may cite only identifiers its long form holds.
+- `govern:trim --preflight <path>` lists what a new `CLAUDE.md` at that path would trip: workflow path filters, `go:embed` patterns, Next.js page config, and change-detection scripts that do not exclude markdown.
+- New hook `claudemd-on-touch.sh`: in a worktree outside the workspace root, where Claude Code loads no `CLAUDE.md`, reading or editing a file delivers that repo's sub-repo and directory `CLAUDE.md` files once per session, and again when the branch changed one. A file over 9,500 chars arrives as a pointer to read it.
+- `templates/compress/contract.md`, the one text every child gets when `/shiploop:compress` fans out across repos.
+
+### Changed
+
+- `/shiploop:compress` is rewritten around how each file reaches a session. A sub-repo or directory `CLAUDE.md` is compressed into directory `CLAUDE.md` files next to their code plus root summaries that point at their verbatim originals, with a `## Directory rules` index; rule packs stay for command-triggered root rules, each at or under 4,500 chars. The `**Paths:**` lever, which nothing read, is removed.
+- `govern:trim --targets` lists every file a session can load, with chars, budget, state and load class: root and local `CLAUDE.md`, `.claude/rules`, `MEMORY.md` and the user-global `CLAUDE.md` (report-only), each sub-repo `CLAUDE.md` (15,000), nested `CLAUDE.md` files and path-scoped rules (8,000), appendices, and every rule pack (4,500). `--sections` and `--file` accept a path addressed through a worktree.
+- `doctor` warns for each loaded file over its budget; the root file check still fails.
+- `scaffold.sh`'s `claudeMdExcludes` comment says when a worktree's sub-repo `CLAUDE.md` loads natively and when the hook delivers it.
+
 ## 1.20.79 - 2026-12-20
 
 ### Changed
