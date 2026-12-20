@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.81 - 2026-12-20
+
+### Fixed
+
+- `govern:trim --loaded` counts the `CLAUDE.md` files `claudemd-on-touch.sh` delivered in a worktree: the worktree line now reads `<n> (<native> native, <delivered> delivered by claudemd-on-touch)`, and the gap is named only when neither kind of load happened. Before, it named a gap even while the hook was delivering.
+
 ## 1.20.80 - 2026-12-20
 
 ### Added
