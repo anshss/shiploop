@@ -30,7 +30,7 @@ be kept true.
 | `npm run sync` | Pull/rebase every sub-repo onto its origin `main` |
 | `npm run worktree:new -- <slug>` / `worktree:rm -- <slug>` / `worktree:status` | Allocate, remove, list isolated worktrees |
 | `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` | Gate a ticket and cut the packet a `worker` subagent runs |
-| `npm run govern:trim` | Detect and propose CLAUDE.md trims only (`--targets`, `--sections`); edits go through `/shiploop:compress` |
+| `npm run govern:trim` | Measure and check every file a session loads (`--targets`, `--loaded`, `--sections`, `--audit`, `--preflight`); edits go through `/shiploop:compress` |
 | `npm run govern:ticket-set -- <N> <Label>` | Set one field of one ticket (value on stdin), locked, committed, pushed |
 
 Pass args after the script with `--` (npm and pnpm require it). Substitute your root package manager

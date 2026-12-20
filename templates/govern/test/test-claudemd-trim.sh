@@ -402,4 +402,191 @@ assert_contains "$(blk 'knob only in docs')" "Class: dead-citation" "N3: a knob 
 assert_not_contains "$(blk 'knob in code')" "Class: dead-citation" "N4: a knob named in a .sh is live"
 rm -rf "$T"
 
+# ── O: every loadable file is listed, with its class and budget (#344) ───────────────────────────
+T="$(mktemp -d)"; mk_ws "$T"; write_claude "$T"
+CFG="$T/cfg"; ENC="$(printf '%s' "$T" | sed 's/[^A-Za-z0-9]/-/g')"
+mkdir -p "$CFG/projects/$ENC/memory" "$T/alpha/docs" "$T/alpha/node_modules/x" "$T/wt/t1/alpha" "$T/.claude/rules"
+printf '# alpha rules\n' > "$T/alpha/CLAUDE.md"
+printf '# docs rules\n' > "$T/alpha/docs/CLAUDE.md"
+printf '# vendored\n' > "$T/alpha/node_modules/x/CLAUDE.md"
+printf '# worktree copy\n' > "$T/wt/t1/alpha/CLAUDE.md"
+printf -- '- memory pointer\n' > "$CFG/projects/$ENC/memory/MEMORY.md"
+printf -- '- user global\n' > "$CFG/CLAUDE.md"
+printf -- '---\npaths: ["src/**"]\n---\nscoped rule\n' > "$T/.claude/rules/scoped.md"
+printf 'always rule\n' > "$T/.claude/rules/always.md"
+cat > "$T/scripts/rules-on-touch.local.sh" <<'SH'
+rules_local_triggers() { add_pack bigpack; add_pack smallpack; }
+rules_local_pack_text() {
+  case "$1" in
+    bigpack) python3 -c 'print("x" * 5000)' ;;
+    smallpack) echo "[RULES/small] short" ;;
+  esac
+}
+SH
+row() { awk -v f="$2" '$5 == f { print $2, $3, $4 }' <<<"$1"; }
+rc=0; out="$(GOVERN_WS_ROOT="$T" CLAUDE_CONFIG_DIR="$CFG" bash "$CT" --targets 2>&1)" || rc=$?
+assert_eq "$rc" "0" "O1: --targets exits 0"
+assert_eq "$(row "$out" alpha/docs/CLAUDE.md)" "8000 under on-touch" "O2: a nested CLAUDE.md is on-touch with an 8000 budget"
+assert_eq "$(row "$out" alpha/CLAUDE.md)" "15000 under in-repo" "O3: a sub-repo root CLAUDE.md is in-repo with a 15000 budget"
+assert_eq "$(row "$out" "$CFG/projects/$ENC/memory/MEMORY.md")" "- report-only every-turn" "O4: MEMORY.md is every-turn and report-only"
+assert_eq "$(row "$out" "$CFG/CLAUDE.md")" "- report-only every-turn" "O5: the user-global CLAUDE.md is report-only"
+assert_eq "$(row "$out" hook:bigpack)" "4500 over hook" "O6: a local pack over 4500 chars reads over"
+assert_eq "$(row "$out" hook:smallpack)" "4500 under hook" "O7: a small local pack reads under"
+assert_eq "$(row "$out" hook:shell)" "4500 under hook" "O8: a hub pack is listed"
+assert_eq "$(row "$out" .claude/rules/always.md)" "14000 under every-turn" "O9: a rule with no paths: is every-turn"
+assert_eq "$(row "$out" .claude/rules/scoped.md)" "8000 under on-touch" "O10: a rule with paths: is on-touch"
+assert_not_contains "$out" "node_modules" "O11: node_modules is pruned"
+assert_not_contains "$out" "wt/t1" "O12: a worktree checkout under the root is pruned"
+assert_contains "$out" "$T/alpha/docs/CLAUDE.md" "O13: the absolute path is printed"
+rc=0; out="$(GOVERN_WS_ROOT="$T" CLAUDE_CONFIG_DIR="$CFG" bash "$CT" --sections alpha/docs/CLAUDE.md 2>&1)" || rc=$?
+assert_eq "$rc" "0" "O14: --sections accepts a nested file"
+printf '# alpha rules\n\n## WtOnlyHeading\n\n- body\n' > "$T/wt/t1/alpha/CLAUDE.md"
+rc=0; out="$(GOVERN_WS_ROOT="$T" CLAUDE_CONFIG_DIR="$CFG" bash "$CT" --sections "$T/wt/t1/alpha/CLAUDE.md" 2>&1)" || rc=$?
+assert_eq "$rc" "0" "O15: --sections accepts the same file addressed through a worktree"
+assert_contains "$out" "WtOnlyHeading" "O16: and reads the worktree file's bytes"
+rc=0; out="$(GOVERN_WS_ROOT="$T" CLAUDE_CONFIG_DIR="$CFG" bash "$CT" --sections "$T/wt/t1/alpha/nosuch/CLAUDE.md" 2>&1)" || rc=$?
+assert_eq "$rc" "1" "O17: a worktree path whose root twin is not a target is refused"
+rc=0; out="$(GOVERN_WS_ROOT="$T" CLAUDE_CONFIG_DIR="$CFG" bash "$CT" --sections hook:shell 2>&1)" || rc=$?
+assert_eq "$rc" "1" "O18: a rule pack has no file to section"
+rm -rf "$T"
+
+# ── Q: --loaded reads the transcripts ────────────────────────────────────────────────────────────
+mk_loaded() { # <T> <outside-base> <with-worktree-load 0|1> -> transcript dir fixture
+  local T="$1" OUT="$2" wt="$3" proj
+  proj="$CFG/projects/$(printf '%s' "$T" | sed 's/[^A-Za-z0-9]/-/g')"
+  mkdir -p "$proj/sess1/subagents"
+  python3 - "$proj" "$T" "$OUT" "$wt" <<'PY'
+import sys, json
+proj, T, OUT, wt = sys.argv[1:5]
+def att(a): return json.dumps({"type": "attachment", "attachment": a})
+lines = [att({"type": "nested_memory", "path": T + "/alpha/CLAUDE.md", "content": {"path": "x", "type": "Project", "content": "a" * 100}}),
+         att({"type": "hook_additional_context", "hookName": "PreToolUse:Bash", "content": ["b" * 10500]}),
+         att({"type": "hook_additional_context", "hookName": "PreToolUse:Bash", "content": ["b" * 300]}),
+         "{not json at all"]
+if wt == "1":
+    lines.append(att({"type": "nested_memory", "path": OUT + "/t1/alpha/CLAUDE.md", "content": {"path": "x", "type": "Project", "content": "c" * 50}}))
+open(proj + "/main.jsonl", "w").write("\n".join(lines) + "\n")
+open(proj + "/sess1/subagents/a.jsonl", "w").write(att({"type": "nested_memory", "path": T + "/alpha/CLAUDE.md", "content": {"content": "a" * 300}}) + "\n")
+PY
+  return 0
+}
+T="$(mktemp -d)"; mk_ws "$T"; OUT="$(mktemp -d)"; CFG="$T/cfg"
+printf 'WORKTREE_BASE="%s"\n' "$OUT" >> "$T/scripts/lib/workspace.sh"
+mk_loaded "$T" "$OUT" 1
+rc=0; out="$(GOVERN_WS_ROOT="$T" CLAUDE_CONFIG_DIR="$CFG" bash "$CT" --loaded 2>&1)" || rc=$?
+assert_eq "$rc" "0" "Q1: --loaded exits 0 despite a malformed line"
+assert_contains "$out" "      2          200  $T/alpha/CLAUDE.md" "Q2: nested_memory counts loads from main and subagent transcripts, with chars per load"
+assert_contains "$out" "      1           50  $OUT/t1/alpha/CLAUDE.md" "Q3: a worktree load is listed"
+assert_contains "$out" "      2      10500           1  PreToolUse:Bash" "Q4: hook context by hook: count, max chars, how many over 10000"
+assert_contains "$out" "worktree CLAUDE.md loads: 1" "Q5: the worktree load count"
+assert_not_contains "$out" "worktree gap" "Q6: no gap line once a worktree load exists"
+mk_loaded "$T" "$OUT" 0
+out="$(GOVERN_WS_ROOT="$T" CLAUDE_CONFIG_DIR="$CFG" bash "$CT" --loaded 2>&1)"
+assert_contains "$out" "worktree CLAUDE.md loads: 0" "Q7: zero worktree loads"
+assert_contains "$out" "worktree gap: no CLAUDE.md under $OUT loaded in 1 sessions" "Q8: outside the root, zero loads names the gap"
+printf 'WORKTREE_BASE="%s/wt"\n' "$T" >> "$T/scripts/lib/workspace.sh"
+out="$(GOVERN_WS_ROOT="$T" CLAUDE_CONFIG_DIR="$CFG" bash "$CT" --loaded 2>&1)"
+assert_not_contains "$out" "worktree gap" "Q9: a base inside the root has no gap to name"
+touch -t 202001010000 "$CFG"/projects/*/main.jsonl "$CFG"/projects/*/sess1/subagents/a.jsonl
+out="$(GOVERN_WS_ROOT="$T" CLAUDE_CONFIG_DIR="$CFG" bash "$CT" --loaded --days 7 2>&1)"
+assert_contains "$out" "no transcripts in" "Q10: transcripts older than --days are not read"
+rc=0; out="$(GOVERN_WS_ROOT="$T" CLAUDE_CONFIG_DIR="$T/empty" bash "$CT" --loaded 2>&1)" || rc=$?
+assert_eq "$rc" "0" "Q11: no project dir is not an error"
+assert_contains "$out" "no transcripts in" "Q12: and says so"
+rm -rf "$T" "$OUT"
+
+# ── R: --audit proves a compression lost no rule ───────────────────────────────────────────────
+T="$(mktemp -d)"; mk_ws "$T"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+P1="Rule one: every deploy must run the smoke script before the traffic shift, and a failed smoke blocks the shift outright."
+P2="Rule two: a worker never edits the plugin copy of a governor script; it writes an override and pushes it upstream instead."
+L1="Wrapped rule line one: a long sentence that was hard wrapped across two lines"
+L2="in the source file so the paragraph is not one string any more."
+P3="Summary paragraph naming \`kept_ident\` and \`lost_ident\` for the reader. Long form: CLAUDE-APPENDIX.md (Deploys)"
+( cd "$T/alpha" && git init -q -b main && printf '# alpha\n\n%s\n\n%s\n\n%s\n%s\n\n%s\n' "$P1" "$P2" "$L1" "$L2" "$P3" > CLAUDE.md \
+  && printf '# Appendix\n\n## Deploys\n\nkept_ident lives here.\n' > CLAUDE-APPENDIX.md && git add -A && git commit -qm base ) >/dev/null 2>&1
+BASE="$(git -C "$T/alpha" rev-parse HEAD)"
+# Move P1 verbatim into the appendix, condense P2 in place, re-wrap the two-line paragraph, keep the summary.
+( cd "$T/alpha" && printf '# alpha\n\nRule two, shortened: workers write overrides, never edit plugin copies of governor scripts at all.\n\n%s\n\n%s\n\n%s\n' "$L1" "$L2" "$P3" > CLAUDE.md \
+  && printf '# Appendix\n\n## Deploys\n\nkept_ident lives here.\n\n%s\n' "$P1" > CLAUDE-APPENDIX.md && git add -A && git commit -qm trim ) >/dev/null 2>&1
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --base "$BASE" 2>&1)" || rc=$?
+assert_eq "$rc" "1" "R1: a condensed paragraph with no original exits 1"
+assert_contains "$out" "NOT verbatim: Rule two: a worker never edits" "R2: the lost paragraph is named"
+assert_contains "$out" "diff: Rule [-two:-]" "R3: its missing line is shown as a word diff against the closest corpus line"
+assert_not_contains "$out" "NOT verbatim: Rule one" "R4: a paragraph moved verbatim into the appendix passes"
+assert_contains "$out" "SUMMARY-MISS lost_ident -> CLAUDE-APPENDIX.md" "R5: a Long form summary citing an identifier its target lacks is a miss"
+assert_not_contains "$out" "SUMMARY-MISS kept_ident" "R6: an identifier the target holds is not"
+assert_contains "$out" "alpha: 2 files, 4 paragraphs, 2 verbatim, 1 line-verbatim, 1 NOT verbatim" "R7: the summary line counts them"
+printf '# allow list\n\nRule two: a worker never edits the plugin copy\n' > "$T/allow.txt"
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --base "$BASE" --allow "$T/allow.txt" 2>&1)" || rc=$?
+assert_eq "$rc" "1" "R8: allowing the paragraph still fails while a summary identifier is missing"
+( cd "$T/alpha" && printf '# Appendix\n\n## Deploys\n\nkept_ident and lost_ident live here.\n\n%s\n' "$P1" > CLAUDE-APPENDIX.md && git add -A && git commit -qm fix ) >/dev/null 2>&1
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --base "$BASE" --allow "$T/allow.txt" 2>&1)" || rc=$?
+assert_eq "$rc" "0" "R9: an allowed paragraph and a satisfied summary exit 0"
+assert_contains "$out" "NOT verbatim (allowed)" "R10: the allowed paragraph is still printed as allowed"
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --base "$BASE" 2>&1)" || rc=$?
+assert_eq "$rc" "1" "R11: without --allow the same state still fails"
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --base "$BASE" --allow "$T/nosuch" 2>&1)" || rc=$?
+assert_eq "$rc" "1" "R12: a missing allow file is refused"
+printf '# alpha\n' > "$T/alpha/CLAUDE.md"; printf '# Appendix\n' > "$T/alpha/CLAUDE-APPENDIX.md"
+( cd "$T/alpha" && git add -A && git commit -qm gutted ) >/dev/null 2>&1
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --base "$BASE" --allow "$T/allow.txt" 2>&1)" || rc=$?
+assert_eq "$rc" "1" "R13: a paragraph deleted outright fails"
+assert_contains "$out" "GONE" "R14: and its line is reported GONE, with no close match to diff against"
+# An allow line copied from the audit's own output must match the paragraph it was printed from,
+# even when that paragraph spans lines and holds runs of spaces (a code block).
+CB="$(printf '```bash\nnpm install\nnpm run dev                  # watch mode, port 3080, for the whole local stack\n```')"
+( cd "$T/alpha" && printf '# alpha\n\n%s\n' "$CB" > CLAUDE.md && git add -A && git commit -qm codeblock ) >/dev/null 2>&1
+BASE2="$(git -C "$T/alpha" rev-parse HEAD)"
+( cd "$T/alpha" && printf '# alpha\n' > CLAUDE.md && git add -A && git commit -qm dropped ) >/dev/null 2>&1
+out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --base "$BASE2" 2>&1)" || true
+grep '^NOT verbatim: ' <<< "$out" | sed 's/^NOT verbatim: //' | cut -c1-60 > "$T/allow2.txt"
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --base "$BASE2" --allow "$T/allow2.txt" 2>&1)" || rc=$?
+assert_eq "$rc" "0" "R15: an excerpt copied from the audit's own output allows a multi-line paragraph with runs of spaces"
+assert_contains "$out" 'NOT verbatim (allowed): ```bash npm install npm run dev # watch mode' "R16: the excerpt is printed with its whitespace normalised"
+rm -rf "$T"
+
+# ── S: --preflight names what a new CLAUDE.md would trip ───────────────────────────────────────
+T="$(mktemp -d)"; mk_ws "$T"
+mkdir -p "$T/alpha/.github/workflows" "$T/alpha/src" "$T/alpha/scripts" "$T/web/docs"
+cat > "$T/alpha/.github/workflows/ci.yml" <<'YML'
+name: ci
+on:
+  push:
+    paths:
+      - 'src/**'
+  pull_request:
+    paths:
+      - 'src/**'
+      - '!**/*.md'
+YML
+cat > "$T/alpha/.github/workflows/lint.yml" <<'YML'
+name: lint
+on:
+  push:
+    paths: ['docs/**']
+YML
+printf 'package src\n\nimport "embed"\n\n//go:embed src/*\nvar fs embed.FS\n' > "$T/alpha/main.go"
+printf '#!/usr/bin/env bash\ngit diff --name-only origin/main -- src/\n' > "$T/alpha/scripts/drift.sh"
+printf '#!/usr/bin/env bash\ngit diff --name-only origin/main -- docs/ %s\n' "':(exclude)*.md'" > "$T/alpha/scripts/safe-drift.sh"
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --preflight alpha/src/CLAUDE.md 2>&1)" || rc=$?
+assert_eq "$rc" "0" "S1: --preflight is report-only and exits 0"
+assert_contains "$out" "ci.yml: paths filter src/**" "S2: a workflow paths filter that matches is flagged"
+assert_contains "$out" "go:embed alpha/main.go:5 pattern 'src/*'" "S3: a go:embed glob that could match is flagged"
+assert_contains "$out" "alpha/scripts/drift.sh:2" "S4: a change-detection script with a pathspec is flagged"
+assert_not_contains "$out" "safe-drift.sh" "S5: one that excludes *.md is not"
+assert_not_contains "$out" "lint.yml" "S6: a workflow whose filter does not match is not"
+assert_not_contains "$out" "clear" "S7: a path that trips something never prints clear"
+assert_contains "$(grep 'ci.yml' <<<"$out")" "md exclusion: yes" "S8: the negated **/*.md pattern in the filter counts as an exclusion"
+sed -i.bak '/!\*\*\/\*.md/d' "$T/alpha/.github/workflows/ci.yml"
+out="$(GOVERN_WS_ROOT="$T" bash "$CT" --preflight alpha/src/CLAUDE.md 2>&1)"
+assert_contains "$(grep 'ci.yml' <<<"$out")" "md exclusion: none" "S9: without it the filter has no md exclusion"
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --preflight web/docs/CLAUDE.md 2>&1)" || rc=$?
+assert_eq "$out" "clear" "S10: a path in a repo with nothing to trip prints clear"
+mkdir -p "$T/alpha/app/x"
+printf 'module.exports = { pageExtensions: ["tsx", "md"] }\n' > "$T/alpha/next.config.js"
+out="$(GOVERN_WS_ROOT="$T" bash "$CT" --preflight alpha/app/x/CLAUDE.md 2>&1)"
+assert_contains "$out" "next alpha/next.config.js: pageExtensions" "S11: a Next.js pageExtensions config under app/ is flagged"
+rm -rf "$T"
+
 assert_done

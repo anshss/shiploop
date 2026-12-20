@@ -351,6 +351,34 @@ if [ -f "$ROOT/CLAUDE.md" ]; then
   fi
 fi
 
+# Every other file a session loads: in-repo, on-touch and hook rows each carry their own budget (the
+# root file's verdict is the check above). govern:trim --targets does the listing, so doctor and
+# the compress playbook read the same table. MEMORY.md and the user-global CLAUDE.md are listed for
+# their size only.
+if [ -f "$MECH/govern/claudemd-trim.sh" ] && [ -f "$ROOT/CLAUDE.md" ]; then
+  _lf_rows="$(GOVERN_WS_ROOT="$ROOT" bash "$MECH/govern/claudemd-trim.sh" --targets 2>/dev/null | tail -n +2)"
+  _lf_n=0; _lf_over=0
+  while read -r _lf_size _lf_bud _lf_state _lf_class _lf_name _lf_rest; do
+    [ -n "$_lf_name" ] || continue
+    if [ "$_lf_state" = "report-only" ]; then
+      info "$_lf_name $_lf_size chars (loaded every turn; no budget)"
+      continue
+    fi
+    case "$_lf_class" in
+      in-repo|on-touch|hook)
+        _lf_n=$((_lf_n+1))
+        if [ "$_lf_state" = "over" ]; then
+          _lf_over=$((_lf_over+1))
+          warn "$_lf_name is $_lf_size chars, over its $_lf_bud budget ($_lf_class): run '/shiploop:compress'"
+        fi
+        ;;
+    esac
+  done <<EOF
+$_lf_rows
+EOF
+  if [ "$_lf_over" -eq 0 ]; then ok "$_lf_n loaded files within budget"; fi
+fi
+
 # ── Escalations awaiting an operator answer ──
 # A parked escalation sits in governor/escalations.md "## Open" until the operator answers it;
 # nothing else surfaces the count outside a run. Read through govern::escalations_open_ndjson

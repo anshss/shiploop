@@ -226,6 +226,18 @@ assert "permissionDecision" not in h, h' 2>/dev/null \
   && ok "emits valid additionalContext JSON with no permissionDecision" \
   || bad "malformed hook output"
 
+echo "every hub pack fits the per-pack budget (two packs in one call share a 10,000-char string)"
+size_check() { # <pack> <session> <tool> <path> <cmd>
+  local out; out="$(run "$2" "$3" "$4" "$5")"
+  if [ -n "$out" ] && [ "${#out}" -le 4500 ]; then ok "$1 pack is ${#out} chars (<= 4500)"; else bad "$1 pack is ${#out} chars (empty, or over 4500)"; fi
+}
+size_check shell    sz1 Write "/ws/scripts/deploy.sh" ""
+size_check worklist sz2 Edit  "/ws/queue/tickets.md" ""
+size_check git      sz3 Bash  "" "git commit -m x"
+size_check pr       sz4 Bash  "" "gh pr create --fill"
+size_check release  sz5 Write "/ws/VERSION" ""
+size_check govern   sz6 Edit  "/ws/scripts/govern/README.md" ""
+
 echo "core CLAUDE.md keeps an index naming every pack"
 SEED=""
 for c in "$DIR/../seed/CLAUDE.md" "$DIR/../../templates/seed/CLAUDE.md" "$DIR/../CLAUDE.md"; do

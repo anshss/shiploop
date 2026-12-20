@@ -960,7 +960,9 @@ component_settings() {
   # reading any file under it would load that copy on demand ALONGSIDE the one already loaded for
   # the real root, wasting the per-turn budget on an identical duplicate. `*` stops at the `<name>`
   # segment so this never touches a sub-repo's own CLAUDE.md one level deeper
-  # (<wt_base>/<name>/<subrepo>/CLAUDE.md), which still needs to load.
+  # (<wt_base>/<name>/<subrepo>/CLAUDE.md). A worktree's sub-repo and directory CLAUDE.md files load
+  # natively only when the worktree base is inside the workspace root; when it is outside, Claude
+  # Code loads none of them, and the claudemd-on-touch hook delivers them instead.
   extra_props="$extra_props,
   \"claudeMdExcludes\": [\"$wt_base/*/CLAUDE.md\"]"
   # No "hooks" block: the plugin registers every shiploop hook (hooks/hooks.json), and the registry
@@ -1132,7 +1134,9 @@ component_settings_merge() {
 
   # ── worktree base: additionalDirectories (outside the workspace root only) +
   # claudeMdExcludes (always — every worktree carries its own on-disk copy of the root CLAUDE.md
-  # one level under the base) ── Runs on EVERY settings-merge, including from `/shiploop:update`,
+  # one level under the base; the exclude glob stops at that level, so a worktree's sub-repo and
+  # directory CLAUDE.md files load natively only when the base is inside the workspace root, and the
+  # claudemd-on-touch hook delivers them when it is outside) ── Runs on EVERY settings-merge, including from `/shiploop:update`,
   # which never passes --worktree-base: resolve_worktree_base reads the value already recorded in
   # this workspace's OWN scripts/lib/workspace.sh instead. Additive only — never removes an entry
   # an operator or a prior run already added (index-checked before appending, same idempotency
