@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.20.79 - 2026-12-20
+
+### Changed
+
+- `/shiploop:compress` now covers the root `CLAUDE.md`, each sub-repo's `CLAUDE.md` and the appendix, with a per-kind method and a check that a rule's mechanism still exists.
+- `govern:trim` gains `--targets`, `--sections` and `--file`; it now flags `npm run` citations whose script is gone and knobs only a doc still names.
+- The seed `CLAUDE-APPENDIX.md` no longer contradicts the hub (budget, trim behaviour, removed knobs, restated pack text) and now ships at about 10.6 KB, so a new workspace has room for its own lessons.
+
+### Fixed
+
+- `/shiploop:update` and `/shiploop:setup` snippets no longer break when the command is invoked with arguments.
+
 ## 1.20.78 - 2026-12-18
 
 ### Fixed
