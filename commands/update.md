@@ -89,7 +89,8 @@ merge tier rewrite some of them, and the operator's review of this run is a diff
 
 ```bash
 HUB_V="$(bash "$SCAFFOLD" --version)"
-STAMP_V="$(awk 'NF && $0 !~ /^#/ {print $1; exit}' scripts/lib/.harness-version 2>/dev/null || echo unknown)"
+STAMP_V="$(sed -nE '/^[[:space:]]*(#|$)/d; s/^[[:space:]]*([^[:space:]]+).*/\1/p' scripts/lib/.harness-version 2>/dev/null | head -n 1)"
+STAMP_V="${STAMP_V:-unknown}"
 echo "hub:    $HUB_V"
 echo "stamp:  $STAMP_V"
 bash "$SCAFFOLD" --workspace-dir "$(pwd)" --diff-only    # exit 3 = behind, 0 = clean
@@ -188,9 +189,9 @@ reinstall (husky's `prepare`) silently wipes the attribution and pre-commit hook
 Re-run the installers, which copy the plugin's hooks:
 
 ```bash
-bash -s "$HUB" <<'EOF'
+HUB="$HUB" bash -s <<'EOF'
 source scripts/lib/workspace.sh
-source "$1/templates/lib/githooks.sh"
+source "$HUB/templates/lib/githooks.sh"
 for repo in "${REPOS[@]}"; do
   [ -d "$repo/.git" ] || [ -f "$repo/.git" ] || continue
   install_subrepo_attribution_hook "$(pwd)" "$(pwd)/$repo"

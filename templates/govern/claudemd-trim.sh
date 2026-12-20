@@ -26,7 +26,9 @@
 #                    from every sub-repo listed in scripts/lib/workspace.sh, AND from every
 #                    templates/ tree in the workspace (a hub-only-by-design path such as
 #                    `test/assert.sh` resolves LIVE there); the knob appears nowhere under
-#                    scripts/ or templates/.
+#                    scripts/ or templates/ in a non-.md file (a knob that only a doc still names is
+#                    dead), or an `npm|pnpm|yarn|bun run <script>` citation names a script the target
+#                    repo's package.json does not define.
 #   * duplicate      an exact content hash seen earlier in the file; the FIRST copy is never a
 #                    candidate.
 #   * jit-candidate  the block cites a path that EXISTS. The citation is a mechanically detectable
@@ -39,21 +41,36 @@
 # anti-pattern|load-bearing|hard rule, or whose own text says load-bearing). Those are judgment.
 # dead-citation and duplicate rank above jit-candidate; within a class, largest first.
 #
+# Targets. Three kinds of file are compressible, and `--targets` lists the ones that exist: the root
+# CLAUDE.md (load class every-turn), each sub-repo's CLAUDE.md (in-repo), and the root and sub-repo
+# CLAUDE-APPENDIX.md (on-demand). An appendix is not re-sent per turn, so it has no jit-candidate
+# class: a block that cites a live path is judgment there. Only the root CLAUDE.md is ever written
+# (`--apply`, `--still-true`, the proposals file); any other target is detect-and-report on stdout.
+#
 # Usage:
 #   claudemd-trim.sh                      detect + report; writes proposals, never CLAUDE.md
 #   claudemd-trim.sh --dry-run            print what it would report; change nothing on disk
 #   claudemd-trim.sh --apply <hash>       OPERATOR ACTION: move the ONE block with that content
 #                                         hash (full hash or a unique prefix of 8+ hex chars) to
 #                                         the appendix; refused when it matches zero or several
-#                                         current blocks
+#                                         current blocks (root CLAUDE.md only)
 #   claudemd-trim.sh --still-true <hash>  record an operator verdict in claudemd-verdicts.json
 #                                         (schema: hash -> {verdict: "still-true", ts}); that block
 #                                         stops being proposed until its text, and therefore its
 #                                         hash, changes. Any failure reading the verdicts file
 #                                         (missing, corrupt, partial) reads as NOT stamped.
+#   claudemd-trim.sh --targets            read-only: one line per compressible file with bytes,
+#                                         budget, under/over and load class
+#   claudemd-trim.sh --sections [file]    read-only: per-`## ` section byte table, largest first,
+#                                         sections over GOVERN_LESSON_MAX_CHARS marked (default file:
+#                                         the root CLAUDE.md)
+#   claudemd-trim.sh --file <path>        the detect + classify run against any target `--targets`
+#                                         lists, named as `--targets` prints it (default: the root)
 # Env:
 #   SHIPLOOP_CLAUDEMD_MAX_CHARS   total CLAUDE.md budget (default 14000). GOVERN_LESSON_BUDGET_CHARS
 #                                 wins when set, the same precedence doctor uses.
+#   GOVERN_LESSON_MAX_CHARS       per-section cap `--sections` marks against (default 600), the same
+#                                 cap doctor reports.
 #   GOVERN_CLAUDEMD_SUGGEST=0     silence the one-line "run /shiploop:compress" suggestion; the
 #                                 proposals file is still written.
 # Exit: 0 = under budget, nothing to do, --dry-run, or an operator command that succeeded;
@@ -212,23 +229,38 @@ ct::path_exists() { # <relpath>
   return 1
 }
 
-# A knob is LIVE when its name appears anywhere under scripts/ or templates/ (reads, defaults and
-# comments included). Deliberately wider than "assigned somewhere": the conservative direction for
-# an auto-remover is fewer proofs of death, never a wrong one.
+# A knob is LIVE when its name appears anywhere under scripts/ or templates/ in a non-.md file (reads,
+# defaults and comments included). Deliberately wider than "assigned somewhere": the conservative
+# direction for an auto-remover is fewer proofs of death, never a wrong one. A .md file does not
+# count: a knob that only a doc still names was dropped by the code, and the doc is the stale part.
 ct::var_live() { # <NAME>
   local r d
   while IFS= read -r r; do
     for d in "$r/scripts" "$r/templates"; do
       [[ -d "$d" ]] || continue
-      if grep -rqF -- "$1" "$d" 2>/dev/null; then return 0; fi
+      if grep -rqF --exclude='*.md' -- "$1" "$d" 2>/dev/null; then return 0; fi
     done
   done < <(ct::roots)
   return 1
 }
 
+# Status line for a `<pm> run <script>` citation: dead when the target repo's package.json exists and
+# defines no such script, live when it does, unproven when there is no readable package.json to ask.
+ct::script_status() { # <script> <token>
+  local pj="${CT_PKG_DIR:-$WS_ROOT}/package.json"
+  if [[ ! -f "$pj" ]] || ! jq -e 'type == "object"' "$pj" >/dev/null 2>&1; then
+    printf 'unproven\t%s\n' "$2"
+  elif jq -e --arg s "$1" '(.scripts // {}) | has($s)' "$pj" >/dev/null 2>&1; then
+    printf 'live\t%s\n' "$2"
+  else
+    printf 'dead\t%s\n' "$2"
+  fi
+  return 0
+}
+
 # Print one "<status>\t<token>" line per checkable citation in the block; status is dead, live or
 # unproven. Backticked tokens only. A token is a citation when it is a GOVERN_*/SHIPLOOP_*/WSP_*
-# knob name, or looks like a repo path (contains "/" or ends in .sh/.md/.js/.ts/.json). URLs are
+# knob name, a `<pm> run <script>` command, or looks like a repo path (contains "/" or ends in .sh/.md/.js/.ts/.json). URLs are
 # not repo paths; absolute or home paths and glob/expansion characters make a path unprovable, and
 # an unproven citation keeps the block out of the dead-citation class (it becomes jit-candidate if
 # something else on it is live, otherwise judgment).
@@ -239,6 +271,10 @@ ct::citations() { # <blockfile>
     [[ -n "$tok" ]] || continue
     if [[ "$tok" =~ ^(GOVERN|SHIPLOOP|WSP)_[A-Z0-9_]+$ ]]; then
       if ct::var_live "$tok"; then printf 'live\t%s\n' "$tok"; else printf 'dead\t%s\n' "$tok"; fi
+      continue
+    fi
+    if [[ "$tok" =~ ^(npm|pnpm|yarn|bun)[[:space:]]+run[[:space:]]+([A-Za-z0-9:_.-]+) ]]; then
+      ct::script_status "${BASH_REMATCH[2]}" "$tok"
       continue
     fi
     w="${tok%% *}"          # `scripts/x.sh --flag` cites scripts/x.sh
@@ -376,20 +412,97 @@ ct::first_line() { # <blockfile> -> first line, truncated, tabs flattened (it ri
   return 0
 }
 
+# Every compressible file that exists, one "<abs>\t<display>\t<load class>\t<kind>\t<pkgdir>" row each:
+# the root CLAUDE.md, each sub-repo's CLAUDE.md (the same list lesson-route files lessons into), the
+# root CLAUDE-APPENDIX.md, then any sub-repo appendix. Display is the workspace-relative path.
+ct::targets() {
+  local r d f
+  local -a dirs=()
+  printf '%s\t%s\t%s\t%s\t%s\n' "$CT_CLAUDE" "CLAUDE.md" "every-turn" "claude" "$WS_ROOT"
+  while IFS= read -r d; do
+    [[ "$d" != "$WS_ROOT" ]] || continue
+    dirs+=("$d")
+  done < <(ct::roots)
+  for d in ${dirs[@]+"${dirs[@]}"}; do
+    f="$d/CLAUDE.md"
+    [[ -f "$f" ]] && printf '%s\t%s\t%s\t%s\t%s\n' "$f" "${f#"$WS_ROOT"/}" "in-repo" "claude" "$d"
+  done
+  [[ -f "$CT_APPENDIX" ]] && printf '%s\t%s\t%s\t%s\t%s\n' "$CT_APPENDIX" "CLAUDE-APPENDIX.md" "on-demand" "appendix" "$WS_ROOT"
+  for d in ${dirs[@]+"${dirs[@]}"}; do
+    f="$d/CLAUDE-APPENDIX.md"
+    [[ -f "$f" ]] && printf '%s\t%s\t%s\t%s\t%s\n' "$f" "${f#"$WS_ROOT"/}" "on-demand" "appendix" "$d"
+  done
+  return 0
+}
+
+# Resolve a --file/--sections argument against the target list and set CT_TARGET, CT_TLABEL, CT_TKIND
+# and CT_PKG_DIR. Anything `--targets` does not list is refused.
+ct::select_target() { # <path as --targets prints it, or absolute>
+  local want="${1#./}" abs disp cls kind pkg
+  while IFS=$'\t' read -r abs disp cls kind pkg; do
+    if [[ "$want" == "$disp" || "$want" == "$abs" ]]; then
+      CT_TARGET="$abs"; CT_TLABEL="$disp"; CT_TKIND="$kind"; CT_PKG_DIR="$pkg"
+      return 0
+    fi
+  done < <(ct::targets)
+  govern::die "trim: '$1' is not a compressible target (run --targets to list them)"
+}
+
+# Per-`## ` section byte table of <file>, largest first; a section over the per-section cap is marked.
+# Fence-aware (a `## ` inside a code fence is not a heading). Bytes, not characters.
+ct::sections() { # <file>
+  local f="$1" cap="${GOVERN_LESSON_MAX_CHARS:-600}"
+  printf '%6s  %s\n' bytes section
+  LC_ALL=C awk -v cap="$cap" '
+    function emit() { if (h != "") printf "%6d  %s%s\n", n, h, (h ~ /^## / && n > cap) ? "  <- over " cap : "" }
+    /^ {0,3}(```|~~~)/ { fence = !fence }
+    !fence && /^## / { emit(); h = $0; n = 0 }
+    { if (h == "") { pre += length($0) + 1 } else { n += length($0) + 1 } }
+    END { emit(); if (pre > 0) printf "%6d  (before the first ## heading)\n", pre }
+  ' "$f" | sort -rn
+  printf '%6d  total\n' "$(wc -c < "$f" | tr -d '[:space:]')"
+  return 0
+}
+
 # ── argument parsing ────────────────────────────────────────────────────────
-CT_MODE="run"; CT_DRY=0; CT_ARG=""
+CT_MODE="run"; CT_DRY=0; CT_ARG=""; CT_FILEARG=""
+CT_TARGET="$CT_CLAUDE"; CT_TLABEL="CLAUDE.md"; CT_TKIND="claude"; CT_PKG_DIR="$WS_ROOT"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run|--dry) CT_DRY=1 ;;
     --apply)      CT_MODE="apply";      CT_ARG="${2:-}"; [[ -n "$CT_ARG" ]] || govern::die "usage: claudemd-trim.sh --apply <hash>"; shift ;;
     --still-true) CT_MODE="still-true"; CT_ARG="${2:-}"; [[ -n "$CT_ARG" ]] || govern::die "usage: claudemd-trim.sh --still-true <hash>"; shift ;;
-    *) govern::die "usage: claudemd-trim.sh [--dry-run] | --apply <hash> | --still-true <hash>" ;;
+    --targets)    CT_MODE="targets" ;;
+    --sections)   CT_MODE="sections"
+                  if [[ -n "${2:-}" && "${2:-}" != --* ]]; then CT_FILEARG="$2"; shift; fi ;;
+    --file)       CT_FILEARG="${2:-}"; [[ -n "$CT_FILEARG" ]] || govern::die "usage: claudemd-trim.sh --file <path>"; shift ;;
+    *) govern::die "usage: claudemd-trim.sh [--dry-run] [--file <path>] | --apply <hash> | --still-true <hash> | --targets | --sections [file]" ;;
   esac
   shift
 done
 
-if [[ ! -f "$CT_CLAUDE" ]]; then
-  govern::log "trim: no $CT_CLAUDE, nothing to trim"
+# ── read-only views ─────────────────────────────────────────────────────────
+if [[ "$CT_MODE" == "targets" ]]; then
+  printf '%8s %8s %-5s %-10s %s\n' bytes budget state load file
+  while IFS=$'\t' read -r abs disp cls _kind _pkg; do
+    sz="$(wc -c < "$abs" | tr -d '[:space:]')"
+    if [[ "$sz" -le "$CT_BUDGET" ]]; then st="under"; else st="over"; fi
+    printf '%8d %8d %-5s %-10s %s\n' "$sz" "$CT_BUDGET" "$st" "$cls" "$disp"
+  done < <(ct::targets)
+  exit 0
+fi
+if [[ -n "$CT_FILEARG" ]]; then ct::select_target "$CT_FILEARG"; fi
+if [[ "$CT_MODE" == "sections" ]]; then
+  [[ -f "$CT_TARGET" ]] || govern::die "trim: no $CT_TARGET"
+  ct::sections "$CT_TARGET"
+  exit 0
+fi
+if [[ "$CT_TARGET" != "$CT_CLAUDE" && ( "$CT_MODE" == "apply" || "$CT_MODE" == "still-true" ) ]]; then
+  govern::die "trim: --$CT_MODE only edits the root CLAUDE.md; $CT_TLABEL is detect-and-report only"
+fi
+
+if [[ ! -f "$CT_TARGET" ]]; then
+  govern::log "trim: no $CT_TARGET, nothing to trim"
   exit 0
 fi
 
@@ -429,15 +542,16 @@ if [[ "$CT_MODE" == "still-true" ]]; then
 fi
 
 # ── detect, classify, report: this path NEVER edits CLAUDE.md ───────────────
-ct::load "$CT_CLAUDE"
-ct_size="$(wc -c < "$CT_CLAUDE" | tr -d '[:space:]')"
+ct::load "$CT_TARGET"
+ct_size="$(wc -c < "$CT_TARGET" | tr -d '[:space:]')"
+ct_root=0; [[ "$CT_TARGET" == "$CT_CLAUDE" ]] && ct_root=1
 
 if [[ "$ct_size" -le "$CT_BUDGET" ]]; then
-  if [[ "$CT_DRY" -eq 0 && -f "$CT_PROPOSALS" ]]; then
+  if [[ "$CT_DRY" -eq 0 && "$ct_root" -eq 1 && -f "$CT_PROPOSALS" ]]; then
     rm -f "$CT_PROPOSALS"
     govern::log "trim: removed stale $CT_PROPOSALS (file is under budget)"
   fi
-  govern::log "trim: CLAUDE.md $ct_size/$CT_BUDGET chars, under budget"
+  govern::log "trim: $CT_TLABEL $ct_size/$CT_BUDGET chars, under budget"
   exit 0
 fi
 
@@ -473,6 +587,8 @@ while [[ "$i" -lt "$CT_N" ]]; do
     ct::evaluate "${CT_FILE[$i]}"
     if [[ $((CT_EV_DEAD + CT_EV_LIVE + CT_EV_UNPROVEN)) -eq 0 ]]; then
       ct_judgment=$((ct_judgment+1)); i=$((i+1)); continue           # no citations: judgment
+    elif [[ "$CT_EV_LIVE" -gt 0 && "$CT_TKIND" == "appendix" ]]; then
+      ct_judgment=$((ct_judgment+1)); i=$((i+1)); continue           # appendix: never re-sent, no jit class
     elif [[ "$CT_EV_LIVE" -gt 0 ]]; then
       ct_class="jit-candidate"; ct_rank=1
       ct_ev="cites $CT_EV_LIVELIST, still present: a mechanically detectable trigger, so this rule can be loaded just in time instead of every turn"
@@ -495,6 +611,15 @@ ct_nprops="${ct_nprops:-0}"
 
 if [[ "$ct_guarded" -gt 0 ]]; then
   govern::log "trim: load-bearing guard protected $ct_guarded block(s) from being proposed (heading matches anti-pattern/load-bearing/hard rule, or the block says load-bearing)"
+fi
+
+if [[ "$ct_root" -eq 0 ]]; then
+  while IFS=$'\t' read -r _rank bytes h class kind start ev _snip; do
+    printf '%s [%s] (%s bytes, %s, line %s): %s\n' "${h:0:12}" "$class" "$bytes" "$kind" "$start" "$ev"
+  done < "$ct_cand"
+  govern::log "trim: $CT_TLABEL $ct_size/$CT_BUDGET chars, $ct_nprops compression candidate(s); detect-and-report only, nothing was written"
+  if [[ "$ct_nprops" -gt 0 ]]; then exit 3; fi
+  exit 0
 fi
 
 if [[ "$CT_DRY" -eq 1 ]]; then

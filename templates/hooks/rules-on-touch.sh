@@ -25,11 +25,11 @@
 #   session that remembers to go read it; this fires whether anyone remembered.
 #
 # Deliberately NOT driver-only (unlike router-posture-guard.sh)
-#   A subagent or governor worker editing a sub-repo does NOT load the root
-#   CLAUDE.md at all: that is the standing delegation gotcha ("hand over every
-#   rule a CI guard enforces, or N children each break it N times"). These packs
-#   are therefore worth MORE inside a worker than in the driver, so this hook
-#   fires for every caller. That is the point, not an oversight.
+#   A non-fork subagent or governor worker loads the root CLAUDE.md, but only that
+#   hierarchy: not the appendix, not a doc the root file merely points to, and not
+#   a rule this hook carries because the root file no longer holds it. The pack
+#   reaches the session at the moment of the touch, whoever the caller is, so
+#   this hook fires for every caller. That is the point, not an oversight.
 #
 # Cost shape
 #   Silent unless a trigger matches, and each pack fires at most ONCE per
