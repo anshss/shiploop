@@ -291,6 +291,12 @@ component is off.
   template. A path pack whose native copy (`.claude/rules/shiploop-<pack>.md`, what a thin install
   gets) is in the workspace is left to Claude Code, which loads it when a session reads, writes or
   edits a matching file.
+- **PreToolUse (Read|Edit|Write|MultiEdit|NotebookEdit):** `claudemd-on-touch.sh` (a file under a
+  worktree base that sits outside the workspace root gets no sub-repo or directory `CLAUDE.md` from
+  Claude Code, so the hook emits each one on the file's path once per session, top-down, and again
+  when the branch changed it; a file under `$CLAUDE_PROJECT_DIR` is never served, and a file read only
+  through Bash is not seen). `govern:trim --targets` lists every file a session loads with its budget,
+  `--loaded` reports what recent sessions loaded, `--audit` proves a compression lost no rule.
 - **PreToolUse (*):** `advisor-steer-guard.sh` (the steer report: one fact line per message the
   advisor sends a worker, carrying that worker's own count; `SHIPLOOP_STEER_REPORT=0` silences it).
 - **Stop:** `ticket-sweep-reminder.sh` (reconcile tickets once per code-touching session) · `session-spend.sh` (append the session's spend row to `governor/session-spend.jsonl`).

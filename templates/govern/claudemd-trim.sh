@@ -41,11 +41,18 @@
 # anti-pattern|load-bearing|hard rule, or whose own text says load-bearing). Those are judgment.
 # dead-citation and duplicate rank above jit-candidate; within a class, largest first.
 #
-# Targets. Three kinds of file are compressible, and `--targets` lists the ones that exist: the root
-# CLAUDE.md (load class every-turn), each sub-repo's CLAUDE.md (in-repo), and the root and sub-repo
-# CLAUDE-APPENDIX.md (on-demand). An appendix is not re-sent per turn, so it has no jit-candidate
-# class: a block that cites a live path is judgment there. Only the root CLAUDE.md is ever written
-# (`--apply`, `--still-true`, the proposals file); any other target is detect-and-report on stdout.
+# Targets. `--targets` lists every file a session in this workspace can load, by load class:
+#   every-turn  the root CLAUDE.md and CLAUDE.local.md, `.claude/rules/*.md` with no `paths:`, plus the
+#               project MEMORY.md and the user-global CLAUDE.md (both report-only: no budget verdict)
+#   in-repo     each sub-repo's CLAUDE.md (budget 15000)
+#   on-touch    a CLAUDE.md deeper in the root or a sub-repo, and `.claude/rules/*.md` with `paths:`
+#               (budget 8000): Claude Code loads these when a file in their directory is read
+#   on-demand   the root and sub-repo CLAUDE-APPENDIX.md
+#   hook        each rule pack's text, hub packs and workspace-local packs (budget 4500; two packs in
+#               one call share a 10,000-char string, and a longer one reaches the model as a path)
+# An appendix is not re-sent per turn, so it has no jit-candidate class: a block that cites a live
+# path is judgment there. Only the root CLAUDE.md is ever written (`--apply`, `--still-true`, the
+# proposals file); any other target is detect-and-report on stdout.
 #
 # Usage:
 #   claudemd-trim.sh                      detect + report; writes proposals, never CLAUDE.md
@@ -59,13 +66,27 @@
 #                                         stops being proposed until its text, and therefore its
 #                                         hash, changes. Any failure reading the verdicts file
 #                                         (missing, corrupt, partial) reads as NOT stamped.
-#   claudemd-trim.sh --targets            read-only: one line per compressible file with bytes,
-#                                         budget, under/over and load class
+#   claudemd-trim.sh --targets            read-only: one line per loadable file or rule pack with
+#                                         chars, budget, under/over/report-only, load class and path
 #   claudemd-trim.sh --sections [file]    read-only: per-`## ` section byte table, largest first,
 #                                         sections over GOVERN_LESSON_MAX_CHARS marked (default file:
 #                                         the root CLAUDE.md)
 #   claudemd-trim.sh --file <path>        the detect + classify run against any target `--targets`
-#                                         lists, named as `--targets` prints it (default: the root)
+#                                         lists, named as `--targets` prints it (default: the root).
+#                                         A path under the worktree base reads that worktree's file
+#                                         but is looked up as the same path under the workspace root.
+#   claudemd-trim.sh --loaded [--days N]  read-only: what the last N days (default 7) of transcripts
+#                                         loaded: nested CLAUDE.md files by path, hook context by
+#                                         hook, and the worktree CLAUDE.md load count
+#   claudemd-trim.sh --audit <repo> [--base <ref>] [--allow <file>]
+#                                         read-only: every 80+ char paragraph of <repo>'s CLAUDE.md at
+#                                         <ref> (default origin/main) must still exist in a tracked
+#                                         CLAUDE.md or appendix, verbatim or line by line; a paragraph
+#                                         that does not exits 1 unless <file> (one distinctive
+#                                         substring per line) names it. A `Long form: <path> (<title>)`
+#                                         summary must still contain the identifiers it cites.
+#   claudemd-trim.sh --preflight <path>   read-only: what a new CLAUDE.md at <path> would trip (CI path
+#                                         filters, go:embed, Next.js routes, change-detection scripts)
 # Env:
 #   SHIPLOOP_CLAUDEMD_MAX_CHARS   total CLAUDE.md budget (default 14000). GOVERN_LESSON_BUDGET_CHARS
 #                                 wins when set, the same precedence doctor uses.
@@ -85,6 +106,10 @@ CT_APPENDIX="$WS_ROOT/CLAUDE-APPENDIX.md"
 CT_PROPOSALS="$GOVERNOR_DIR/claudemd-trim-proposals.md"
 CT_VERDICTS="$GOVERNOR_DIR/claudemd-verdicts.json"
 CT_BUDGET="${GOVERN_LESSON_BUDGET_CHARS:-${SHIPLOOP_CLAUDEMD_MAX_CHARS:-14000}}"
+# Fixed per-class budgets for the files that load in-repo, on touch, or through a hook.
+CT_BUDGET_REPO=15000
+CT_BUDGET_TOUCH=8000
+CT_BUDGET_PACK=4500
 CT_UTC_DATE="$(date -u +%Y-%m-%d)"
 CT_UTC_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
@@ -412,36 +437,164 @@ ct::first_line() { # <blockfile> -> first line, truncated, tabs flattened (it ri
   return 0
 }
 
-# Every compressible file that exists, one "<abs>\t<display>\t<load class>\t<kind>\t<pkgdir>" row each:
-# the root CLAUDE.md, each sub-repo's CLAUDE.md (the same list lesson-route files lessons into), the
-# root CLAUDE-APPENDIX.md, then any sub-repo appendix. Display is the workspace-relative path.
+# The Claude config dir and the workspace's project memory dir (the same encoding spend.sh uses).
+ct::config_dir() { printf '%s' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; return 0; }
+ct::project_dir() { # -> path (it may not exist)
+  local enc; enc="$(printf '%s' "$WS_ROOT" | sed 's/[^A-Za-z0-9]/-/g')"
+  printf '%s/projects/%s' "$(ct::config_dir)" "$enc"
+  return 0
+}
+
+# The worktree base with no trailing slash, "" when the workspace names none.
+ct::wt_base() {
+  local b="${WORKTREE_BASE:-}"
+  case "$b" in ''|*__*__*) return 0 ;; esac
+  while [[ "$b" == */ && "$b" != "/" ]]; do b="${b%/}"; done
+  printf '%s' "$b"
+  return 0
+}
+ct::wt_inside_root() { # 0 when the worktree base sits at or under the workspace root
+  local b; b="$(ct::wt_base)"
+  [[ -n "$b" ]] || return 1
+  case "$b" in "$WS_ROOT"|"$WS_ROOT"/*) return 0 ;; esac
+  return 1
+}
+
+ct::nchars() { # stdin -> character count
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import sys; print(len(sys.stdin.buffer.read().decode("utf-8", "replace")))'
+  else
+    wc -c | tr -d '[:space:]'
+  fi
+  return 0
+}
+
+# Every CLAUDE.md strictly below <dir>, pruning .git, node_modules, vendor, worktree checkouts and
+# the other sub-repos (each is listed from its own root).
+ct::find_nested() { # <dir>
+  local dir="$1" wtb sub
+  local -a prune=()
+  wtb="$(ct::wt_base)"
+  if ct::wt_inside_root && [[ -n "$wtb" ]]; then prune+=(-path "$wtb" -prune -o); fi
+  if [[ "$dir" == "$WS_ROOT" ]]; then
+    while IFS= read -r sub; do
+      [[ "$sub" != "$WS_ROOT" ]] && prune+=(-path "$sub" -prune -o)
+    done < <(ct::roots)
+  fi
+  find -H "$dir" \( -name .git -o -name node_modules -o -name vendor -o -name .worktrees \) -prune -o \
+    ${prune[@]+"${prune[@]}"} -type f -name CLAUDE.md ! -path "$dir/CLAUDE.md" -print 2>/dev/null | LC_ALL=C sort
+  return 0
+}
+
+# Does a rules file carry a `paths:` key in its leading frontmatter?
+ct::rule_has_paths() { # <file>
+  awk 'NR == 1 { if ($0 != "---") exit 1; next } /^---[[:space:]]*$/ { exit 1 } /^paths:/ { found = 1; exit 0 } END { exit found ? 0 : 1 }' "$1"
+}
+
+# Rule-pack names. Hub packs are the `name) cat <<'EOF'` arms of rules-on-touch.sh's pack_text;
+# workspace-local packs are the `add_pack <name>` calls in scripts/rules-on-touch.local.sh.
+ct::hub_hook() { # -> path of the rules-on-touch hook this tree ships, "" when none
+  local f
+  for f in "$DIR/../hooks/rules-on-touch.sh" "$DIR/../rules-on-touch.sh" "$WS_ROOT/scripts/rules-on-touch.sh"; do
+    if [[ -f "$f" ]]; then printf '%s' "$f"; return 0; fi
+  done
+  return 0
+}
+ct::local_hook() { printf '%s' "${GOVERN_RULES_LOCAL:-$WS_ROOT/scripts/rules-on-touch.local.sh}"; return 0; }
+ct::pack_names() { # -> "hub|local<TAB>name" per pack
+  local h l
+  h="$(ct::hub_hook)"; l="$(ct::local_hook)"
+  if [[ -n "$h" ]]; then
+    awk '/^    [a-z0-9_-]+\) cat <<.EOF.$/ { n = $1; sub(/\)$/, "", n); print "hub\t" n }' "$h"
+  fi
+  if [[ -f "$l" ]]; then
+    { grep -oE 'add_pack +[A-Za-z0-9_-]+' "$l" 2>/dev/null || true; } | awk '{print "local\t" $2}' | sort -u
+  fi
+  return 0
+}
+ct::pack_text() { # <hub|local> <name>
+  local src="$1" name="$2" h s
+  if [[ "$src" == "hub" ]]; then
+    h="$(ct::hub_hook)"
+    [[ -n "$h" ]] || return 0
+    s="    $name) cat <<'EOF'"
+    awk -v s="$s" '$0 == s { on = 1; next } on && $0 == "EOF" { exit } on { print }' "$h"
+  else
+    ( set +eu; . "$(ct::local_hook)" >/dev/null 2>&1; rules_local_pack_text "$name" 2>/dev/null ) || true
+  fi
+  return 0
+}
+
+# Every file a session in this workspace can load, plus each rule pack, one tab-separated row each:
+#   <abs>  <display>  <load class>  <kind>  <pkgdir>  <budget or ->  <report-only or ->
+# kind is claude | appendix | pack. A pack has no file: abs is pack:hub or pack:local and display
+# is hook:<name>.
+# Display is the workspace-relative path (absolute for a file outside the workspace).
+ct::row() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@"; return 0; }
 ct::targets() {
-  local r d f
+  local r d f cfg mem src name
   local -a dirs=()
-  printf '%s\t%s\t%s\t%s\t%s\n' "$CT_CLAUDE" "CLAUDE.md" "every-turn" "claude" "$WS_ROOT"
+  cfg="$(ct::config_dir)"
+  ct::row "$CT_CLAUDE" "CLAUDE.md" "every-turn" "claude" "$WS_ROOT" "$CT_BUDGET" "-"
+  if [[ -f "$WS_ROOT/CLAUDE.local.md" ]]; then
+    ct::row "$WS_ROOT/CLAUDE.local.md" "CLAUDE.local.md" "every-turn" "claude" "$WS_ROOT" "$CT_BUDGET" "-"
+  fi
+  for f in "$WS_ROOT"/.claude/rules/*.md; do
+    [[ -f "$f" ]] || continue
+    if ct::rule_has_paths "$f"; then continue; fi
+    ct::row "$f" "${f#"$WS_ROOT"/}" "every-turn" "claude" "$WS_ROOT" "$CT_BUDGET" "-"
+  done
+  mem="$(ct::project_dir)/memory/MEMORY.md"
+  if [[ -f "$mem" ]]; then ct::row "$mem" "$mem" "every-turn" "claude" "$WS_ROOT" "-" "report-only"; fi
+  if [[ -f "$cfg/CLAUDE.md" ]]; then ct::row "$cfg/CLAUDE.md" "$cfg/CLAUDE.md" "every-turn" "claude" "$WS_ROOT" "-" "report-only"; fi
   while IFS= read -r d; do
     [[ "$d" != "$WS_ROOT" ]] || continue
     dirs+=("$d")
   done < <(ct::roots)
   for d in ${dirs[@]+"${dirs[@]}"}; do
     f="$d/CLAUDE.md"
-    [[ -f "$f" ]] && printf '%s\t%s\t%s\t%s\t%s\n' "$f" "${f#"$WS_ROOT"/}" "in-repo" "claude" "$d"
+    [[ -f "$f" ]] && ct::row "$f" "${f#"$WS_ROOT"/}" "in-repo" "claude" "$d" "$CT_BUDGET_REPO" "-"
   done
-  [[ -f "$CT_APPENDIX" ]] && printf '%s\t%s\t%s\t%s\t%s\n' "$CT_APPENDIX" "CLAUDE-APPENDIX.md" "on-demand" "appendix" "$WS_ROOT"
+  while IFS= read -r f; do
+    [[ -n "$f" ]] && ct::row "$f" "${f#"$WS_ROOT"/}" "on-touch" "claude" "$WS_ROOT" "$CT_BUDGET_TOUCH" "-"
+  done < <(ct::find_nested "$WS_ROOT")
+  for d in ${dirs[@]+"${dirs[@]}"}; do
+    while IFS= read -r f; do
+      [[ -n "$f" ]] && ct::row "$f" "${f#"$WS_ROOT"/}" "on-touch" "claude" "$d" "$CT_BUDGET_TOUCH" "-"
+    done < <(ct::find_nested "$d")
+  done
+  for f in "$WS_ROOT"/.claude/rules/*.md; do
+    [[ -f "$f" ]] || continue
+    if ct::rule_has_paths "$f"; then ct::row "$f" "${f#"$WS_ROOT"/}" "on-touch" "claude" "$WS_ROOT" "$CT_BUDGET_TOUCH" "-"; fi
+  done
+  [[ -f "$CT_APPENDIX" ]] && ct::row "$CT_APPENDIX" "CLAUDE-APPENDIX.md" "on-demand" "appendix" "$WS_ROOT" "$CT_BUDGET" "-"
   for d in ${dirs[@]+"${dirs[@]}"}; do
     f="$d/CLAUDE-APPENDIX.md"
-    [[ -f "$f" ]] && printf '%s\t%s\t%s\t%s\t%s\n' "$f" "${f#"$WS_ROOT"/}" "on-demand" "appendix" "$d"
+    [[ -f "$f" ]] && ct::row "$f" "${f#"$WS_ROOT"/}" "on-demand" "appendix" "$d" "$CT_BUDGET" "-"
   done
+  while IFS=$'\t' read -r src name; do
+    [[ -n "$name" ]] || continue
+    ct::row "pack:$src" "hook:$name" "hook" "pack" "$WS_ROOT" "$CT_BUDGET_PACK" "-"
+  done < <(ct::pack_names)
   return 0
 }
 
 # Resolve a --file/--sections argument against the target list and set CT_TARGET, CT_TLABEL, CT_TKIND
-# and CT_PKG_DIR. Anything `--targets` does not list is refused.
+# and CT_PKG_DIR. Anything `--targets` does not list is refused. A path under the worktree base
+# (<base>/<name>/<rest>) is looked up as <root>/<rest>, and CT_TARGET is the worktree's own file.
 ct::select_target() { # <path as --targets prints it, or absolute>
-  local want="${1#./}" abs disp cls kind pkg
-  while IFS=$'\t' read -r abs disp cls kind pkg; do
+  local want="${1#./}" abs disp cls kind pkg budget hint src="" wtb rest
+  wtb="$(ct::wt_base)"
+  if [[ -n "$wtb" && "$want" == "$wtb"/* ]]; then
+    rest="${want#"$wtb"/}"
+    [[ "$rest" == */* ]] || govern::die "trim: '$1' names a worktree root, not a file in one"
+    src="$want"; want="$WS_ROOT/${rest#*/}"
+  fi
+  while IFS=$'\t' read -r abs disp cls kind pkg budget hint; do
     if [[ "$want" == "$disp" || "$want" == "$abs" ]]; then
-      CT_TARGET="$abs"; CT_TLABEL="$disp"; CT_TKIND="$kind"; CT_PKG_DIR="$pkg"
+      [[ "$kind" != "pack" ]] || govern::die "trim: '$1' is a rule pack with no file of its own; edit the hook that serves it"
+      if [[ -n "$src" && ! -f "$src" ]]; then govern::die "trim: no $src"; fi
+      CT_TARGET="${src:-$abs}"; CT_TLABEL="$disp"; CT_TKIND="$kind"; CT_PKG_DIR="$pkg"
       return 0
     fi
   done < <(ct::targets)
@@ -464,9 +617,333 @@ ct::sections() { # <file>
   return 0
 }
 
+# ── --loaded: what the workspace's recent sessions actually loaded ───────────
+# Reads the main and subagent transcripts of the workspace's project dir (the same dir spend.sh
+# resolves) that were touched within <days>, and tallies the attachment records that carry loaded
+# text: nested CLAUDE.md files, and hook additionalContext strings. A hook string over 10,000 chars
+# reaches the model only as a file path plus a short preview, so that count is its own column.
+ct::loaded() { # <days>
+  local days="$1" proj wtb inside=0
+  command -v python3 >/dev/null 2>&1 || govern::die "trim: --loaded needs python3"
+  proj="$(ct::project_dir)"
+  if [[ ! -d "$proj" ]]; then printf 'no transcripts in %s\n' "$proj"; return 0; fi
+  wtb="$(ct::wt_base)"
+  if ct::wt_inside_root; then inside=1; fi
+  python3 -I - "$proj" "$days" "$wtb" "$inside" <<'PY'
+import sys, os, json, time, glob
+proj, days, wtb, inside = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4] == "1"
+cutoff = time.time() - days * 86400
+mains = [f for f in glob.glob(os.path.join(proj, "*.jsonl")) if os.path.getmtime(f) >= cutoff]
+subs = [f for f in glob.glob(os.path.join(proj, "*", "subagents", "*.jsonl")) if os.path.getmtime(f) >= cutoff]
+files = sorted(mains + subs)
+if not files:
+    print("no transcripts in %s" % proj)
+    sys.exit(0)
+nested = {}   # path -> [loads, total chars]
+hooks = {}    # hook -> [count, max chars, over 10000]
+for f in files:
+    try:
+        fh = open(f, encoding="utf-8", errors="replace")
+    except OSError:
+        continue
+    with fh:
+        for line in fh:
+            if '"attachment"' not in line:
+                continue
+            try:
+                a = json.loads(line).get("attachment")
+            except Exception:
+                continue
+            if not isinstance(a, dict):
+                continue
+            t = a.get("type")
+            if t == "nested_memory":
+                path = a.get("path") or ""
+                c = a.get("content")
+                text = c.get("content", "") if isinstance(c, dict) else (c if isinstance(c, str) else "")
+                n = nested.setdefault(path, [0, 0])
+                n[0] += 1
+                n[1] += len(text)
+            elif t == "hook_additional_context":
+                name = a.get("hookName") or "?"
+                c = a.get("content")
+                if isinstance(c, str):
+                    c = [c]
+                total = sum(len(x) for x in c if isinstance(x, str)) if isinstance(c, list) else 0
+                h = hooks.setdefault(name, [0, 0, 0])
+                h[0] += 1
+                h[1] = max(h[1], total)
+                if total > 10000:
+                    h[2] += 1
+print("loaded within %d day(s): %d main and %d subagent transcripts" % (days, len(mains), len(subs)))
+print()
+print("nested_memory (by path)")
+print("%7s %12s  %s" % ("loads", "chars/load", "path"))
+for path, (n, ch) in sorted(nested.items(), key=lambda kv: (-kv[1][0], kv[0])):
+    print("%7d %12d  %s" % (n, ch // n if n else 0, path))
+if not nested:
+    print("  (none)")
+print()
+print("hook_additional_context (by hook)")
+print("%7s %10s %11s  %s" % ("count", "max chars", "over 10000", "hook"))
+for name, (n, mx, over) in sorted(hooks.items(), key=lambda kv: (-kv[1][0], kv[0])):
+    print("%7d %10d %11d  %s" % (n, mx, over, name))
+if not hooks:
+    print("  (none)")
+print()
+wt = 0
+if wtb:
+    wt = sum(v[0] for k, v in nested.items() if k.startswith(wtb.rstrip("/") + "/"))
+print("worktree CLAUDE.md loads: %d" % wt)
+if wt == 0 and wtb and not inside:
+    print("worktree gap: no CLAUDE.md under %s loaded in %d sessions" % (wtb, len(mains)))
+PY
+  return 0
+}
+
+# ── --audit: prove a CLAUDE.md compression lost no rule ──────────────────────
+ct::repo_dir() { # <repo name or .> -> directory
+  local r="$1" d
+  if [[ "$r" == "." ]]; then printf '%s' "$WS_ROOT"; return 0; fi
+  d="$(wsp_repo_localdir "$r" 2>/dev/null || true)"
+  [[ -n "$d" ]] || d="$WS_ROOT/$r"
+  [[ -d "$d" ]] || govern::die "trim: no repo '$r' (a sub-repo name, or . for the root)"
+  printf '%s' "$d"
+  return 0
+}
+
+ct::audit() { # <repo> <base ref or ""> <allow file or "">
+  local repo="$1" base="${2:-origin/main}" allow="${3:-}" dir
+  command -v python3 >/dev/null 2>&1 || govern::die "trim: --audit needs python3"
+  dir="$(ct::repo_dir "$repo")"
+  [[ -z "$allow" || -f "$allow" ]] || govern::die "trim: no allow file $allow"
+  git -C "$dir" rev-parse --verify -q "$base^{commit}" >/dev/null 2>&1 || govern::die "trim: $repo has no ref '$base'"
+  local old="$CT_WORK/audit-old.md" files="$CT_WORK/audit-files.txt" rc=0
+  git -C "$dir" show "$base:CLAUDE.md" > "$old" 2>/dev/null || govern::die "trim: $base has no CLAUDE.md in $repo"
+  git -C "$dir" ls-files | { grep -E '(^|/)(CLAUDE|CLAUDE-APPENDIX)\.md$' || true; } > "$files"
+  python3 -I - "$repo" "$dir" "$old" "$files" "$allow" <<'PY' || rc=$?
+import sys, os, re, difflib
+repo, d, oldp, filesp, allowp = sys.argv[1:6]
+old = open(oldp, encoding="utf-8", errors="replace").read()
+rels = [l.strip() for l in open(filesp) if l.strip()]
+parts = []
+for r in rels:
+    try:
+        parts.append(open(os.path.join(d, r), encoding="utf-8", errors="replace").read())
+    except OSError:
+        pass
+corpus = "\n".join(parts)
+corpus_lines = sorted({l.strip() for l in corpus.split("\n") if l.strip()})
+allow = []
+if allowp:
+    for l in open(allowp, encoding="utf-8", errors="replace"):
+        l = l.rstrip("\n")
+        if l.strip() and not l.lstrip().startswith("#"):
+            allow.append(l.strip())
+paras = [p.strip() for p in re.split(r"\n[ \t]*\n", old) if len(p.strip()) >= 80]
+v = lv = nv = nvchars = 0
+fail = False
+def worddiff(a, b):
+    out = []
+    for tok in difflib.ndiff(a.split(), b.split()):
+        if tok.startswith("- "): out.append("[-%s-]" % tok[2:])
+        elif tok.startswith("+ "): out.append("{+%s+}" % tok[2:])
+        elif tok.startswith("  "): out.append(tok[2:])
+    return " ".join(out)
+for p in paras:
+    if p in corpus:
+        v += 1
+        continue
+    lines = [l.rstrip() for l in p.split("\n") if l.strip()]
+    missing = [l for l in lines if l not in corpus]
+    if not missing:
+        lv += 1
+        continue
+    nv += 1
+    nvchars += len(p)
+    ok = any(a in p for a in allow)
+    print("NOT verbatim%s: %s" % (" (allowed)" if ok else "", p[:150].replace("\n", " ")))
+    for l in missing:
+        m = difflib.get_close_matches(l.strip(), corpus_lines, n=1, cutoff=0.5)
+        if m:
+            print("  line: %s" % l.strip()[:150])
+            print("    diff: %s" % worddiff(l.strip(), m[0]))
+        else:
+            print("  line: %s" % l.strip()[:150])
+            print("    GONE")
+    if not ok:
+        fail = True
+# Each root paragraph that ends "Long form: <path> (<title>)" is a summary: every backticked
+# identifier in it must still appear in the file it points at.
+misses = 0
+rootmd = os.path.join(d, "CLAUDE.md")
+if os.path.isfile(rootmd):
+    cur = open(rootmd, encoding="utf-8", errors="replace").read()
+    for p in re.split(r"\n[ \t]*\n", cur):
+        p = p.strip()
+        m = re.search(r"Long form:\s*`?([^\s`()]+)`?\s*\(([^)]*)\)\s*$", p)
+        if not m:
+            continue
+        target = m.group(1)
+        body = p[:m.start()]
+        try:
+            text = open(os.path.join(d, target), encoding="utf-8", errors="replace").read()
+        except OSError:
+            text = ""
+        seen = set()
+        for ident in re.findall(r"`([^`\n]+)`", body):
+            ident = ident.strip()
+            if not ident or ident in seen or ident == target:
+                continue
+            seen.add(ident)
+            if ident not in text:
+                print("SUMMARY-MISS %s -> %s" % (ident, target))
+                misses += 1
+if misses:
+    fail = True
+print("%s: %d files, %d paragraphs, %d verbatim, %d line-verbatim, %d NOT verbatim (%d chars)" % (repo, len(rels), len(paras), v, lv, nv, nvchars))
+sys.exit(1 if fail else 0)
+PY
+  return "$rc"
+}
+
+# ── --preflight: what would a new CLAUDE.md at <path> trip? ──────────────────
+ct::preflight() { # <path>
+  local want="$1" abs rel repo="" d best="" bestlen=0
+  command -v python3 >/dev/null 2>&1 || govern::die "trim: --preflight needs python3"
+  case "$want" in /*) abs="$want" ;; *) abs="$WS_ROOT/${want#./}" ;; esac
+  while IFS= read -r d; do
+    case "$abs" in "$d"/*) if [[ ${#d} -gt $bestlen ]]; then best="$d"; bestlen=${#d}; fi ;; esac
+  done < <(ct::roots)
+  [[ -n "$best" ]] || govern::die "trim: '$want' is not under the workspace or one of its repos"
+  rel="${abs#"$best"/}"
+  python3 -I - "$best" "$rel" "$WS_ROOT" <<'PY'
+import sys, os, re, glob, fnmatch
+repo, rel, ws = sys.argv[1:4]
+out = []
+def gh_re(g):
+    # GitHub workflow glob: * and ? stay inside a path segment, ** crosses them.
+    i, r = 0, ""
+    while i < len(g):
+        c = g[i]
+        if g[i:i+3] == "**/":
+            r += "(?:.*/)?"; i += 3; continue
+        if g[i:i+2] == "**":
+            r += ".*"; i += 2; continue
+        if c == "*": r += "[^/]*"
+        elif c == "?": r += "[^/]"
+        else: r += re.escape(c)
+        i += 1
+    return re.compile("^" + r + "$")
+def unq(x):
+    x = x.strip()
+    if len(x) >= 2 and x[0] == x[-1] and x[0] in "'\"":
+        x = x[1:-1]
+    return x
+# workflows
+for wf in sorted(glob.glob(os.path.join(repo, ".github", "workflows", "*.y*ml"))):
+    try:
+        lines = open(wf, encoding="utf-8", errors="replace").read().split("\n")
+    except OSError:
+        continue
+    keys = {}   # (kind) -> list of globs
+    cur = None; cur_indent = -1
+    for ln in lines:
+        s = ln.split("#", 1)[0].rstrip()
+        m = re.match(r"^(\s*)(paths|paths-ignore):\s*(.*)$", s)
+        if m:
+            cur = m.group(2); cur_indent = len(m.group(1))
+            keys.setdefault(cur, [])
+            inl = m.group(3).strip()
+            if inl.startswith("["):
+                keys[cur] += [unq(x) for x in inl.strip("[]").split(",") if x.strip()]
+                cur = None
+            continue
+        if cur:
+            mi = re.match(r"^\s*-\s*(.+)$", s)
+            if mi and (len(s) - len(s.lstrip())) >= cur_indent:
+                keys[cur].append(unq(mi.group(1)))
+            elif s.strip():
+                cur = None
+    inc = [g for g in keys.get("paths", []) if not g.startswith("!")]
+    neg = [g[1:] for g in keys.get("paths", []) if g.startswith("!")]
+    ign = keys.get("paths-ignore", [])
+    hit = [g for g in inc if gh_re(g).match(rel)]
+    if "paths" in keys and not hit:
+        continue
+    if "paths" not in keys and "paths-ignore" not in keys:
+        continue
+    excl = any(gh_re(g).match(rel) for g in neg + ign)
+    if "paths" in keys:
+        out.append("workflow %s: paths filter %s matches %s; md exclusion: %s" % (os.path.relpath(wf, ws), ", ".join(hit), rel, "yes" if excl else "none"))
+    elif not excl:
+        out.append("workflow %s: paths-ignore does not exclude %s (the workflow runs on it)" % (os.path.relpath(wf, ws), rel))
+# go:embed
+for root, dirs, fns in os.walk(repo):
+    dirs[:] = [x for x in dirs if x not in (".git", "node_modules", "vendor")]
+    for fn in fns:
+        if not fn.endswith(".go"):
+            continue
+        fp = os.path.join(root, fn)
+        try:
+            src = open(fp, encoding="utf-8", errors="replace").read().split("\n")
+        except OSError:
+            continue
+        for n, ln in enumerate(src, 1):
+            m = re.match(r"^\s*//go:embed\s+(.+)$", ln)
+            if not m:
+                continue
+            gdir = os.path.relpath(root, repo)
+            sub = os.path.relpath(os.path.join(repo, rel), root)
+            if sub.startswith(".."):
+                continue
+            for pat in re.findall(r'"[^"]*"|`[^`]*`|\S+', m.group(1)):
+                pat = pat.strip("\"`")
+                allp = pat.startswith("all:")
+                pat = pat[4:] if allp else pat
+                hit = fnmatch.fnmatchcase(sub, pat)
+                if not hit:
+                    p = pat.rstrip("/")
+                    # A directory pattern embeds its files, skipping names that start with . or _ unless all:.
+                    hit = sub.startswith(p + "/") and (allp or not any(seg[:1] in "._" for seg in sub[len(p) + 1:].split("/")))
+                if hit:
+                    out.append("go:embed %s:%d pattern '%s' could match %s" % (os.path.relpath(fp, ws), n, pat, rel))
+# Next.js
+nxt = [f for f in glob.glob(os.path.join(repo, "next.config.*"))]
+if nxt and re.match(r"^(src/)?(app|pages)/", rel):
+    for f in nxt:
+        txt = open(f, encoding="utf-8", errors="replace").read()
+        found = [k for k in ("pageExtensions", "@next/mdx", "withMDX", "mdx") if k in txt]
+        if found:
+            out.append("next %s: %s configured; a .md file under %s can become a route" % (os.path.relpath(f, ws), ", ".join(found), rel.split("/")[0] + "/"))
+# change-detection scripts
+seen = set()
+for sd in (os.path.join(ws, "scripts"), os.path.join(repo, "scripts")):
+    for root, dirs, fns in os.walk(sd):
+        dirs[:] = [x for x in dirs if x not in (".git", "node_modules", "vendor", "test", "tests")]
+        for fn in fns:
+            fp = os.path.join(root, fn)
+            if fp in seen:
+                continue
+            seen.add(fp)
+            try:
+                lines = open(fp, encoding="utf-8", errors="replace").read().split("\n")
+            except OSError:
+                continue
+            for n, ln in enumerate(lines, 1):
+                if ln.lstrip().startswith("#"):
+                    continue
+                if (re.search(r"git\s+diff\b.*--name-only", ln) or re.search(r"git\s+log\b.*--not\b", ln)) and re.search(r"\s--\s+\S", ln) and "(exclude)*.md" not in ln:
+                    out.append("script %s:%d change-detection with a pathspec and no ':(exclude)*.md'" % (os.path.relpath(fp, ws), n))
+print("\n".join(out) if out else "clear")
+PY
+  return 0
+}
+
 # ── argument parsing ────────────────────────────────────────────────────────
-CT_MODE="run"; CT_DRY=0; CT_ARG=""; CT_FILEARG=""
+CT_MODE="run"; CT_DRY=0; CT_ARG=""; CT_FILEARG=""; CT_DAYS=7; CT_BASE=""; CT_ALLOW=""
 CT_TARGET="$CT_CLAUDE"; CT_TLABEL="CLAUDE.md"; CT_TKIND="claude"; CT_PKG_DIR="$WS_ROOT"
+CT_USAGE="usage: claudemd-trim.sh [--dry-run] [--file <path>] | --apply <hash> | --still-true <hash> | --targets | --sections [file] | --loaded [--days N] | --audit <repo> [--base <ref>] [--allow <file>] | --preflight <path>"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run|--dry) CT_DRY=1 ;;
@@ -476,21 +953,38 @@ while [[ $# -gt 0 ]]; do
     --sections)   CT_MODE="sections"
                   if [[ -n "${2:-}" && "${2:-}" != --* ]]; then CT_FILEARG="$2"; shift; fi ;;
     --file)       CT_FILEARG="${2:-}"; [[ -n "$CT_FILEARG" ]] || govern::die "usage: claudemd-trim.sh --file <path>"; shift ;;
-    *) govern::die "usage: claudemd-trim.sh [--dry-run] [--file <path>] | --apply <hash> | --still-true <hash> | --targets | --sections [file]" ;;
+    --loaded)     CT_MODE="loaded" ;;
+    --days)       CT_DAYS="${2:-}"; [[ "$CT_DAYS" =~ ^[0-9]+$ ]] || govern::die "usage: claudemd-trim.sh --loaded [--days N]"; shift ;;
+    --audit)      CT_MODE="audit"; CT_ARG="${2:-}"; [[ -n "$CT_ARG" ]] || govern::die "usage: claudemd-trim.sh --audit <repo> [--base <ref>] [--allow <file>]"; shift ;;
+    --base)       CT_BASE="${2:-}"; [[ -n "$CT_BASE" ]] || govern::die "usage: claudemd-trim.sh --audit <repo> --base <ref>"; shift ;;
+    --allow)      CT_ALLOW="${2:-}"; [[ -n "$CT_ALLOW" ]] || govern::die "usage: claudemd-trim.sh --audit <repo> --allow <file>"; shift ;;
+    --preflight)  CT_MODE="preflight"; CT_ARG="${2:-}"; [[ -n "$CT_ARG" ]] || govern::die "usage: claudemd-trim.sh --preflight <path>"; shift ;;
+    *) govern::die "$CT_USAGE" ;;
   esac
   shift
 done
 
 # ── read-only views ─────────────────────────────────────────────────────────
 if [[ "$CT_MODE" == "targets" ]]; then
-  printf '%8s %8s %-5s %-10s %s\n' bytes budget state load file
-  while IFS=$'\t' read -r abs disp cls _kind _pkg; do
-    sz="$(wc -c < "$abs" | tr -d '[:space:]')"
-    if [[ "$sz" -le "$CT_BUDGET" ]]; then st="under"; else st="over"; fi
-    printf '%8d %8d %-5s %-10s %s\n' "$sz" "$CT_BUDGET" "$st" "$cls" "$disp"
+  printf '%8s %8s %-5s %-10s %s\n' chars budget state load file
+  while IFS=$'\t' read -r abs disp cls kind _pkg budget hint; do
+    if [[ "$kind" == "pack" ]]; then
+      sz="$(printf '%s' "$(ct::pack_text "${abs#pack:}" "${disp#hook:}")" | ct::nchars)"
+      where="-"
+    else
+      sz="$(ct::nchars < "$abs")"; where="$abs"
+    fi
+    if [[ "$hint" == "report-only" ]]; then st="report-only"
+    elif [[ "$sz" -le "$budget" ]]; then st="under"; else st="over"; fi
+    printf '%8d %8s %-5s %-10s %s  %s\n' "$sz" "$budget" "$st" "$cls" "$disp" "$where"
   done < <(ct::targets)
   exit 0
 fi
+case "$CT_MODE" in
+  loaded)    ct::loaded "$CT_DAYS"; exit 0 ;;
+  audit)     rc=0; ct::audit "$CT_ARG" "$CT_BASE" "$CT_ALLOW" || rc=$?; exit "$rc" ;;
+  preflight) ct::preflight "$CT_ARG"; exit 0 ;;
+esac
 if [[ -n "$CT_FILEARG" ]]; then ct::select_target "$CT_FILEARG"; fi
 if [[ "$CT_MODE" == "sections" ]]; then
   [[ -f "$CT_TARGET" ]] || govern::die "trim: no $CT_TARGET"

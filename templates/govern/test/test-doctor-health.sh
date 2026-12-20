@@ -67,6 +67,23 @@ out="$( cd "$T2" && GOVERN_WS_ROOT="$T2" GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_D
 assert_eq "$rc" "0" "4. an under-total-budget file with oversized sections exits 0 (informational, never a fail)"
 assert_contains "$out" "section(s) exceed GOVERN_LESSON_MAX_CHARS=50" "4. the per-section cap is reported informationally"
 
+# ── 4b. every other loaded file has its own budget: an over-budget one warns, the root rule still fails ──
+cp "$DIR/../claudemd-trim.sh" "$T2/scripts/govern/claudemd-trim.sh"
+printf '# alpha rules\n' > "$T2/alpha/CLAUDE.md"
+out="$( cd "$T2" && GOVERN_WS_ROOT="$T2" GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 GOVERN_LESSON_BUDGET_CHARS=100000 bash scripts/doctor.sh 2>&1 )"; rc=$?
+assert_contains "$out" "loaded files within budget" "4b. nothing over budget prints the within-budget summary"
+python3 -c 'print("# alpha rules\n" + "x" * 16000)' > "$T2/alpha/CLAUDE.md"
+out="$( cd "$T2" && GOVERN_WS_ROOT="$T2" GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 GOVERN_LESSON_BUDGET_CHARS=100000 bash scripts/doctor.sh 2>&1 )"; rc=$?
+assert_eq "$rc" "0" "4b. an over-budget in-repo file is a warning, not a fail"
+assert_contains "$out" "alpha/CLAUDE.md is 16" "4b. the warning names the file and its size"
+assert_contains "$out" "over its 15000 budget (in-repo)" "4b. and the in-repo budget"
+assert_not_contains "$out" "loaded files within budget" "4b. no within-budget summary while one is over"
+out="$( cd "$T2" && GOVERN_WS_ROOT="$T2" GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
+assert_eq "$rc" "1" "4b. the root file over its budget still fails"
+assert_contains "$out" "over the 14000 budget" "4b. with the root budget named"
+assert_contains "$out" "over its 15000 budget (in-repo)" "4b. and the sub-repo warning alongside"
+printf '# alpha rules\n' > "$T2/alpha/CLAUDE.md"
+
 # ── 5. a required knob empty is a FAIL; a package.json script naming a missing file too ─────────
 T3="$(mktemp -d)"; mk_ws_stub "$T3"
 mkdir -p "$T3/queue" "$T3/governor" "$T3/scripts/lib" "$T3/scripts/govern" "$T3/alpha" "$T3/web"
