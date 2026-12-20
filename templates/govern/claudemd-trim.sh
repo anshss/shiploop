@@ -740,6 +740,11 @@ if allowp:
         l = l.rstrip("\n")
         if l.strip() and not l.lstrip().startswith("#"):
             allow.append(l.strip())
+# Whitespace is normalised on both sides, so an excerpt copied from this script's own output (which
+# joins a paragraph's lines) matches the paragraph it came from.
+def norm(s):
+    return " ".join(s.split())
+allow = [norm(a) for a in allow]
 paras = [p.strip() for p in re.split(r"\n[ \t]*\n", old) if len(p.strip()) >= 80]
 v = lv = nv = nvchars = 0
 fail = False
@@ -761,8 +766,9 @@ for p in paras:
         continue
     nv += 1
     nvchars += len(p)
-    ok = any(a in p for a in allow)
-    print("NOT verbatim%s: %s" % (" (allowed)" if ok else "", p[:150].replace("\n", " ")))
+    pn = norm(p)
+    ok = any(a in pn for a in allow)
+    print("NOT verbatim%s: %s" % (" (allowed)" if ok else "", pn[:150]))
     for l in missing:
         m = difflib.get_close_matches(l.strip(), corpus_lines, n=1, cutoff=0.5)
         if m:

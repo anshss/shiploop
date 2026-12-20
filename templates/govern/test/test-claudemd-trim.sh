@@ -533,6 +533,17 @@ printf '# alpha\n' > "$T/alpha/CLAUDE.md"; printf '# Appendix\n' > "$T/alpha/CLA
 rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --base "$BASE" --allow "$T/allow.txt" 2>&1)" || rc=$?
 assert_eq "$rc" "1" "R13: a paragraph deleted outright fails"
 assert_contains "$out" "GONE" "R14: and its line is reported GONE, with no close match to diff against"
+# An allow line copied from the audit's own output must match the paragraph it was printed from,
+# even when that paragraph spans lines and holds runs of spaces (a code block).
+CB="$(printf '```bash\nnpm install\nnpm run dev                  # watch mode, port 3080, for the whole local stack\n```')"
+( cd "$T/alpha" && printf '# alpha\n\n%s\n' "$CB" > CLAUDE.md && git add -A && git commit -qm codeblock ) >/dev/null 2>&1
+BASE2="$(git -C "$T/alpha" rev-parse HEAD)"
+( cd "$T/alpha" && printf '# alpha\n' > CLAUDE.md && git add -A && git commit -qm dropped ) >/dev/null 2>&1
+out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --base "$BASE2" 2>&1)" || true
+grep '^NOT verbatim: ' <<< "$out" | sed 's/^NOT verbatim: //' | cut -c1-60 > "$T/allow2.txt"
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --base "$BASE2" --allow "$T/allow2.txt" 2>&1)" || rc=$?
+assert_eq "$rc" "0" "R15: an excerpt copied from the audit's own output allows a multi-line paragraph with runs of spaces"
+assert_contains "$out" 'NOT verbatim (allowed): ```bash npm install npm run dev # watch mode' "R16: the excerpt is printed with its whitespace normalised"
 rm -rf "$T"
 
 # ── S: --preflight names what a new CLAUDE.md would trip ───────────────────────────────────────
