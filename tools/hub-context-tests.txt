@@ -53,3 +53,4 @@ test-session-spend
 test-doctor-unread-knobs
 test-ws-hooks-registry
 test-configuration-specialize
+test-skill-arg-collision

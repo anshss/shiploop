@@ -342,4 +342,64 @@ assert_contains "$(cat "$T/governor/claudemd-trim-proposals.md" 2>/dev/null || t
   "L3: control: the same basename at a real (non-.wt) location resolves live, so the prune is what changed L1"
 rm -rf "$T"
 
+# ── M: --targets / --sections / --file read-only modes (#343) ───────────────────────────────────
+T="$(mktemp -d)"; mk_ws "$T"; write_claude "$T"
+printf '# alpha rules\n\n## Rules\n\n- alpha rule.\n' > "$T/alpha/CLAUDE.md"
+printf '# Appendix\n\n## Long form\n\n- appendix rule citing `scripts/existing.sh` and more words to pad the block out.\n- dead appendix rule citing `scripts/retired-helper.sh` only.\n' > "$T/CLAUDE-APPENDIX.md"
+pre="$(cat "$T/CLAUDE.md")"
+rc=0; out="$(GOVERN_WS_ROOT="$T" SHIPLOOP_CLAUDEMD_MAX_CHARS=200 bash "$CT" --targets 2>&1)" || rc=$?
+assert_eq "$rc" "0" "M1: --targets exits 0"
+assert_contains "$out" "every-turn CLAUDE.md" "M2: root CLAUDE.md listed as every-turn"
+assert_contains "$out" "in-repo    alpha/CLAUDE.md" "M3: the sub-repo CLAUDE.md is listed as in-repo"
+assert_contains "$out" "on-demand  CLAUDE-APPENDIX.md" "M4: the appendix is listed as on-demand"
+assert_contains "$out" "over  every-turn" "M5: the root file reads over its 200 byte budget"
+assert_contains "$out" "under in-repo" "M6: the small sub-repo file reads under"
+rc=0; out="$(GOVERN_WS_ROOT="$T" GOVERN_LESSON_MAX_CHARS=120 bash "$CT" --sections 2>&1)" || rc=$?
+assert_contains "$out" "## Rules" "M7: --sections prints the section table"
+assert_contains "$out" "<- over 120" "M8: a section over GOVERN_LESSON_MAX_CHARS is marked"
+assert_not_contains "$out" "## Anti-patterns (load-bearing)  <- over" "M9: a small section is not marked"
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --sections alpha/CLAUDE.md 2>&1)" || rc=$?
+assert_contains "$out" "## Rules" "M10: --sections takes a file"
+rc=0; out="$(GOVERN_WS_ROOT="$T" SHIPLOOP_CLAUDEMD_MAX_CHARS=50 bash "$CT" --file CLAUDE-APPENDIX.md 2>&1)" || rc=$?
+assert_eq "$rc" "3" "M11: the appendix has a dead-citation candidate, exit 3"
+assert_contains "$out" "[dead-citation]" "M12: an appendix block citing only dead paths is dead-citation"
+assert_not_contains "$out" "jit-candidate" "M13: an appendix never gets a jit-candidate class"
+assert_eq "$(cat "$T/CLAUDE.md")" "$pre" "M14: read-only modes leave CLAUDE.md byte-identical"
+assert_eq "$([[ -f "$T/governor/claudemd-trim-proposals.md" ]] && echo yes || echo no)" "no" "M15: a non-root target writes no proposals file"
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --file CLAUDE-APPENDIX.md --apply deadbeefdeadbeef 2>&1)" || rc=$?
+assert_eq "$rc" "1" "M16: --apply against a non-root target is refused"
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --file nosuch.md 2>&1)" || rc=$?
+assert_eq "$rc" "1" "M17: a file --targets does not list is refused"
+rc=0; out="$(GOVERN_WS_ROOT="$T" SHIPLOOP_CLAUDEMD_MAX_CHARS=100 bash "$CT" --file CLAUDE.md 2>&1)" || rc=$?
+assert_eq "$rc" "3" "M18: --file CLAUDE.md is the default root run"
+assert_contains "$(cat "$T/governor/claudemd-trim-proposals.md")" "Class: dead-citation" "M19: and it writes the proposals file as before"
+rm -rf "$T"
+
+# ── N: dead-citation proofs, both directions (#343) ─────────────────────────────────────────────
+T="$(mktemp -d)"; mk_ws "$T"
+printf '{"name":"ws","scripts":{"doctor":"echo doctor"}}\n' > "$T/package.json"
+cat > "$T/CLAUDE.md" <<'MD'
+# Workspace rules
+
+## Rules
+
+- missing script rule: run `npm run nosuch` before every dispatch.
+
+- present script rule: run `npm run doctor` before every dispatch.
+
+- knob only in docs: tune `GOVERN_DOC_ONLY_KNOB` before every dispatch.
+
+- knob in code: tune `GOVERN_CODE_KNOB` before every dispatch.
+MD
+printf '# GOVERN_DOC_ONLY_KNOB is described here\n' > "$T/scripts/knobs.md"
+printf '#!/usr/bin/env bash\n: "${GOVERN_CODE_KNOB:-1}"\n' > "$T/scripts/knob.sh"
+rc=0; out="$(GOVERN_WS_ROOT="$T" SHIPLOOP_CLAUDEMD_MAX_CHARS=50 bash "$CT" 2>&1)" || rc=$?
+props="$(cat "$T/governor/claudemd-trim-proposals.md")"
+blk() { awk -v RS= -v k="$1" 'index($0,k)' <<<"$props"; }
+assert_contains "$(blk 'missing script rule')" "Class: dead-citation" "N1: a cited npm run script absent from package.json is dead-citation"
+assert_not_contains "$(blk 'present script rule')" "Class: dead-citation" "N2: a cited npm run script present in package.json is not dead"
+assert_contains "$(blk 'knob only in docs')" "Class: dead-citation" "N3: a knob that only a .md names is dead"
+assert_not_contains "$(blk 'knob in code')" "Class: dead-citation" "N4: a knob named in a .sh is live"
+rm -rf "$T"
+
 assert_done

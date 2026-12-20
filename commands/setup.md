@@ -261,15 +261,15 @@ Apply the interview's Q3 answer, from the workspace root:
   macOS), and the helpers it sources are bash:
 
 ```bash
-bash -c '
+PLUGIN_ROOT="$PLUGIN_ROOT" bash -c '
   source scripts/lib/workspace.sh
-  source "$1/templates/lib/githooks.sh"
+  source "$PLUGIN_ROOT/templates/lib/githooks.sh"
   for repo in "${REPOS[@]}"; do
     [ -d "$META_ROOT/$repo/.git" ] || [ -f "$META_ROOT/$repo/.git" ] || continue
     install_subrepo_attribution_hook "$META_ROOT" "$META_ROOT/$repo"
     install_subrepo_pre_commit_hook  "$META_ROOT" "$META_ROOT/$repo"
   done
-' finalize-hooks "$PLUGIN_ROOT"
+'
 npm run doctor                              # no-auth smoke, same turn (<ROOT_PM> run doctor)
 ```
 - If the interview's extras included install + doctor, run `<ROOT_PM> install` + `<ROOT_PM> run

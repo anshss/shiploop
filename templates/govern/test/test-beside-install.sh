@@ -224,7 +224,7 @@ assert_eq "$?" "4" "8. a non-empty workspace folder is a collision (exit 4)"
 assert_eq "$(ls "$T/code2/app-workspace")" "keep" "8. the collision writes nothing into the existing folder"
 
 # ── 9. setup's finalization block, from zsh and from bash ────────────────────────────────────
-block="$(awk '/^bash -c '\''$/ {f=1} f {print} f && /^'\'' finalize-hooks / {exit}' "$HUB/commands/setup.md")"
+block="$(awk '/^PLUGIN_ROOT="\$PLUGIN_ROOT" bash -c '\''$/ {f=1} f {print} f && /^'\''$/ {exit}' "$HUB/commands/setup.md")"
 assert_contains "$block" "install_subrepo_pre_commit_hook" "9. setup.md carries the finalization block"
 hooks_of() { # <repo>: the two managed hooks, byte-compared with the plugin's sources
   local hd="$1/.git/hooks"
