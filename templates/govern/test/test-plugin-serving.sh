@@ -2,7 +2,7 @@
 # The plugin serves shiploop's hooks and scripts through templates/lib/hub-resolve.sh.
 #
 # Contract:
-#   1. hooks/hooks.json registers all 20 shiploop hooks, every one through `hub-resolve.sh --hook`,
+#   1. hooks/hooks.json registers all 21 shiploop hooks, every one through `hub-resolve.sh --hook`,
 #      and a scaffolded settings.json registers none; every hook the plugin serves is one the
 #      migration (templates/migration/migrate.sh) strips from a copy-era settings.json.
 #   2. Outside a shiploop workspace every plugin hook exits 0 with no output.
@@ -61,7 +61,7 @@ runhook() {
 norm_plugin="$(jq -r '.hooks | to_entries[] | .key as $e | .value[] | .matcher as $m | .hooks[]
   | [$e, $m, (.command | capture("--hook (?<p>[^ ]+)").p | sub("^hooks/"; "")), (.timeout|tostring), (if (.command|test("\\|\\| true$")) then "wrapped" else "bare" end)] | @tsv' \
   "$HUB/hooks/hooks.json" | LC_ALL=C sort)"
-assert_eq "$(printf '%s\n' "$norm_plugin" | wc -l | tr -d ' ')" "20" "1. hooks.json registers 20 hook entries"
+assert_eq "$(printf '%s\n' "$norm_plugin" | wc -l | tr -d ' ')" "21" "1. hooks.json registers 21 hook entries"
 assert_eq "$(jq -r '.hooks // {} | length' "$WS/.claude/settings.json")" "0" "1. a scaffolded settings.json registers no hook entry"
 our="$(sed -n "s/^OUR_HOOKS='\(.*\)'\$/\1/p" "$HUB/templates/migration/migrate.sh")"
 unstripped=""
@@ -80,7 +80,7 @@ while IFS= read -r c; do
   o="$(runhook "$OUT" "$c")"; rc=$?
   [ -z "$o" ] && [ "$rc" = 0 ] || loud="$loud [$c rc=$rc out=${o:0:80}]"
 done < <(jq -r '.hooks[][].hooks[].command' "$HUB/hooks/hooks.json")
-assert_eq "$loud" "" "2. outside a shiploop workspace every one of the 20 hooks exits 0 with no output"
+assert_eq "$loud" "" "2. outside a shiploop workspace every one of the 21 hooks exits 0 with no output"
 
 # ── 3. defer while settings register the copy; run from the plugin once they do not ──────────
 cat >> "$WS/learnings.md" <<'EOF'
