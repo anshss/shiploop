@@ -57,10 +57,10 @@ fi
 printf '── focus, set %s%s: queue/focus.md ──\n' "$set_date" "$age"
 # The field block: from the first field line on, continuation lines included, capped so the rule
 # below always fits inside MAX_LINES.
-awk '
+awk -v max=$((MAX_LINES - 3)) '
   /^(Set|Area|In play|Out):/ { on = 1 }
-  on { print }
-' "$FILE" | head -n $((MAX_LINES - 3))
+  on && n < max { print; n++ }
+' "$FILE"
 printf '%s\n' \
   'Rank what you propose by this: In play first, then work in Area, then severity; mark the rest off-focus. An off-focus finding gets enough investigation to file it (title, Where, one Observed line) and is not pitched;' \
   'a defect an open ticket already covers is named, not refiled. When the operator states a new focus, rewrite this file with their words and say so.'
