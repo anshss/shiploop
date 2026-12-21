@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.82 - 2026-12-21
+
+### Added
+
+- New hook `focus-digest.sh` and seed `queue/focus.md`: the file records the operator's current focus (Set, Area, In play, Out), and every session start prints it with the ranking rule: tickets in play first, then work in the focus area, then severity, with the rest marked off-focus. A seeded empty file prints one line saying no focus is recorded; with no file the hook prints nothing. `/shiploop:update` installs the seed in an existing workspace.
+
 ## 1.20.81 - 2026-12-20
 
 ### Fixed
