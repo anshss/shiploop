@@ -583,6 +583,7 @@ component_seeds() {
   seed_install "$T/seed/tickets.md"        queue/tickets.md        tickets.md
   seed_install "$T/seed/tickets-parked.md" queue/tickets-parked.md tickets-parked.md
   seed_install "$T/seed/learnings.md"      learnings.md            learnings.md
+  seed_install "$T/seed/focus.md"          queue/focus.md          focus.md
   [ -f CLAUDE.md ] || SEEDED_CLAUDE=1
   if [ "$PROFILE" = "thin" ]; then
     # The thin seed: what is installed, how to switch each piece on, the ability habit. It names
@@ -1446,8 +1447,8 @@ config_drift_report() {
   [ -f README.md ] || notes+="  README.md       absent (a bump would create one)"$'\n'
 
   local sname sdest
-  for sname in CLAUDE.md CLAUDE-APPENDIX.md learnings.md tickets.md tickets-parked.md; do
-    case "$sname" in tickets.md|tickets-parked.md) sdest="queue/$sname" ;; *) sdest="$sname" ;; esac
+  for sname in CLAUDE.md CLAUDE-APPENDIX.md learnings.md focus.md tickets.md tickets-parked.md; do
+    case "$sname" in tickets.md|tickets-parked.md|focus.md) sdest="queue/$sname" ;; *) sdest="$sname" ;; esac
     [ -f "$T/seed/$sname" ] || continue
     if [ ! -f "$sdest" ]; then
       notes+="  $sdest — absent (a bump would seed it)"$'\n'

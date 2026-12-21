@@ -64,7 +64,7 @@ Workspace layout scaffold.sh produces:
   package.json            (npm scripts, each `bash scripts/lib/hub-resolve.sh --run <path>`)
   scripts/lib/workspace.sh  scripts/lib/hub-resolve.sh (config; the bootstrap resolver)
   .githooks/{pre-commit,pre-push,prepare-commit-msg}   (one-line stubs that run the resolver)
-  queue/tickets.md        queue/tickets-parked.md         governor/{preferences,escalations}.md
+  queue/tickets.md        queue/tickets-parked.md         queue/focus.md   governor/{preferences,escalations}.md
   .claude/settings.json   (env, worktree grant; no hook entries: the plugin registers them)
   .claude/workflows/      .claude/skills/                  .worktrees/.gitkeep   .gitignore
   .claude/rules/shiploop-*.md   (thin: the path-scoped rule packs, loaded natively by Claude Code)

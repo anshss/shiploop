@@ -71,7 +71,7 @@ trap 'rm -rf "$TMPD"' EXIT
 # The hook scripts scaffold.sh ever registered in settings.json, by installed path: the ones the
 # plugin's hooks/hooks.json serves today (each one, so a hand-registered copy of a newer hook is
 # stripped too) and the ones retired before 1.20.53.
-OUR_HOOKS='learnings-digest|ability-habit|check-main-on-main|session-reconcile|model-family-line|router-posture-reminder|child-usage-line|bg-task-ledger|router-posture-guard|rules-on-touch|claudemd-on-touch|advisor-steer-guard|ticket-sweep-reminder|session-spend|agent-progress-guard|worker-report-capture|worktree/session-end-cleanup|session-snapshot|validations-pending-hook|worker-event-emit|agent-watchdog-guard|agent-resume-credit'
+OUR_HOOKS='learnings-digest|focus-digest|ability-habit|check-main-on-main|session-reconcile|model-family-line|router-posture-reminder|child-usage-line|bg-task-ledger|router-posture-guard|rules-on-touch|claudemd-on-touch|advisor-steer-guard|ticket-sweep-reminder|session-spend|agent-progress-guard|worker-report-capture|worktree/session-end-cleanup|session-snapshot|validations-pending-hook|worker-event-emit|agent-watchdog-guard|agent-resume-credit'
 # The second alternative is the inline learnings slot SessionStart ran before learnings-digest.sh.
 HOOK_RE="(^|[^A-Za-z0-9_.-])scripts/($OUR_HOOKS)\\.sh|(head) +-n? *[0-9]+ +[^ ]*learnings\\.md"
 HELPER_NAMES=" wsp_repo_index wsp_repo_port wsp_repo_portvar wsp_repo_cmd wsp_repos_csv wsp_is_merge_repo wsp_is_local_first_repo wsp_repo_slug wsp_repo_localdir "

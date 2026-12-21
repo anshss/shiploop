@@ -15,6 +15,11 @@
           },
           {
             "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/focus-digest.sh 2>/dev/null || true",
+            "timeout": 10
+          },
+          {
+            "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/check-main-on-main.sh 2>/dev/null || true",
             "timeout": 10
           },
