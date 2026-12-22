@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.85 - 2026-12-22
+
+### Fixed
+
+- Session spend reads a session's start and end from the first and last transcript lines whose own top-level `timestamp` is set. A transcript that opens with a `file-history-snapshot` (its timestamp text sits inside a nested object) no longer leaves the row's `durationMs` and `startTs` empty, so the session line and `govern:spend` show its hours.
+
 ## 1.20.84 - 2026-12-22
 
 ### Changed
