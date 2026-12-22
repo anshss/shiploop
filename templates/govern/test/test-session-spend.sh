@@ -152,6 +152,19 @@ sed -i.bak '/SHIPLOOP_SPEND_AWARENESS=0/d' "$ROOT/gate/scripts/lib/workspace.sh"
 gate_run
 assert_eq "$([ -f "$ROOT/gate/governor/session-spend.jsonl" ] && echo yes || echo no)" "yes" "4. with the component on the same call writes the row"
 
+# 1b. a transcript opening with a file-history-snapshot (nested timestamp text, null top-level timestamp)
+TP1B="$ROOT/proj/s1b.jsonl"
+{
+  echo '{"type":"file-history-snapshot","timestamp":null,"snapshot":{"trackedFileBackups":{},"timestamp":"2026-12-18T09:00:00.000Z"}}'
+  echo '{"type":"assistant","timestamp":"2026-12-18T10:00:00.000Z","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'
+  echo '{"type":"assistant","timestamp":"2026-12-18T10:01:00.000Z","message":{"id":"m2","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'
+} > "$TP1B"
+before="$(rows)"
+run "$(stop_payload s1b "$TP1B")" >/dev/null
+r="$(sed -n "$(( before + 1 ))p" "$ROWS")"
+assert_eq "$(jq -r '.durationMs' <<<"$r")" "60000" "1b. the span runs between the usage entries, not from the snapshot"
+assert_eq "$(jq -r '.startTs' <<<"$r")" "$(jq -nr '"2026-12-18T10:00:00Z" | fromdateiso8601')" "1b. startTs is the first usage entry"
+
 # 5. wiring
 assert_eq "$(jq -r '[.hooks.Stop[]?.hooks[].command | select(contains("session-spend.sh"))] | length' "$HUB/hooks/hooks.json")" "1" "5. the plugin wires the Stop entry once"
 assert_contains "$(cat "$HUB/templates/gitignore")" "governor/session-spend.jsonl" "5. the workspace gitignore template ignores the rows file"
