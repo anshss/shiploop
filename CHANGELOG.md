@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.83 - 2026-12-22
+
+### Added
+
+- The `claude` model profile lists Anthropic's published per-model prices (`PRICES_READ` and a `PRICE_` line per `PICKER` model), so under `SHIPLOOP_MODEL_PROFILE=claude` the session-start model line shows each Claude model's cost relative to the top model, as it does for GLM. Haiku's figure is its price for prompts up to 100,000 tokens.
+
 ## 1.20.82 - 2026-12-21
 
 ### Added

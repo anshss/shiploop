@@ -11,7 +11,7 @@
       "name": "shiploop",
       "source": "./",
       "description": "Run your whole product from one Claude Code workspace: worktrees per task, worker subagents you steer that stop at an open PR, and the ability habit that turns a need met twice into a script, skill or scoped rule. Starts thin; every other component switches on with one setting.",
-      "version": "1.20.82",
+      "version": "1.20.83",
       "category": "workflow",
       "tags": [
         "self-improving",
