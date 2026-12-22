@@ -259,7 +259,7 @@ while IFS=$'\t' read -r _ key jsval; do
   bval="$(SHIPLOOP_MODEL_PROFILE=claude GOVERN_MODEL_PROFILE_DIR="$PROFILES" govern::model_profile_get "$key" 2>/dev/null)"
   [ "$jsval" = "$bval" ] || { n_bad=$((n_bad + 1)); echo "       $key: mod=[$jsval] bash=[$bval]"; }
 done <<< "$(printf '%s\n' "$got" | awk -F'\t' '$1 == "value"')"
-assert_eq "$n_vals" "25" "6b. both shipped profiles were read (15 keys in glm.conf, 10 in claude.conf)"
+assert_eq "$n_vals" "29" "6b. both shipped profiles were read (15 keys in glm.conf, 14 in claude.conf)"
 assert_eq "$n_bad" "0" "6b. the mod and govern::model_profile_get agree on every value in both profiles"
 
 # ── 9. the Workflow hook ───────────────────────────────────────────────────────────────────────
