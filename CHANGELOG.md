@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.84 - 2026-12-22
+
+### Changed
+
+- Session spend is counted in tokens per model, read only from the session's transcripts and its subagent transcripts. The Stop-hook row in `governor/session-spend.jsonl`, `npm run govern:spend -- --session-line` and `npm run govern:spend` show tokens (with a per-model split when more than one model ran) and no dollar figure. Claude Code's `cost-state` entry is no longer read, so a row can no longer freeze on an old entry, and a delta is never computed between rows of two different shapes. Session hours run from a session's first to its last transcript entry.
+
 ## 1.20.83 - 2026-12-22
 
 ### Added
