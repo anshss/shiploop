@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # The Stop hook that records a session's spend (hooks/session-spend.sh):
-#   1. a transcript with a cost-state entry yields a row with source cost-state, the reported cost,
-#      per-model tokens and durationKind wall; the second Stop of the same session carries the deltas, the first none;
+#   1. a usage transcript yields a row with source usage-summed, per-model tokens and durationKind
+#      span; the second Stop of the same session carries the deltas, the first none; a cost-state
+#      entry never wins over the usage entries; a previous row of another shape is never a baseline;
 #      the hook prints nothing at Stop (added context there would start a new model turn);
-#   2. a transcript with only message.usage yields source usage-summed, priced through the active
-#      profile, durationKind span, summing the subagent transcripts beside it, with one response
-#      written as several lines counted once;
+#   2. the sum covers the subagent transcripts beside it, with one response written as several lines
+#      counted once, and no profile adds a cost to the row; the session line prints models largest
+#      first and never a dollar figure;
 #   3. a malformed or absent transcript, a non-Stop event and GOVERN_SESSION_SPEND=0 write nothing;
 #   4. SHIPLOOP_SPEND_AWARENESS=0 stops the runner before the hook starts;
 #   5. the plugin wires the Stop entry once, and the workspace gitignore keeps the file out of git.
@@ -34,40 +35,53 @@ stop_payload() { jq -nc --arg sid "$1" --arg tp "$2" '{hook_event_name:"Stop",se
 run() { printf '%s' "$1" | env -u GOVERN_WS_ROOT -u GOVERN_MODEL_PROFILE_DIR "${@:2}" bash "$W/scripts/session-spend.sh"; }
 rows() { [ -f "$ROWS" ] && wc -l < "$ROWS" | tr -d ' ' || echo 0; }
 
-# 1. cost-state, two Stops
+# 1. two Stops on a usage transcript, a usage entry between them
 TP1="$ROOT/proj/s1.jsonl"; mkdir -p "$ROOT/proj"
 {
   echo '{"type":"user","timestamp":"2026-12-18T10:00:00.000Z","message":{"role":"user"}}'
-  echo '{"type":"assistant","timestamp":"2026-12-18T10:00:05.000Z","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":5,"output_tokens":5}}}'
-  echo '{"type":"cost-state","sessionId":"s1","totalCostUSD":1.5,"totalAPIDuration":4000,"totalDuration":60000,"modelUsage":{"claude-opus-5-5":{"inputTokens":100,"outputTokens":50,"cacheReadInputTokens":1000,"cacheCreationInputTokens":200,"costUSD":1.5}}}'
+  echo '{"type":"assistant","timestamp":"2026-12-18T10:00:05.000Z","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":100,"output_tokens":50,"cache_read_input_tokens":1000,"cache_creation_input_tokens":200}}}'
 } > "$TP1"
 out1="$(run "$(stop_payload s1 "$TP1")")"
 assert_eq "$(rows)" "1" "1. the first Stop appends one row"
 assert_eq "$out1" "" "1. the first Stop prints nothing (no added context, no block)"
 r="$(sed -n '1p' "$ROWS")"
-assert_eq "$(jq -r '.source' <<<"$r")" "cost-state" "1. source is cost-state"
-assert_eq "$(jq -r '.costUsd' <<<"$r")" "1.5" "1. the reported cost is recorded"
-assert_eq "$(jq -r '.costSource' <<<"$r")" "reported" "1. costSource is reported"
-assert_eq "$(jq -r '.durationMs' <<<"$r")" "60000" "1. the duration is totalDuration"
-assert_eq "$(jq -r '.tokens.total' <<<"$r")" "1350" "1. tokens sum the model usage (100+50+1000+200)"
-assert_eq "$(jq -r '.models["claude-opus-5-5"].costUsd' <<<"$r")" "1.5" "1. per-model cost is kept"
-assert_eq "$(jq -r '[.dTokens, .dCostUSD, .dDurationMs] | map(. == null) | all' <<<"$r")" "true" "1. the first Stop has no deltas"
+assert_eq "$(jq -r '.source' <<<"$r")" "usage-summed" "1. source is usage-summed"
+assert_eq "$(jq -r '.durationKind' <<<"$r")" "span" "1. durationKind is span"
+assert_eq "$(jq -r '.durationMs' <<<"$r")" "5000" "1. the span runs first to last entry"
+assert_eq "$(jq -r '.tokens.total' <<<"$r")" "1350" "1. tokens sum the usage (100+50+1000+200)"
+assert_eq "$(jq -r '.models["claude-opus-5-5"].total' <<<"$r")" "1350" "1. tokens are kept per model"
+assert_eq "$(jq -r '[.dTokens, .dDurationMs] | map(. == null) | all' <<<"$r")" "true" "1. the first Stop has no deltas"
 assert_eq "$(jq -r '.sessionId' <<<"$r")" "s1" "1. the row names the session"
-assert_eq "$(jq -r '.durationKind' <<<"$r")" "wall" "1. a cost-state duration is wall-clock time, labeled wall"
-{
-  echo '{"type":"cost-state","sessionId":"s1","totalCostUSD":2.25,"totalDuration":150000,"modelUsage":{"claude-opus-5-5":{"inputTokens":300,"outputTokens":150,"cacheReadInputTokens":2000,"cacheCreationInputTokens":250,"costUSD":2.25}}}'
-} >> "$TP1"
+echo '{"type":"assistant","timestamp":"2026-12-18T10:01:35.000Z","message":{"id":"m2","model":"claude-opus-5-5","usage":{"input_tokens":300,"output_tokens":150,"cache_read_input_tokens":1000,"cache_creation_input_tokens":50}}}' >> "$TP1"
 out2="$(run "$(stop_payload s1 "$TP1")")"
 assert_eq "$out2" "" "1. the second Stop prints nothing either"
 r="$(sed -n '2p' "$ROWS")"
-assert_eq "$(jq -r '.dCostUSD' <<<"$r")" "0.75" "1. the second Stop carries the cost delta"
-assert_eq "$(jq -r '.dTokens' <<<"$r")" "1350" "1. the second Stop carries the token delta (2700 - 1350)"
+assert_eq "$(jq -r '.dTokens' <<<"$r")" "1500" "1. the second Stop carries the token delta (2850 - 1350)"
 assert_eq "$(jq -r '.dDurationMs' <<<"$r")" "90000" "1. the second Stop carries the duration delta"
+assert_eq "$(jq -s -r 'map(has("costUsd") or has("costSource") or has("dCostUSD")) | any' "$ROWS")" "false" "1. no row carries a cost key"
 # another session's rows are never the baseline
 run "$(stop_payload s9 "$TP1")" >/dev/null
-assert_eq "$(sed -n '3p' "$ROWS" | jq -r '.dCostUSD')" "null" "1. a different session starts with no delta"
+assert_eq "$(sed -n '3p' "$ROWS" | jq -r '.dTokens')" "null" "1. a different session starts with no delta"
 
-# 2. usage only: priced through the glm profile, one response on two lines counted once, subagent summed
+# 1b. a cost-state after the usage entries never wins: tokens come from the usage entries only
+TPC="$ROOT/proj/sc.jsonl"
+{
+  echo '{"type":"assistant","timestamp":"2026-12-18T10:00:00.000Z","message":{"id":"c1","model":"claude-opus-5-5","usage":{"input_tokens":7,"output_tokens":3}}}'
+  echo '{"type":"cost-state","sessionId":"sc","totalCostUSD":9.5,"totalDuration":600000,"modelUsage":{"claude-opus-5-5":{"inputTokens":9000,"outputTokens":50,"cacheReadInputTokens":1000,"cacheCreationInputTokens":200,"costUSD":9.5}}}'
+} > "$TPC"
+run "$(stop_payload sc "$TPC")" >/dev/null
+r="$(tail -1 "$ROWS")"
+assert_eq "$(jq -r '.source' <<<"$r")" "usage-summed" "1b. a trailing cost-state does not change the source"
+assert_eq "$(jq -r '.tokens.total' <<<"$r")" "10" "1b. tokens come from the usage entries only"
+
+# 1c. a previous row of another shape is never a baseline
+printf '{"ts":1,"sessionId":"sx","source":"cost-state","durationKind":"wall","costUsd":54.77,"durationMs":9000000,"tokens":{"total":99}}\n' >> "$ROWS"
+run "$(stop_payload sx "$TP1")" >/dev/null
+r="$(tail -1 "$ROWS")"
+assert_eq "$(jq -r '.tokens.total' <<<"$r")" "2850" "1c. the new row is written"
+assert_eq "$(jq -r '[.dTokens, .dDurationMs] | map(. == null) | all' <<<"$r")" "true" "1c. no delta across an old-shape row"
+
+# 2. usage only under the glm profile: one response on two lines counted once, subagent summed, no cost
 TP2="$ROOT/proj/s2.jsonl"; mkdir -p "$ROOT/proj/s2/subagents"
 {
   echo '{"type":"assistant","timestamp":"2026-12-18T10:00:00.000Z","message":{"id":"a1","model":"glm-5.3-flash","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'
@@ -81,12 +95,31 @@ assert_eq "$(jq -r '.source' <<<"$r")" "usage-summed" "2. source is usage-summed
 assert_eq "$(jq -r '.durationKind' <<<"$r")" "span" "2. durationKind is span"
 assert_eq "$(jq -r '.durationMs' <<<"$r")" "120000" "2. the span runs first to last entry"
 assert_eq "$(jq -r '.tokens.total' <<<"$r")" "11800" "2. tokens sum the session and its subagent (11700 + 100)"
-assert_eq "$(jq -r '.costSource' <<<"$r")" "priced" "2. costSource is priced"
-assert_eq "$(jq -r '.costUsd * 1000000 | round' <<<"$r")" "643" "2. cost is priced from the profile for session and subagent (input+write at 0.15, read 0.03, out 0.50, per 1M)"
+assert_eq "$(jq -r 'has("costUsd")' <<<"$r")" "false" "2. a priced profile adds no cost to the row"
+assert_eq "$(jq -r '.models | keys | length' <<<"$r")" "1" "2. the zero-token entry adds no model"
+
+# 2b. the session line prints both models largest first, and never a dollar figure
+TPM="$ROOT/proj/sm.jsonl"
+{
+  echo '{"type":"assistant","timestamp":"2026-12-18T10:00:00.000Z","message":{"id":"p1","model":"m-small","usage":{"input_tokens":10,"output_tokens":5}}}'
+  echo '{"type":"assistant","timestamp":"2026-12-18T10:01:00.000Z","message":{"id":"p2","model":"m-big","usage":{"input_tokens":300,"output_tokens":100}}}'
+} > "$TPM"
+run "$(stop_payload sm "$TPM")" >/dev/null
+printf '{"ts":2,"sessionId":"sold","startTs":1,"source":"cost-state","durationKind":"wall","costUsd":5.5,"costSource":"reported","durationMs":3600000,"tokens":{"total":9},"models":{"m-a":{"total":5,"costUsd":3},"m-b":{"total":4,"costUsd":2.5}}}\n' >> "$ROWS"
+LINE_LIB="$ROOT/line.sh"
+cat > "$LINE_LIB" <<EOS
+export GOVERN_WS_ROOT="$W"
+source "$W/scripts/govern/lib/common.sh"
+GOVERNOR_DIR="$W/governor"
+govern::spend_session_line "\$1"
+EOS
+line_new="$(bash "$LINE_LIB" sm)"
+line_old="$(bash "$LINE_LIB" sold)"
+assert_contains "$line_new" "This session: 415 tokens (m-big 400, m-small 15)" "2b. two models print largest first"
+assert_eq "$(printf '%s' "$line_new" | grep -c '\$')" "0" "2b. a new row prints no dollar figure"
+assert_contains "$line_old" "This session: 9 tokens (m-a 5, m-b 4)" "2b. an old-shape row prints tokens"
+assert_eq "$(printf '%s' "$line_old" | grep -c '\$')" "0" "2b. an old-shape row with costUsd prints no dollar figure"
 n="$(rows)"
-run "$(stop_payload s3 "$TP2")" >/dev/null
-assert_eq "$(tail -1 "$ROWS" | jq -r '.costUsd')" "null" "2. with no profile a usage-only session carries no cost"
-assert_eq "$(tail -1 "$ROWS" | jq -r '.costSource')" "null" "2. and no costSource"
 
 # 3. nothing written
 n="$(rows)"

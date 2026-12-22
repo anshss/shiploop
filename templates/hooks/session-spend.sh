@@ -2,14 +2,14 @@
 # Stop hook: append one row per Stop to governor/session-spend.jsonl, the session's running totals
 # and what changed since this session's previous Stop.
 #
-# The transcript is the primary record of what a session cost; this file exists for the two things
+# The transcript is the primary record of what a session spent; this file exists for the two things
 # it cannot give: the delta since the last Stop, and rows that outlive a machine that prunes its
-# transcripts. The totals come from govern::session_spend_read (the last cost-state entry, else the
-# summed message.usage priced through the active model profile). The row carries:
-#   ts, sessionId, source, durationKind, durationMs, startTs, tokens, costUsd, costSource, models,
-#   dTokens, dCostUSD, dDurationMs
+# transcripts. The totals come from govern::session_spend_read (message.usage summed per model
+# across the session and its subagent transcripts). The row carries:
+#   ts, sessionId, source, durationKind, durationMs, startTs, tokens, models, dTokens, dDurationMs
 # where the d* fields are the difference from the last row of the same sessionId, null on a
-# session's first Stop (or when either side lacks the figure).
+# session's first Stop, when the previous row has another shape (a different source or
+# durationKind, as rows written by an earlier version do), or when either side lacks the figure.
 #
 # The hook prints nothing. Claude Code answers any added context at Stop with a new model turn,
 # which re-sends the whole conversation, so a Stop line would cost a full turn on every stop. The
@@ -55,10 +55,10 @@ common="$SELF_ROOT/scripts/govern/lib/common.sh"
   [[ -n "$prev" ]] || prev='null'
   row="$(jq -nc --argjson b "$body" --argjson p "$prev" --arg sid "$session_id" --argjson ts "$(date +%s)" '
     def dlt($a; $b): if ($a | type) == "number" and ($b | type) == "number" then $a - $b else null end;
-    {ts: $ts, sessionId: $sid} + $b
-    + {dTokens: (if $p == null then null else dlt($b.tokens.total; $p.tokens.total) end),
-       dCostUSD: (if $p == null then null else dlt($b.costUsd; $p.costUsd) end),
-       dDurationMs: (if $p == null then null else dlt($b.durationMs; $p.durationMs) end)}' 2>/dev/null)"
+    (if $p == null or $p.source != $b.source or $p.durationKind != $b.durationKind then null else $p end) as $base
+    | {ts: $ts, sessionId: $sid} + $b
+    + {dTokens: (if $base == null then null else dlt($b.tokens.total; $base.tokens.total) end),
+       dDurationMs: (if $base == null then null else dlt($b.durationMs; $base.durationMs) end)}' 2>/dev/null)"
   [[ "$row" == \{* ]] || exit 0
   printf '%s\n' "$row" >> "$file" 2>/dev/null || exit 0
 )

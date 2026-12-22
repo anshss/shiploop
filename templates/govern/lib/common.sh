@@ -2172,21 +2172,17 @@ govern::usage_merge() { # <usage-json>... -> one usage JSON (never fails)
 }
 
 # ── session spend ───────────────────────────────────────────────────────
-# What a session cost, read from its own transcript. Two sources, in priority order:
-#   1. the last `cost-state` entry: Claude Code's running totals (totalCostUSD, totalDuration and
-#      modelUsage per model, subagents already summed in), so the cost is "reported". totalDuration
-#      is the wall-clock time the session has been open, idle time included, so the duration is
-#      "wall" (the entry's totalAPIDuration, the model's own time, is not read);
-#   2. else every assistant entry's message.usage, grouped by response and summed per model across
-#      the session transcript and the subagent transcripts beside it, priced through the active
-#      model profile's PRICE_* lines ("priced"; a model the profile does not price carries no cost,
-#      and cache writes are priced at the input rate because the profile has no write price). The
-#      duration is first to last entry timestamp, "span".
+# What a session spent, in tokens per model, read only from its own transcripts: every assistant
+# entry's message.usage, grouped by response and summed per model across the session transcript and
+# the subagent transcripts beside it. The duration is first to last entry timestamp, "span".
+# Claude Code's own `cost-state` totals are never read: they can run above this sum, almost all of
+# it cache reads, for a reason the files do not show, and mixing them in would let a row switch
+# counting systems mid-session. The reader counts only what the transcripts record.
 # Output: one JSON object {source, durationKind, durationMs, startTs, tokens:{input,output,cacheRead,
-# cacheCreation,total}, costUsd, costSource, models:{<model>:{...tokens, costUsd}}}, or "" when the
-# transcript is absent, unreadable or carries neither source. Never fails.
+# cacheCreation,total}, models:{<model>:{input,output,cacheRead,cacheCreation,total}}} (a model with
+# no tokens left out), or "" when the transcript is absent, unreadable or carries no usage. Never fails.
 govern::session_spend_read() { # <transcript.jsonl> -> one JSON object, "" when nothing is readable
-  local f="${1:-}" cs out="" first last start_ts="null" dur="null" usage=() sub m p prices='{}' merged
+  local f="${1:-}" out="" first last start_ts="null" dur="null" usage=() sub merged
   [[ -n "$f" && -s "$f" ]] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   first="$( { LC_ALL=C tr -d '\000' < "$f" 2>/dev/null | LC_ALL=C grep -a -m1 '"timestamp":"' || true; } \
@@ -2202,48 +2198,16 @@ govern::session_spend_read() { # <transcript.jsonl> -> one JSON object, "" when 
   [[ "$start_ts" =~ ^[0-9]+$ ]] || start_ts=null
   [[ "$dur" =~ ^[0-9]+$ ]] || dur=null
 
-  cs="$( { LC_ALL=C tr -d '\000' < "$f" 2>/dev/null | LC_ALL=C grep -a '"type":"cost-state"' || true; } | tail -1)"
-  if [[ -n "$cs" ]]; then
-    out="$(printf '%s' "$cs" | jq -c --argjson st "$start_ts" '
-      select((.totalCostUSD | type) == "number" and (.modelUsage | type) == "object" and (.modelUsage | length) > 0)
-      | (.modelUsage | with_entries(.value |= ({input: (.inputTokens // 0), output: (.outputTokens // 0),
-            cacheRead: (.cacheReadInputTokens // 0), cacheCreation: (.cacheCreationInputTokens // 0),
-            costUsd: (.costUSD // null)}
-          | .total = (.input + .output + .cacheRead + .cacheCreation)))) as $m
-      | {source: "cost-state", durationKind: "wall", durationMs: (.totalDuration // null), startTs: $st,
-         tokens: {input: ([$m[].input] | add), output: ([$m[].output] | add),
-                  cacheRead: ([$m[].cacheRead] | add), cacheCreation: ([$m[].cacheCreation] | add),
-                  total: ([$m[].total] | add)},
-         costUsd: .totalCostUSD, costSource: "reported", models: $m}' 2>/dev/null || true)"
-    [[ "$out" == \{* ]] || out=""
-  fi
-
-  if [[ -z "$out" ]]; then
-    usage+=("$(govern::subagent_usage "$f")")
-    for sub in "${f%.jsonl}"/subagents/agent-*.jsonl; do
-      [[ -s "$sub" ]] && usage+=("$(govern::subagent_usage "$sub")")
-    done
-    merged="$(govern::usage_merge ${usage[@]+"${usage[@]}"})"
-    [[ "$(printf '%s' "$merged" | jq -r '.tokens != null' 2>/dev/null || echo false)" == "true" ]] || return 0
-    while IFS= read -r m; do
-      [[ -n "$m" ]] || continue
-      p="$(govern::model_profile_price "$m")"
-      [[ -n "$p" ]] || continue
-      prices="$(jq -c --arg m "$m" --arg p "$p" '. + {($m): ($p | split("/") | map(tonumber? // null))}' <<<"$prices" 2>/dev/null || echo "$prices")"
-    done < <(printf '%s' "$merged" | jq -r '.usageByModel | keys[]' 2>/dev/null || true)
-    out="$(printf '%s' "$merged" | jq -c --argjson pr "$prices" --argjson d "$dur" --argjson st "$start_ts" '
-      (.usageByModel | with_entries(
-         . as $e
-         | .value |= (. + {costUsd: (($pr[$e.key] // null) as $p
-             | if ($p | type) == "array" and ($p | length) == 3 and ($p | all(type == "number"))
-               then ((.input + .cacheCreation) * $p[0] + .cacheRead * $p[1] + .output * $p[2]) / 1000000
-               else null end)}))) as $m
-      | ([$m[].costUsd | select(. != null)]) as $priced
-      | {source: "usage-summed", durationKind: "span", durationMs: $d, startTs: $st, tokens: .tokens,
-         costUsd: (if ($priced | length) > 0 then ($priced | add) else null end),
-         costSource: (if ($priced | length) > 0 then "priced" else null end), models: $m}' 2>/dev/null || true)"
-    [[ "$out" == \{* ]] || out=""
-  fi
+  usage+=("$(govern::subagent_usage "$f")")
+  for sub in "${f%.jsonl}"/subagents/agent-*.jsonl; do
+    [[ -s "$sub" ]] && usage+=("$(govern::subagent_usage "$sub")")
+  done
+  merged="$(govern::usage_merge ${usage[@]+"${usage[@]}"})"
+  [[ "$(printf '%s' "$merged" | jq -r '.tokens != null' 2>/dev/null || echo false)" == "true" ]] || return 0
+  out="$(printf '%s' "$merged" | jq -c --argjson d "$dur" --argjson st "$start_ts" '
+    {source: "usage-summed", durationKind: "span", durationMs: $d, startTs: $st, tokens: .tokens,
+     models: (.usageByModel | with_entries(select(.value.total > 0)))}' 2>/dev/null || true)"
+  [[ "$out" == \{* ]] || out=""
   [[ -n "$out" ]] && printf '%s' "$out"
   return 0
 }
@@ -2252,7 +2216,7 @@ govern::session_spend_read() { # <transcript.jsonl> -> one JSON object, "" when 
 # sums (the history row, the session's spend row), so a line and a total cannot drift. Each prints
 # nothing when its data is absent.
 #   ticket line:  #N cost: X tokens, Y min worker, Z min CI wait, R retries
-#   session line: This session: $X, Yh (delta since last stop +$D, +Mm); tickets resolved here: N
+#   session line: This session: T tokens[ (model A, model B)], Yh open (delta since last stop +D tokens, +Mm); tickets resolved here: N
 govern::spend_ticket_line() { # <N> -> one line from the ticket's rows in the history, "" without an elapsedMs
   local n="${1:-}" f="${TICKET_HISTORY_FILE:-}"
   [[ "$n" =~ ^[0-9]+$ && -n "$f" && -s "$f" ]] || return 0
@@ -2283,15 +2247,16 @@ govern::spend_session_line() { # [<session-id>] -> one line from the session's l
   [[ -f "$hist" ]] || hist=/dev/null
   jq -rs --arg sid "$sid" --slurpfile h "$hist" '
     def commas: tostring | [scan("\\d")] | reverse | [ range(0; length; 3) as $i | (.[$i:$i+3] | reverse | join("")) ] | reverse | join(",");
-    def usd: ((. * 100 | round) as $c | "\($c / 100 | floor).\(($c % 100) | tostring | if length < 2 then "0" + . else . end)");
     ([ .[] | select(type == "object") | select($sid == "" or .sessionId == $sid) ] | last) as $r
     | select($r != null)
     | ([ $h[] | select(type == "object" and .status == "resolved" and ($r.startTs | type) == "number" and .ts >= $r.startTs) ] | length) as $n
-    | ([ (if ($r.dCostUSD | type) == "number" then "+$\($r.dCostUSD | usd)" else empty end),
+    | ([ (if ($r.dTokens | type) == "number" then "+\($r.dTokens | commas) tokens" else empty end),
          (if ($r.dDurationMs | type) == "number" then "+\($r.dDurationMs / 60000 | round)m" else empty end) ]) as $d
-    | "This session: "
-      + (if ($r.costUsd | type) == "number" then "$\($r.costUsd | usd)" + (if $r.costSource == "priced" then " priced" else "" end)
-         else "\($r.tokens.total | commas) tokens" end)
+    | (if ($r.models | type) == "object" and ($r.models | length) >= 2
+       then " (" + ([ $r.models | to_entries[] | select((.value.total | type) == "number") ]
+                    | sort_by(-.value.total) | map("\(.key) \(.value.total | commas)") | join(", ")) + ")"
+       else "" end) as $pm
+    | "This session: \($r.tokens.total | commas) tokens" + $pm
       + (if ($r.durationMs | type) == "number" then ", \($r.durationMs / 3600000 * 10 | round / 10)h open" else "" end)
       + (if ($d | length) > 0 then " (delta since last stop \($d | join(", ")))" else "" end)
       + (if $n > 0 then "; tickets resolved here: \($n)" else "" end)' "$rows" 2>/dev/null | tail -1
