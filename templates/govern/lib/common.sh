@@ -2185,10 +2185,10 @@ govern::session_spend_read() { # <transcript.jsonl> -> one JSON object, "" when 
   local f="${1:-}" out="" first last start_ts="null" dur="null" usage=() sub merged
   [[ -n "$f" && -s "$f" ]] || return 0
   command -v jq >/dev/null 2>&1 || return 0
-  first="$( { LC_ALL=C tr -d '\000' < "$f" 2>/dev/null | LC_ALL=C grep -a -m1 '"timestamp":"' || true; } \
-    | jq -r '.timestamp // empty' 2>/dev/null || true)"
-  last="$( { LC_ALL=C tr -d '\000' < "$f" 2>/dev/null | LC_ALL=C grep -a '"timestamp":"' || true; } | tail -1 \
-    | jq -r '.timestamp // empty' 2>/dev/null || true)"
+  # first and last line whose top-level timestamp is a string: a file-history-snapshot carries the text
+  # "timestamp":" only inside a nested object, so a plain grep hit can have no top-level timestamp
+  { IFS=$'\t' read -r first last || true; } < <( { LC_ALL=C tr -d '\000' < "$f" 2>/dev/null | LC_ALL=C grep -a '"timestamp":"' || true; } \
+    | jq -Rrn 'reduce (inputs | fromjson? | objects | .timestamp | strings) as $t (null; if . == null then [$t, $t] else [.[0], $t] end) | select(. != null) | @tsv' 2>/dev/null || true)
   if [[ -n "$first" && -n "$last" ]]; then
     start_ts="$(jq -nr --arg a "$first" '$a | sub("\\.[0-9]+Z$"; "Z") | try fromdateiso8601 catch "null"' 2>/dev/null || echo null)"
     dur="$(jq -nr --arg a "$first" --arg b "$last" \
