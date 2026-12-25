@@ -422,12 +422,13 @@ The profiles say which models a family runs. Making Claude Code run on one took 
 machine: a `<family>()` function in the shell rc and a `~/.claude/settings-<family>.json`, both
 written by hand and rediscovered per machine. `tools/launcher-setup.sh <family>`, run from a hub
 checkout (`bash tools/launcher-setup.sh glm`), writes that wiring from the profile, so the same
-family is wired the same way on any machine. It writes three things and nothing else:
+family is wired the same way on any machine. It writes four things and nothing else:
 
 | Writes | What |
 |---|---|
-| `~/.claude/settings-<family>.json` | Regenerated on every run, byte for byte the same for the same profile: `"model"` set to `SESSION_MODEL` (the start model), a `modelPicker` row per `PICKER` id, `replaceBuiltInOptions: true`, and with `WINDOW` set an `autoCompactWindow` per bare id. The label is derived from the id (`glm-5.3-flash[1m]` is "GLM 5.3 Flash"); the description names the highest `TIER_ORDER` role that runs the id ("Advisor tier"), or says that no shiploop role does |
+| `~/.claude/settings-<family>.json` | Regenerated on every run, byte for byte the same for the same profile: `"model"` set to `SESSION_MODEL` (the start model), the `PostModelSwitch` hook below, a `modelPicker` row per `PICKER` id, `replaceBuiltInOptions: true`, and with `WINDOW` set an `autoCompactWindow` per bare id. The label is derived from the id (`glm-5.3-flash[1m]` is "GLM 5.3 Flash"); the description names the highest `TIER_ORDER` role that runs the id ("Advisor tier"), or says that no shiploop role does |
 | `~/.shiploop/launchers/<family>.conf` | Created only when absent, mode 600, holding `BASE_URL`, `AUTH_TOKEN` and `API_TIMEOUT_MS` as placeholders. The installer never reads, prints or overwrites it: fill the two values in by hand |
+| `~/.shiploop/launchers/remember-model.sh` | That hook, a copy of `tools/remember-model.sh` refreshed on every run. It needs `jq`; without it nothing is remembered |
 | `$SHELL_RC` (default `~/.zshrc`) | One marked block, `# >>> shiploop launcher (<family>) >>>` to `# <<< shiploop launcher (<family>) <<<`, defining `<family>()`. Re-running replaces the block in place; nothing outside the markers is touched, and the file keeps its inode and mode, so a symlinked rc stays a symlink |
 
 `<family>()` opens a subshell, reads the conf, and refuses to launch while `BASE_URL` or
@@ -445,6 +446,19 @@ model. The haiku slot stays pinned because Claude Code uses it for its own backg
 for shiploop routing. An operator's own `--model` still wins. Because the plugin is loaded only through the launcher, its model-router
 mod maps shiploop spawns to the family's models in a launched session and leaves a plain `claude`
 session alone.
+
+A launched session starts on the model last picked with `/model` in that family. Claude Code saves a
+pick to the user settings every family shares, so the hook also records it in
+`~/.shiploop/last-model/<family>`, and `<family>()` exports that as `ANTHROPIC_MODEL`, which outranks
+every settings file. Before a first pick, or when the recorded name is not on `PICKER`, the start
+model is `SESSION_MODEL`. A pick for one session only (`s` in the picker) is not recorded, and
+`--continue` or `--resume` keeps the resumed session's own model. To go back to `SESSION_MODEL`,
+delete the file.
+
+A plain `claude` launch has no installer, so a pick made in a family can still become its start
+model. To give it the same memory, register `bash "$HOME/.shiploop/launchers/remember-model.sh"` as a
+`PostModelSwitch` hook in `~/.claude/settings.json` (it records under `claude` when no profile is
+active) and have a `claude()` wrapper export `ANTHROPIC_MODEL` from `~/.shiploop/last-model/claude`.
 
 A run is validated before anything is written. An unknown family, a profile without
 `SESSION_MODEL` or `PICKER`, a `WINDOW` that is not a whole number, an id
