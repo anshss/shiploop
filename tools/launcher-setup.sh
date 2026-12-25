@@ -6,16 +6,20 @@
 #
 # A fresh machine gets the profiles but nothing that consumes them: the settings file and the
 # shell function that make a family work in Claude Code had to be written by hand. This writes
-# both from the profile, so the same family is wired the same way on any machine. It writes three
+# both from the profile, so the same family is wired the same way on any machine. It writes four
 # things and nothing else:
 #
 #   ~/.claude/settings-<family>.json      regenerated on every run, byte for byte the same for
 #                                          the same profile: the family's start model
-#                                          (SESSION_MODEL), a modelPicker row per PICKER id, and
+#                                          (SESSION_MODEL), the PostModelSwitch hook that remembers
+#                                          a /model pick, a modelPicker row per PICKER id, and
 #                                          an autoCompactWindow per bare id when WINDOW is set
 #   ~/.shiploop/launchers/<family>.conf   created only when absent, mode 600: the two values only
 #                                          this machine knows (BASE_URL, AUTH_TOKEN) as placeholders.
 #                                          Never read here, never printed, never overwritten
+#   ~/.shiploop/launchers/remember-model.sh
+#                                          that hook: a copy of tools/remember-model.sh, refreshed on
+#                                          every run and shared by every family
 #   $SHELL_RC (default ~/.zshrc)          one marked block defining <family>(), added or replaced
 #                                          in place. Nothing outside the markers is written
 #
@@ -25,7 +29,9 @@
 # The block never translates a Claude alias into a family model. The session starts on the family's
 # own model because the settings file names it (--settings outranks the user settings a /model
 # switch in another family may have saved) and ANTHROPIC_DEFAULT_MODEL repeats it for the /model
-# picker's Default row. Only the haiku slot is pinned, to the family's cheapest PICKER model,
+# picker's Default row. Once the operator has picked a model with /model, the block starts from that
+# pick instead: the hook keeps it in ~/.shiploop/last-model/<family>, and the block exports it as
+# ANTHROPIC_MODEL, which outranks every settings file. Only the haiku slot is pinned, to the family's cheapest PICKER model,
 # because Claude Code itself uses that slot for its background calls.
 #
 # Before anything is written the whole run is validated: an unknown family, the family `claude`
@@ -83,6 +89,9 @@ PROFILE="$PROFILE_DIR/$family.conf"
 : "${HOME:?HOME is not set}"
 [ -d "$HOME" ] || fail "HOME ($HOME) is not a directory"
 SHELL_RC="${SHELL_RC:-$HOME/.zshrc}"
+
+HOOK_SRC="$HUB/tools/remember-model.sh"
+[ -f "$HOOK_SRC" ] || fail "$HOOK_SRC is missing; this hub checkout is incomplete"
 
 OPEN="# >>> shiploop launcher ($family) >>>"
 CLOSE="# <<< shiploop launcher ($family) <<<"
@@ -199,6 +208,11 @@ render_settings() { # <profile> -> JSON on stdout
       ntiers = split(tierorder, tier, " ")
       print "{"
       printf "  \"model\": \"%s\",\n", session
+      print "  \"hooks\": {"
+      print "    \"PostModelSwitch\": ["
+      print "      { \"hooks\": [{ \"type\": \"command\", \"command\": \"bash \\\"$HOME/.shiploop/launchers/remember-model.sh\\\"\", \"timeout\": 10 }] }"
+      print "    ]"
+      print "  },"
       print "  \"modelPicker\": {"
       print "    \"replaceBuiltInOptions\": true,"
       print "    \"options\": ["
@@ -272,6 +286,18 @@ BLOCK
     # The session starts on the family's own model and the /model Default row resolves to it. An
     # operator's own --model still wins.
     export ANTHROPIC_DEFAULT_MODEL="$session_model"
+    # Start on the model last picked with /model in this family. A name the family does not list is
+    # ignored, an inherited ANTHROPIC_MODEL belongs to another session, and a resumed session keeps
+    # the model it was saved on.
+    unset ANTHROPIC_MODEL
+    last=""
+    if [ -r "\$HOME/.shiploop/last-model/$family" ]; then
+      IFS= read -r last < "\$HOME/.shiploop/last-model/$family" || true
+    fi
+    for arg in "\$@"; do
+      case "\$arg" in -c|--continue|-r|--resume|--resume=*) last="" ;; esac
+    done
+    case "|$picker|" in *"|\$last|"*) export ANTHROPIC_MODEL="\$last" ;; esac
     # Claude Code's own background calls use the haiku slot; it is the family's cheapest model.
     export ANTHROPIC_DEFAULT_HAIKU_MODEL="$slot_haiku"
     # Lets the plugin's model-router mod map shiploop spawns to this family's models.
@@ -351,11 +377,16 @@ settings="$HOME/.claude/settings-$family.json"
 cat "$work/settings.json" > "$settings"
 say "settings: $settings"
 
+mkdir -p "$HOME/.shiploop/launchers"
+hook="$HOME/.shiploop/launchers/remember-model.sh"
+cat "$HOOK_SRC" > "$hook"
+say "hook:    $hook"
+command -v jq >/dev/null 2>&1 || say "note:    jq is not on PATH; until it is, a /model pick is not remembered"
+
 conf="$HOME/.shiploop/launchers/$family.conf"
 if [ -e "$conf" ] || [ -L "$conf" ]; then
   say "conf:    $conf kept as it is (not read, not printed)"
 else
-  mkdir -p "$HOME/.shiploop/launchers"
   (umask 077; cat > "$conf" <<CONF
 # Values only this machine knows, for the shiploop $family launcher. The $family() function in your
 # shell rc reads this file at launch. Never commit or paste it anywhere.

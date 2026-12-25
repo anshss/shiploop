@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # tools/launcher-setup.sh: installs, from a model profile, the wiring that lets Claude Code run on
-# a model family: a settings file, a machine-owned conf of placeholders, and a marked block in the
-# shell rc defining <family>().
+# a model family: a settings file, a machine-owned conf of placeholders, the hook that remembers a
+# /model pick, and a marked block in the shell rc defining <family>().
 #
 # Every run here is against a fixture HOME. The installer is never pointed at the real one, and
 # the launcher is exercised with a stub `claude` function so no model endpoint is ever contacted.
 #
-#   1. a fresh install writes all three things; the conf is mode 600 with placeholders
+#   1. a fresh install writes all four things; the conf is mode 600 with placeholders
 #   2. the glm settings file is byte-exact what the profile and the reference shape dictate
 #   3. a second run changes nothing: settings, conf and rc are byte-identical
 #   4. the rc outside the marked block is untouched, before and after a re-run
@@ -22,6 +22,8 @@
 #      settings path, the hub path and its arguments otherwise, under bash and zsh
 #  10. a same-named function outside the block refuses the run and writes nothing
 #  11. no arguments is a usage error
+#  12. the hook records a saved pick per family, and nothing else
+#  13. the launcher starts on its own family's last pick, never on a resume or a foreign name
 #
 # This is a HUB-CONTEXT test: it runs the hub's tools/launcher-setup.sh against the hub's
 # templates/lib/model-profiles/, so it exits 77 outside a hub checkout and is listed in
@@ -65,7 +67,7 @@ run_installer() {
 LAUNCH_SCRIPT='
 claude() {
   echo "STUB-CLAUDE"
-  for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN API_TIMEOUT_MS CLAUDE_CODE_MAX_CONTEXT_TOKENS CLAUDE_CODE_AUTO_COMPACT_WINDOW ANTHROPIC_DEFAULT_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL SHIPLOOP_MODEL_PROFILE; do
+  for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN API_TIMEOUT_MS CLAUDE_CODE_MAX_CONTEXT_TOKENS CLAUDE_CODE_AUTO_COMPACT_WINDOW ANTHROPIC_MODEL ANTHROPIC_DEFAULT_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL SHIPLOOP_MODEL_PROFILE; do
     eval "echo \"$v=\${$v}\""
   done
   for a in "$@"; do echo "ARG:$a"; done
@@ -101,6 +103,11 @@ assert_contains "$(cat "$RC1")" "--plugin-dir \"$HUB_P\"" "1. the block embeds t
 # ── 2. the settings file is byte-exact ────────────────────────────────────────────────────────
 EXPECTED_GLM='{
   "model": "glm-5.4[1m]",
+  "hooks": {
+    "PostModelSwitch": [
+      { "hooks": [{ "type": "command", "command": "bash \"$HOME/.shiploop/launchers/remember-model.sh\"", "timeout": 10 }] }
+    ]
+  },
   "modelPicker": {
     "replaceBuiltInOptions": true,
     "options": [
@@ -354,5 +361,66 @@ assert_eq "$rc" "2" "11. no arguments: exit 2 with usage"
 assert_contains "$out" "usage: tools/launcher-setup.sh <family>" "11. usage names the argument"
 out="$(HOME="$H1" bash "$INSTALLER" glm claude 2>&1)"; rc=$?
 assert_eq "$rc" "2" "11. two families: exit 2 with usage"
+
+# ── 12. the hook ─────────────────────────────────────────────────────────────────────────────
+H12="$ROOT/h12"; RC12="$H12/.zshrc"; mkdir -p "$H12"; : > "$RC12"
+run_installer "$H12" "$RC12" glm
+HOOK12="$H12/.shiploop/launchers/remember-model.sh"
+cmp -s "$HOOK12" "$HUB/tools/remember-model.sh" && printf 'ok   - 12. the installed hook is the hub copy\n' || { echo "FAIL - 12. the installed hook is the hub copy"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
+# switch_model <family or ""> <saved model JSON> <requested model JSON> <to_model> <source>
+# Runs the hook as Claude Code would, after the pick was (or was not) saved to the user settings.
+switch_model() {
+  printf '{"model":%s}\n' "$2" > "$H12/.claude/settings.json"
+  out="$(printf '{"hook_event_name":"PostModelSwitch","to_model":"%s","requested_model":%s,"source":"%s"}' "$4" "$3" "$5" \
+    | env -u CLAUDE_CONFIG_DIR HOME="$H12" SHIPLOOP_MODEL_PROFILE="$1" bash "$HOOK12" 2>&1)"; rc=$?
+}
+remembered() { cat "$H12/.shiploop/last-model/$1" 2>/dev/null || echo none; }
+if command -v jq >/dev/null 2>&1; then
+  switch_model glm '"glm-5.3-flash[1m]"' '"glm-5.3-flash[1m]"' 'glm-5.3-flash[1m]' picker
+  assert_eq "$rc:$out" "0:" "12. the hook exits 0 and prints nothing"
+  assert_eq "$(remembered glm)" "glm-5.3-flash[1m]" "12. a saved pick is recorded for its family"
+  assert_eq "$(remembered claude)" "none" "12. ...and for no other"
+  switch_model "" '"opus"' '"opus"' claude-opus-5-6 command
+  assert_eq "$(remembered claude)" "opus" "12. no profile: recorded for claude, as the name asked for"
+  assert_eq "$(remembered glm)" "glm-5.3-flash[1m]" "12. ...leaving the other family's pick alone"
+  switch_model "" null null claude-opus-5-6 picker
+  assert_eq "$(remembered claude)" "claude-opus-5-6" "12. the Default row is recorded as the model it resolved to"
+  switch_model glm '"glm-5.3-flash[1m]"' '"glm-5.4[1m]"' 'glm-5.4[1m]' picker
+  assert_eq "$(remembered glm)" "glm-5.3-flash[1m]" "12. a pick for this session only is not recorded"
+  for source in auto resume sdk; do
+    switch_model glm '"glm-5.4[1m]"' '"glm-5.4[1m]"' 'glm-5.4[1m]' "$source"
+    assert_eq "$(remembered glm)" "glm-5.3-flash[1m]" "12. a switch from $source is not recorded"
+  done
+  switch_model ../x '"m"' '"m"' m picker
+  [ "$rc" -eq 0 ] && [ ! -e "$H12/.shiploop/x" ] && printf 'ok   - 12. a family that is not a plain word writes nothing\n' || { echo "FAIL - 12. a family that is not a plain word writes nothing"; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
+else
+  echo "info - jq not on PATH: hook checks skipped"
+fi
+
+# ── 13. the launcher starts on the last pick ─────────────────────────────────────────────────
+mkdir -p "$H9/.shiploop/last-model"; LAST13="$H9/.shiploop/last-model/glm"
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  rm -f "$LAST13"
+  launch "$H9" "$shell"
+  assert_contains "$out" "ANTHROPIC_MODEL=
+" "13. $shell: no pick yet: the settings file's start model stands"
+  echo 'glm-5.3-flash[1m]' > "$LAST13"
+  launch "$H9" "$shell" "two words"
+  assert_contains "$out" "ANTHROPIC_MODEL=glm-5.3-flash[1m]" "13. $shell: the last pick is the start model"
+  assert_contains "$out" "ARG:two words" "13. $shell: arguments still arrive whole"
+  for flag in -c --continue -r --resume --resume=abc; do
+    launch "$H9" "$shell" "$flag"
+    assert_contains "$out" "ANTHROPIC_MODEL=
+" "13. $shell: $flag keeps the resumed session's own model"
+  done
+  echo 'claude-opus-5-6' > "$LAST13"
+  launch "$H9" "$shell"
+  assert_contains "$out" "ANTHROPIC_MODEL=
+" "13. $shell: a name the family does not list is ignored"
+  out="$(env -i HOME="$H9" PATH="$PATH" ANTHROPIC_MODEL=claude-opus-5-6 "$shell" -c "$LAUNCH_SCRIPT" launcher 2>&1)"
+  assert_contains "$out" "ANTHROPIC_MODEL=
+" "13. $shell: an ANTHROPIC_MODEL inherited from another session is dropped"
+done
 
 assert_done
