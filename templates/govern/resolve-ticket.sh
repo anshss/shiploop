@@ -11,7 +11,9 @@
 #   <N>          the ticket number.
 #   --no-merge   skip the CI-await + merge steps for a PR the OPERATOR already merged (or
 #                deliberately left open) by hand — go straight to landing.
-#   stdin        optional when governor/reports/<N>.json exists (stdin wins when given). The worker's JSON report, the EXACT shape land-resolution.sh consumes:
+#   stdin        optional when governor/reports/<N>.json exists (stdin wins when given). A stdin that
+#                sends nothing for GOVERN_RESOLVE_STDIN_WAIT_S seconds (default 10) counts as not given.
+#                The worker's JSON report, the EXACT shape land-resolution.sh consumes:
 #                .prs[] (a legacy .pr is still read), .status, .lessonPatch, .newTickets[], .validation.*
 #                Accepted `.pr` shapes (an ambiguous contract once let a present-but-
 #                unparseable `.pr` silently land as "no PR", deleting a queue block with the PR
@@ -144,7 +146,19 @@ done
 REPORT_FILE="$GOVERNOR_DIR/reports/$N.json"
 REPORT_SHAPE='{ status, prs: [{ repo, number, url }], validation, newTickets[] }'
 report=""
-if [[ ! -t 0 ]]; then report="$(cat)"; fi
+# An agent's shell can hand the script a stdin that is open and never written or closed, so the FIRST
+# line gets a bounded wait. Once a line has arrived a writer is there, and the rest is read to its end.
+STDIN_WAIT_S="${GOVERN_RESOLVE_STDIN_WAIT_S:-10}"
+[[ "$STDIN_WAIT_S" =~ ^[1-9][0-9]*$ ]] || STDIN_WAIT_S=10
+if [[ ! -t 0 ]]; then
+  _first=""; _t0=$SECONDS
+  if IFS= read -r -t "$STDIN_WAIT_S" _first || [[ -n "$_first" ]]; then
+    report="$_first"$'\n'"$(cat)"
+    [[ -n "${report//[[:space:]]/}" ]] || report=""
+  elif (( SECONDS - _t0 >= STDIN_WAIT_S )); then
+    echo "resolve-ticket #$N: nothing arrived on stdin in ${STDIN_WAIT_S}s — looking for the saved report instead" >&2
+  fi
+fi
 report_src="stdin"
 if [[ -z "$report" && -s "$REPORT_FILE" ]]; then
   report="$(cat "$REPORT_FILE")"
