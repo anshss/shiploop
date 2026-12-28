@@ -138,6 +138,7 @@ it.
 | `GOVERN_SKIP_BASE_CHECK` | `0` (off) | `1` skips the base-branch CI refusal in `preflight-base-ci.sh` (the ticket being worked IS the fix for the red base) |
 | `GOVERN_BASE_BRANCH` | `main` | Branch name `preflight-base-ci.sh` treats as the base |
 | `GOVERN_RESOLVE_TICKET` | `1` (on) | Kill switch for `resolve-ticket.sh` entirely: `0` refuses to run before any landing |
+| `GOVERN_RESOLVE_STDIN_WAIT_S` | `10` | Seconds `resolve-ticket.sh` waits for the first line of a report on stdin before it uses `governor/reports/<N>.json`. An open stdin that never sends anything no longer blocks it |
 | `GOVERN_SESSION_RECONCILE` | `1` (on; off in thin) | Kill switch for the escalations component: the SessionStart reconcile hook (`templates/hooks/session-reconcile.sh`), and the escalations a gate files. `0` disables it |
 | `GOVERN_SEQ_PEEK` | unset | Read-only contract for `govern::next_ticket_number`: set to `1`, the allocator computes and prints the next number WITHOUT bumping `governor/.ticket-seq` (health probes must never mutate the operator's tree) |
 
