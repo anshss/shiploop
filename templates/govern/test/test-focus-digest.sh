@@ -76,7 +76,7 @@ assert_contains "$out" "Area: the signup flow" "a value on the line under its la
 assert_contains "$out" "and its emails" "a continuation line is kept"
 
 mkdir -p "$T/q"
-printf '# Tickets\n\n## #12 — open one\n\n**Severity:** Low\n' > "$T/q/tickets.md"
+printf '# Tickets\n\n## #12 - open one\n\n**Severity:** Low\n' > "$T/q/tickets.md"
 printf 'Area: x\nIn play: #12, #15 and PR #16, 3 in all\n' > "$T/q/focus.md"
 assert_contains "$(bash "$HOOK" "$T/q/focus.md")" "In play: #12, #15 (done) and PR #16, 3 in all" "a number gone from the queue is marked done; a PR and a count are not"
 printf 'Area: x\nIn play: 12, 15\n' > "$T/q/focus.md"

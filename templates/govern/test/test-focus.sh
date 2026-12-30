@@ -22,7 +22,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mk_ws_stub "$T"
 mkdir -p "$T/queue" "$T/governor"
-printf '# Tickets\n\n## #21 — still open\n\n**Severity:** Low\n' > "$T/queue/tickets.md"
+printf '# Tickets\n\n## #21 - still open\n\n**Severity:** Low\n' > "$T/queue/tickets.md"
 run_fs() { ( cd "$T" && GOVERN_WS_ROOT="$T" bash "$FS" "$@" ) 2>&1; }
 
 out="$(run_fs)"; rc=$?
