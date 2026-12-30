@@ -269,7 +269,7 @@ if [[ ${#vr_shas[@]} -gt 0 || -n "$vr_env" || -n "$vr_paths" || -n "$vr_proved" 
   vr_fields="date: $(date +%F)"$'\n'
   [[ -z "$vr_env" ]]    || vr_fields+="env: $vr_env"$'\n'
   [[ -z "$vr_proved" ]] || vr_fields+="proved: $vr_proved"$'\n'
-  for vr_sha in "${vr_shas[@]}"; do vr_fields+="sha: $vr_sha"$'\n'; done
+  for vr_sha in ${vr_shas[@]+"${vr_shas[@]}"}; do vr_fields+="sha: $vr_sha"$'\n'; done
   [[ -z "$vr_paths" ]]  || vr_fields+="paths: $vr_paths"$'\n'
 fi
 

@@ -238,4 +238,45 @@ command -v jq >/dev/null 2>&1 && {
 [ ! -e "$W9/.claude/agents" ] && printf 'ok   - 11. no .claude/agents/ in a fresh scaffold (the plugin serves the agents)\n' || \
   { printf 'FAIL - 11. a fresh scaffold installed .claude/agents/\n'; ASSERT_FAILS=$((ASSERT_FAILS+1)); }
 
+# ── 12. an edited workflow, skill, rule copy or stub is parked before it is replaced ────────
+W12="$ROOT/ws12"; mkdir -p "$W12"
+bash "$SCAFFOLD" --workspace-dir "$W12" --templates "$TEMPLATES" \
+  --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" \
+  --worktree-base "$W12.wt" --git-init --yes >"$ROOT/scaf-cfg-w12.log" 2>&1
+assert_eq "$?" "0" "12. fresh scaffold exits 0"
+[ ! -e "$W12/.shiploop/overrides-pending" ]; assert_eq "$?" "0" "12. a fresh scaffold parks nothing"
+wf="$(cd "$TEMPLATES/workflows" && ls *.js | sed -n 1p)"
+sk="$(cd "$TEMPLATES/skills" && ls | sed -n 1p)"
+rl="$(cd "$TEMPLATES/rules" && ls *.md | sed -n 1p)"
+printf '// MY-WORKFLOW-EDIT\n' >> "$W12/.claude/workflows/$wf"
+printf 'MY-SKILL-EDIT\n' >> "$W12/.claude/skills/$sk/SKILL.md"
+printf 'MY-RULE-EDIT\n' >> "$W12/.claude/rules/$rl"
+printf '# MY-STUB-EDIT\n' >> "$W12/.githooks/pre-push"
+bash "$SCAFFOLD" --workspace-dir "$W12" --templates "$TEMPLATES" --component config-merge --yes >>"$ROOT/scaf-cfg-w12.log" 2>&1
+assert_eq "$?" "0" "12. config-merge exits 0"
+P="$W12/.shiploop/overrides-pending"
+for pair in "workflows/$wf|.claude/workflows/$wf|MY-WORKFLOW-EDIT" "skills/$sk/SKILL.md|.claude/skills/$sk/SKILL.md|MY-SKILL-EDIT" \
+            "rules/$rl|.claude/rules/$rl|MY-RULE-EDIT" "githooks/pre-push|.githooks/pre-push|MY-STUB-EDIT"; do
+  rel="${pair%%|*}"; rest="${pair#*|}"; live="${rest%%|*}"; mark="${rest#*|}"
+  assert_contains "$(cat "$P/$rel" 2>/dev/null)" "$mark" "12. $live: the edited copy is parked"
+  assert_contains "$(cat "$P/$rel.diff" 2>/dev/null)" "+" "12. $live: ...with its diff"
+  assert_contains "$(cat "$P/$rel.diff" 2>/dev/null)" "$mark" "12. $live: ...which shows the edit"
+  assert_not_contains "$(cat "$W12/$live")" "$mark" "12. $live: the plugin's copy replaces it"
+done
+# A different copy already parked there: neither is overwritten.
+printf '// SECOND-EDIT\n' >> "$W12/.claude/workflows/$wf"
+bash "$SCAFFOLD" --workspace-dir "$W12" --templates "$TEMPLATES" --component config-merge --yes >"$ROOT/scaf-cfg-w12b.log" 2>&1
+assert_contains "$(cat "$W12/.claude/workflows/$wf")" "SECOND-EDIT" "12. a second edit with the parked path taken stays in place"
+assert_contains "$(cat "$P/workflows/$wf")" "MY-WORKFLOW-EDIT" "12. ...and the earlier parked copy is untouched"
+assert_contains "$(cat "$ROOT/scaf-cfg-w12b.log")" "already holds another copy" "12. ...and the run says so"
+
+# ── 13. SHIPLOOP_WORKTREE_HOME sets the scaffold's default worktree base ────
+W13="$ROOT/ws13"; mkdir -p "$W13"
+SHIPLOOP_WORKTREE_HOME="$ROOT/trees" bash "$SCAFFOLD" --workspace-dir "$W13" --templates "$TEMPLATES" \
+  --pm npm --org testorg --repos "alpha::echo alpha" --component workspace-sh --yes >"$ROOT/scaf-cfg-w13.log" 2>&1
+assert_contains "$(cat "$W13/scripts/lib/workspace.sh")" "$ROOT/trees/ws13.wt" "13. the default base is <home>/<workspace>.wt"
+SHIPLOOP_WORKTREE_HOME="$ROOT/trees" bash "$SCAFFOLD" --workspace-dir "$W13" --templates "$TEMPLATES" \
+  --pm npm --org testorg --repos "alpha::echo alpha" --worktree-base "$ROOT/explicit" --component workspace-sh --yes >>"$ROOT/scaf-cfg-w13.log" 2>&1
+assert_contains "$(cat "$W13/scripts/lib/workspace.sh")" "$ROOT/explicit" "13. an explicit --worktree-base wins"
+
 assert_done

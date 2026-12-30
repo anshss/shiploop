@@ -6,11 +6,17 @@
 #   (default) STAGE   — one operator-invoked run: move each OPEN eligible Low ticket out of tickets.md into
 #                       queue/tickets-externalize-review.md, then file/refresh ONE escalation
 #                       questionnaire (Kind: externalize-review) listing every staged ticket with
-#                       options approve-all | decide-later | move-back:<ids>. Files NO issue.
-#   --approve         — file EVERY staged ticket in the review queue as a public GitHub issue on
-#                       GOVERN_EXTERNALIZE_REPO, record it in queue/externalized.md, and remove it from
-#                       the review queue. Invoked by escalations-apply-answers.sh on the approve-all
-#                       disposition (with GOVERN_EXTERNALIZE_NO_COMMIT=1 so its step-5 commit publishes).
+#                       options approve-all | decide-later | move-back:<ids>. Files NO issue. The
+#                       questionnaire carries a `Tickets: <ids>` line: what the operator was shown.
+#   --approve [ids]   : file the listed staged tickets (`12,15`) as public GitHub issues on
+#                       GOVERN_EXTERNALIZE_REPO, record each in queue/externalized.md, and remove it from
+#                       the review queue. Without ids it takes the open questionnaire's `Tickets:` line,
+#                       and with no such line it is a usage error (exit 2). A ticket staged after the
+#                       questionnaire waits for the next one. Invoked by escalations-apply-answers.sh on
+#                       the approve-all disposition (with GOVERN_EXTERNALIZE_NO_COMMIT=1 so its step-5
+#                       commit publishes).
+#   --question-ids [N]: print the `Tickets:` ids of the open questionnaire (anchored at #N when given),
+#                       or nothing. Read-only.
 #   --move-back <ids> — return the listed tickets from the review queue to tickets.md, each stamped
 #                       `**Externalize:** never` so govern::externalize_candidates permanently excludes
 #                       them (they never re-stage). Invoked on the move-back disposition. The rest stay
@@ -40,23 +46,55 @@
 # success from the URL alone: it captures create stderr and, on a label-permission rejection, emits a
 # distinct WARN ("filed but labels REJECTED") instead of a silent `filed` success.
 #
-# Usage: externalize-low-tickets.sh [--dry] [--approve | --move-back "<id ...>"]
+# Usage: externalize-low-tickets.sh [--dry] [--approve [<id,id,...>] | --move-back "<id ...>" | --question-ids [<N>]]
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; source "$DIR/lib/common.sh"
 
 DRY=0
 OP="stage"
 MOVEBACK_IDS=""
+APPROVE_IDS=""
+QUESTION_ANCHOR=""
+usage_die() { printf 'externalize-low-tickets: %s\n' "$1" >&2; exit 2; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry)       DRY=1 ;;
-    --approve)   OP="approve" ;;
+    --approve)
+      OP="approve"
+      if [[ $# -gt 1 && "$2" != --* ]]; then
+        [[ "$2" =~ ^[0-9]+([,\ ]+[0-9]+)*$ ]] || usage_die "--approve takes ticket ids like 12,15, got '$2'"
+        APPROVE_IDS="$2"; shift
+      fi ;;
+    --question-ids)
+      OP="question-ids"
+      if [[ $# -gt 1 && "$2" =~ ^[0-9]+$ ]]; then QUESTION_ANCHOR="$2"; shift; fi ;;
     --move-back) OP="move-back"; MOVEBACK_IDS="${2:-}"; shift ;;
     *) : ;;   # ignore unknown args (forward-compat)
   esac
   shift
 done
 [[ "${MODE:-}" == "dry" || "${GOVERN_ECHO:-0}" == "1" ]] && DRY=1
+
+# The `Tickets:` line of the first open externalize-review questionnaire (of #<anchor> when given).
+# Only that line: ticket titles in the prose can carry their own `#N` references.
+question_ids() { # [anchor]
+  [[ -f "$ESCALATIONS_FILE" ]] || return 0
+  awk -v want="${1:-}" '
+    function emit() { if (mine && kind && ids != "") { print ids; done = 1; exit } mine = 0; kind = 0; ids = "" }
+    /^## / { emit(); open = ($0 ~ /^## Open/); next }
+    open && /^### +#[0-9]+ +[^ ]/ {
+      emit(); n = $0; sub(/^### +#/, "", n); sub(/[^0-9].*/, "", n); mine = (want == "" || n == want); next
+    }
+    mine && /^- \*\*Kind:\*\* +externalize-review *$/ { kind = 1 }
+    mine && ids == "" && /^Tickets: [0-9][0-9, ]*$/ { ids = substr($0, 10) }
+    END { if (!done) emit() }
+  ' "$ESCALATIONS_FILE"
+}
+
+if [[ "$OP" == "question-ids" ]]; then
+  question_ids "$QUESTION_ANCHOR"
+  exit 0
+fi
 
 # Defense in depth — the caller gates on this too, but never auto-publish if the lane is off.
 if [[ "${GOVERN_EXTERNALIZE_LANE:-1}" != "1" ]]; then
@@ -237,8 +275,9 @@ do_stage() {
     return 0
   fi
   # Build the ticket list "#N — Title" for the question body.
-  local listing anchor
+  local listing anchor id_list
   anchor="${staged[0]}"
+  id_list="$(IFS=,; printf '%s' "${staged[*]}")"
   listing="$(for sn in "${staged[@]}"; do
     printf '#%s — %s; ' "$sn" "$(govern::ticket_title "$sn" "$EXTERNALIZE_REVIEW_FILE")"
   done)"
@@ -250,7 +289,7 @@ do_stage() {
     "$anchor" \
     "Externalization review — ${#staged[@]} Low ${GOVERN_EXTERNALIZE_SUBREPO:-oss} ticket(s) staged for public issues" \
     "The externalization lane staged ${#staged[@]} Low-severity \`${GOVERN_EXTERNALIZE_SUBREPO:-oss}\` ticket(s) into \`queue/tickets-externalize-review.md\`. They are NOT filed as public issues yet — the governor never auto-publishes; it needs ONE approval." \
-    "File these as public \`good first issue\` GitHub issues on \`$repo\`? Staged: ${listing%%; }" \
+    "File these as public \`good first issue\` GitHub issues on \`$repo\`? Staged: ${listing%%; }"$'\n'"Tickets: $id_list" \
     "approve-all (file ALL staged as public issues) · decide-later (leave staged, re-ask next run) · move-back:<ids> (return the listed tickets to tickets.md and NEVER externalize them; the rest stay staged)" \
     "externalize-review" \
     "operator: approve-all | decide-later | move-back:<ids>"
@@ -258,15 +297,14 @@ do_stage() {
 }
 
 # ════════════════════════════════════════════════════════════════════════════
-# APPROVE — file every staged ticket in the review queue as a public issue, ledger + de-block it.
+# APPROVE: file the approved staged tickets as public issues, ledger + de-block each.
 # ════════════════════════════════════════════════════════════════════════════
 do_approve() {
   local ids=() N filed=0 healed=0 skipped=0 failed=0 label_rejected=0
-  while IFS= read -r N; do [[ -n "$N" ]] && ids+=("$N"); done < <(block_ids "$EXTERNALIZE_REVIEW_FILE")
-  if [[ "${#ids[@]}" -eq 0 ]]; then
-    govern::log "externalization approve: review queue empty — nothing to file"
-    return 0
-  fi
+  local approved="$APPROVE_IDS"
+  [[ -n "$approved" ]] || approved="$(question_ids)"
+  [[ -n "$approved" ]] || usage_die "--approve needs ticket ids (--approve 12,15): no open externalize-review question lists any. Staged now: $(block_ids "$EXTERNALIZE_REVIEW_FILE" 2>/dev/null | paste -sd, -)"
+  while IFS= read -r N; do [[ -n "$N" ]] && ids+=("$N"); done < <(tr ', ' '\n\n' <<<"$approved" | awk 'NF && !seen[$0]++')
   for N in "${ids[@]}"; do
     local title body
     govern::ticket_exists "$N" "$EXTERNALIZE_REVIEW_FILE" || continue

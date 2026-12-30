@@ -171,4 +171,58 @@ assert_eq "$(awk '/^## Open/{f=1} /^## Resolved/{f=0} f' "$TC/governor/escalatio
 env "${ENVC[@]}" bash "$STAGE" >/dev/null 2>&1
 assert_eq "$(awk '/^## Open/{f=1} /^## Resolved/{f=0} f' "$TC/governor/escalations.md" | grep -cF '**Kind:** externalize-review')" "1" "C: decide-later re-nudges with exactly ONE fresh questionnaire (no duplicate)"
 
+
+# ══════════════════════════ Scenario D: approval covers only what the question listed ═════════════
+TD="$(mktemp -d)"; trap 'rm -rf "$TA" "$TB" "$TC" "$TD"' EXIT
+mkdir -p "$TD/queue" "$TD/governor" 2>/dev/null || true
+setup_sandbox "$TD"; ENVD=("${ENVV[@]}")
+two_foo_tickets "$TD"
+# A title carrying another ticket's number must not widen the approval.
+sed 's/low foo beta/low foo beta, not #30/' "$TD/queue/tickets.md" > "$TD/t.tmp" && mv "$TD/t.tmp" "$TD/queue/tickets.md"
+commit_fixtures "$TD"
+env "${ENVD[@]}" bash "$STAGE" >/dev/null 2>&1
+assert_contains "$(cat "$TD/governor/escalations.md")" $'\nTickets: 10,11\n' "D: the question stores the listed ids on their own line"
+# A ticket becomes eligible and is staged after the question was asked.
+printf '## #30 — low foo gamma\n\n**Severity:** Low — minor.\n**Where:** `foo` sub-repo — `foo/g.py`\n**Observed:** small g.\n---\n' >> "$TD/queue/tickets.md"
+commit_fixtures "$TD"
+env "${ENVD[@]}" bash "$STAGE" >/dev/null 2>&1
+assert_eq "$(grep -cE '^## #30 ' "$TD/queue/tickets-externalize-review.md")" "1" "D: the later ticket is staged"
+record_answer "$TD/governor/escalations.md" 10 "approve-all" "approve-all"
+env "${ENVD[@]}" bash "$APPLY" >/dev/null 2>&1
+assert_eq "$(wc -l < "$GH_COUNT" | tr -d ' ')" "1" "D: only the clean listed ticket is filed (#11's title is leak-guarded)"
+assert_not_contains "$(cat "$GH_CALLS")" "low foo gamma" "D: a ticket added after the question is not filed"
+assert_eq "$(grep -cE '^## #30 ' "$TD/queue/tickets-externalize-review.md")" "1" "D: it stays staged"
+commit_fixtures "$TD"
+env "${ENVD[@]}" bash "$STAGE" >/dev/null 2>&1
+assert_contains "$(awk '/^## Open/{f=1} /^## Resolved/{f=0} f' "$TD/governor/escalations.md")" "Tickets: 11,30" "D: the next question lists it"
+
+# --approve with no ids takes the open question; with none open it is a usage error.
+: > "$GH_CALLS"; : > "$GH_COUNT"
+printf '# Escalations\n\n## Open\n\n## Resolved\n' > "$TD/governor/escalations.md"
+rc=0; out="$(env "${ENVD[@]}" bash "$STAGE" --approve 2>&1)" || rc=$?
+assert_eq "$rc" "2" "D: --approve without ids and no open question is a usage error"
+assert_contains "$out" "needs ticket ids" "D: ...saying what to pass"
+assert_eq "$(wc -l < "$GH_COUNT" | tr -d ' ')" "0" "D: ...and files nothing"
+rc=0; env "${ENVD[@]}" bash "$STAGE" --approve "30x" >/dev/null 2>&1 || rc=$?
+assert_eq "$rc" "2" "D: a malformed id list is a usage error"
+env "${ENVD[@]}" bash "$STAGE" --approve 30 >/dev/null 2>&1
+assert_eq "$(wc -l < "$GH_COUNT" | tr -d ' ')" "1" "D: explicit ids file exactly those"
+assert_contains "$(cat "$GH_CALLS")" "low foo gamma" "D: ...the named one"
+
+# A question with no Tickets line approves nothing and closes, so it gets asked again.
+TE="$(mktemp -d)"; trap 'rm -rf "$TA" "$TB" "$TC" "$TD" "$TE"' EXIT
+mkdir -p "$TE/queue" "$TE/governor" 2>/dev/null || true
+setup_sandbox "$TE"; ENVE=("${ENVV[@]}")
+two_foo_tickets "$TE"
+commit_fixtures "$TE"
+env "${ENVE[@]}" bash "$STAGE" >/dev/null 2>&1
+grep -v '^Tickets: ' "$TE/governor/escalations.md" > "$TE/e.tmp" && mv "$TE/e.tmp" "$TE/governor/escalations.md"
+commit_fixtures "$TE"
+record_answer "$TE/governor/escalations.md" 10 "approve-all" "approve-all"
+env "${ENVE[@]}" bash "$APPLY" >/dev/null 2>&1
+assert_eq "$(wc -l < "$GH_COUNT" | tr -d ' ')" "0" "E: no listed ids, nothing filed"
+assert_contains "$(awk '/^## Resolved/{f=1} f' "$TE/governor/escalations.md")" "### #10" "E: the list-less question is closed"
+env "${ENVE[@]}" bash "$STAGE" >/dev/null 2>&1
+assert_contains "$(cat "$TE/governor/escalations.md")" "Tickets: 10,11" "E: and asked again with the list"
+
 assert_done

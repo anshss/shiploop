@@ -292,7 +292,7 @@ workspace_name() {
 # which never passes --worktree-base and never re-runs the interview. Priority: an explicit
 # --worktree-base flag > the value already written into the workspace's OWN
 # scripts/lib/workspace.sh (the only place an existing fleet's answer still lives) > the same
-# $WORKSPACE_DIR/.wt default component_workspace_sh would write on a truly fresh scaffold.
+# default_worktree_base that component_workspace_sh would write on a truly fresh scaffold.
 resolve_worktree_base() {
   if [ -n "$WORKTREE_BASE" ]; then printf '%s\n' "$WORKTREE_BASE"; return 0; fi
   if [ -f scripts/lib/workspace.sh ]; then
@@ -300,7 +300,17 @@ resolve_worktree_base() {
     v="$(. scripts/lib/workspace.sh >/dev/null 2>&1 || exit 0; printf '%s' "${WORKTREE_BASE:-}")"
     case "$v" in ''|*__*__*) ;; *) printf '%s\n' "$v"; return 0 ;; esac
   fi
-  printf '%s\n' "$WORKSPACE_DIR/.wt"
+  default_worktree_base
+}
+
+# default_worktree_base: `.wt/` under the workspace root, or
+# $SHIPLOOP_WORKTREE_HOME/<workspace folder>.wt when that is set.
+default_worktree_base() {
+  if [ -n "${SHIPLOOP_WORKTREE_HOME:-}" ]; then
+    printf '%s\n' "${SHIPLOOP_WORKTREE_HOME%/}/$(basename "$WORKSPACE_DIR").wt"
+  else
+    printf '%s\n' "$WORKSPACE_DIR/.wt"
+  fi
 }
 
 # wt_base_outside_root — true (0) when <wt_base> is NOT the workspace root or under it.
@@ -360,7 +370,7 @@ component_workspace_sh() {
   # is covered by the workspace's own working-directory grant with no trust step. $WORKSPACE_DIR
   # is already resolved absolute (line ~137), so this is safe to embed directly, unlike the old
   # sibling default it replaces.
-  local wt_base="${WORKTREE_BASE:-$WORKSPACE_DIR/.wt}"
+  local wt_base="${WORKTREE_BASE:-$(default_worktree_base)}"
   local meta_name; meta_name="$(workspace_name)"
   local org; org="$(github_org)"
   local rung; rung="$(autonomy_rung)"
@@ -474,8 +484,31 @@ githooks_keep_pre_commit() {
   return 0
 }
 
+# park_edit <installed> <rel> <shipped>: before a copy that differs from the plugin's is replaced,
+# keep it at .shiploop/overrides-pending/<rel> (nothing serves that folder), its diff beside it.
+# No record of earlier shipped versions exists for these files, so any difference counts as an edit.
+# Returns 1 when it cannot be kept (a different copy is already parked there, or the write failed):
+# the caller then leaves the installed file alone.
+park_edit() {
+  local inst="$1" rel="$2" shipped="$3"
+  local dest=".shiploop/overrides-pending/$rel"
+  [ -f "$inst" ] || return 0
+  cmp -s "$inst" "$shipped" && return 0
+  if [ -e "$dest" ] && ! cmp -s "$inst" "$dest"; then
+    warn "$inst differs from the plugin's and $dest already holds another copy: left as-is. Move or delete the parked copy, then re-run."
+    return 1
+  fi
+  if ! { mkdir -p "$(dirname "$dest")" && cp -p "$inst" "$dest"; }; then
+    warn "could not park $inst at $dest: left as-is"
+    return 1
+  fi
+  diff -u -L "plugin/$rel" -L "$inst" "$shipped" "$inst" > "$dest.diff" || true
+  info "parked $inst at $dest (diff: $dest.diff) before replacing it"
+  return 0
+}
+
 # component_githooks: the one-line .githooks stubs, and core.hooksPath. A stub that differs from
-# the current one is rewritten: it holds nothing but the call.
+# the current one is parked, then rewritten.
 component_githooks() {
   log "component: git hooks (.githooks stubs that run the plugin's hooks)"
   mkdir -p .githooks
@@ -489,7 +522,8 @@ component_githooks() {
     fi
     githook_stub "$h" > ".githooks/$h.tmp"
     if cmp -s ".githooks/$h.tmp" ".githooks/$h"; then rm -f ".githooks/$h.tmp"
-    else mv ".githooks/$h.tmp" ".githooks/$h"; fi
+    elif park_edit ".githooks/$h" "githooks/$h" ".githooks/$h.tmp"; then mv ".githooks/$h.tmp" ".githooks/$h"
+    else rm -f ".githooks/$h.tmp"; fi
     chmod +x ".githooks/$h"
   done
   # Activate hooks in the harness root (idempotent).
@@ -513,7 +547,13 @@ component_workflows() {
   log "component: workflows + skill (model-tiered .claude/workflows/ + .claude/skills/deep-research-tiered/)"
   if [ -d "$T/workflows" ]; then
     mkdir -p .claude/workflows
-    cp "$T"/workflows/*.js .claude/workflows/ 2>/dev/null || true
+    local wf wfname
+    for wf in "$T"/workflows/*.js; do
+      [ -f "$wf" ] || continue
+      wfname="$(basename "$wf")"
+      park_edit ".claude/workflows/$wfname" "workflows/$wfname" "$wf" || continue
+      cp "$wf" ".claude/workflows/$wfname"
+    done
     info "installed .claude/workflows/"
   else
     info "no workflow templates present — skipping"
@@ -523,8 +563,10 @@ component_workflows() {
     for skdir in "$T"/skills/*/; do
       [ -d "$skdir" ] || continue
       local skname; skname="$(basename "$skdir")"
+      [ -f "$skdir/SKILL.md" ] || continue
       mkdir -p ".claude/skills/$skname"
-      cp "$skdir"/SKILL.md ".claude/skills/$skname/SKILL.md" 2>/dev/null || true
+      park_edit ".claude/skills/$skname/SKILL.md" "skills/$skname/SKILL.md" "${skdir%/}/SKILL.md" || continue
+      cp "$skdir/SKILL.md" ".claude/skills/$skname/SKILL.md"
     done
     info "installed .claude/skills/"
   fi
@@ -533,8 +575,8 @@ component_workflows() {
 # component_rules: the native path-scoped rules (templates/rules/shiploop-*.md) a thin install uses
 # in place of the rules-on-touch hook's path packs. Claude Code loads a .claude/rules/*.md file whose
 # `paths:` frontmatter matches a file a session reads, writes or edits. The files are copies, kept
-# identical to the plugin's on every run: they belong to shiploop (a workspace's own rules go in
-# other files), and a symlink to the plugin would not load (a rule linked from outside the project
+# identical to the plugin's on every run (an edited one is parked first): they belong to shiploop (a
+# workspace's own rules go in other files), and a symlink to the plugin would not load (a rule linked from outside the project
 # loads only when it has no `paths:`). A full workspace gets none: rules-on-touch delivers the same
 # packs there, and leaves any pack whose native copy exists to Claude Code.
 component_rules() {
@@ -549,6 +591,7 @@ component_rules() {
     [ -f "$f" ] || continue
     b="$(basename "$f")"
     cmp -s "$f" ".claude/rules/$b" && continue
+    park_edit ".claude/rules/$b" "rules/$b" "$f" || continue
     cp "$f" ".claude/rules/$b"
     info "wrote .claude/rules/$b"
   done

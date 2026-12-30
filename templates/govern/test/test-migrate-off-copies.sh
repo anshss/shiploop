@@ -212,4 +212,24 @@ if old="$(git -C "$HUB" show v1.20.56:templates/lib/hub-resolve.sh 2>/dev/null)"
   assert_contains "$plan" "park    scripts/lib/hub-resolve.sh" "10. an edited resolver still parks"
 fi
 
+# ── 11. a copy that cannot be parked stays exactly as it is ──────────────────────────────────
+C="$ROOT/conflict"; scaffold_ws "$C"
+mkdir -p "$C/scripts/govern" "$C/.shiploop/overrides-pending/githooks" "$C/.shiploop/overrides-pending/govern"
+{ cat "$T/githooks/pre-commit"; printf '# MY-CUSTOM-HOOK-LINE\n'; } > "$C/.githooks/pre-commit"
+{ cat "$T/govern/status.sh"; printf '# MY-CUSTOM-SCRIPT-LINE\n'; } > "$C/scripts/govern/status.sh"
+echo "an earlier parked copy" > "$C/.shiploop/overrides-pending/githooks/pre-commit"
+echo "an earlier parked copy" > "$C/.shiploop/overrides-pending/govern/status.sh"
+jq '.scripts["govern:status"] = "bash scripts/govern/status.sh"' "$C/package.json" > "$ROOT/c.json" && mv "$ROOT/c.json" "$C/package.json"
+jq --arg ws "$C" '.hooks = {SessionStart: [{hooks: [{type: "command", command: ("bash " + $ws + "/scripts/learnings-digest.sh")}]}]}' \
+  "$C/.claude/settings.json" > "$ROOT/cs.json" && mv "$ROOT/cs.json" "$C/.claude/settings.json"
+plan="$(bash "$MIGRATE" --workspace-dir "$C" --dry-run 2>&1)"
+assert_contains "$plan" "conflict  .githooks/pre-commit" "11. the dry run names the conflict"
+assert_not_contains "$plan" "stub    .githooks/pre-commit" "11. ...and plans no stub over it"
+assert_contains "$plan" "SessionStart [-]  scripts/learnings-digest.sh" "11. an empty matcher keeps the columns of the table"
+bash "$MIGRATE" --workspace-dir "$C" >/dev/null 2>&1
+assert_eq "$?" "0" "11. the run exits 0"
+assert_contains "$(cat "$C/.githooks/pre-commit")" "MY-CUSTOM-HOOK-LINE" "11. the edited hook in conflict keeps its custom line"
+assert_contains "$(cat "$C/scripts/govern/status.sh")" "MY-CUSTOM-SCRIPT-LINE" "11. the edited script in conflict stays"
+assert_eq "$(jq -r '.scripts["govern:status"]' "$C/package.json")" "bash scripts/govern/status.sh" "11. ...and keeps its npm key"
+
 assert_done

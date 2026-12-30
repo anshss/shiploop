@@ -112,7 +112,7 @@ being off means no hook or seed points at it.
 
 The monitor is deliberately stingy: every line it prints costs context in the very session shiploop
 exists to keep cheap. It dedupes repeated states, caps itself at 6 lines/minute
-(`GOVERN_MONITOR_MAX_PER_MIN`), attaches at the *end* of the log so history is never replayed, and
+(`GOVERN_MONITOR_MAX_PER_MIN`, with everything over it in one poll joined into one line that names each subagent), attaches at the *end* of the log so history is never replayed, and
 prints nothing at all when there is no fleet. It polls every `GOVERN_MONITOR_POLL_S` seconds
 (default 15) and holds a state for `GOVERN_MONITOR_DEDUPE_S` seconds (default 120) before repeating
 it.
@@ -160,7 +160,8 @@ it.
 
 | Knob | Default | Turns on |
 |---|---|---|
-| `WORKTREE_BASE` | `.wt/` under the workspace root (the scaffold writes the absolute sibling path; a sibling base needs the workspace trusted once — `doctor` says so) | Where worktrees live: `$WORKTREE_BASE/<slug>/`, one per slot, so editor file-watchers and the workspace's own directory grant see them |
+| `WORKTREE_BASE` | `.wt/` under the workspace root (`$SHIPLOOP_WORKTREE_HOME/<workspace folder>.wt` when that is set at setup); the scaffold writes the absolute path | Where worktrees live: `$WORKTREE_BASE/<slug>/`, one per slot. A base outside the workspace root needs the workspace trusted once (`doctor` says so) |
+| `SHIPLOOP_WORKTREE_HOME` | unset | An environment variable, not a `workspace.sh` knob: one folder for every workspace's worktrees. Set when setup or a scaffold runs, it makes the default worktree base `<home>/<workspace folder>.wt`. An explicit `--worktree-base`, or the base already in `workspace.sh`, wins |
 | `WORKTREE_DRIFT_GUARD` | `0` (off) | `worktree/new.sh` drift self-heal: with `1`, each freshly created worktree is compared against `origin/main`. A reused branch that is merely behind is fast-forwarded; one with real diverged commits refuses creation (exit 5) instead of surfacing as conflicts at PR time. Off by default because it mutates a fresh checkout and can refuse creation |
 | `STACK_KILL_NAMES` | `node tsx npm npx next go air esbuild vite` | The command allowlist `worktree/rm.sh`'s cwd-scoped kill pass may kill inside a worktree being removed (a process dies only when its cwd sits under that worktree). The port pass cannot see a watcher child that stopped listening, and once the directory is gone the cwd string is the only identification left. Override to add your own stack's binaries; keep the operator's shell and editor out of the list |
 | `WT_MAX_SLOT` | `99` | Highest allocatable worktree slot (`worktree/lib/registry.sh`). Each slot owns a `SLOT_PORT_STEP` (10)-wide port band, so the stock ceiling covers ports up to base+990 and raising it only widens the port space; it never overlaps an existing slot. Raise it only when the workspace genuinely runs that many concurrent worktrees |
