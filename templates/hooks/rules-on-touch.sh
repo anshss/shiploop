@@ -32,16 +32,19 @@
 #   this hook fires for every caller. That is the point, not an oversight.
 #
 # Cost shape
-#   Silent unless a trigger matches, and each pack fires at most ONCE per
-#   session (per-pack stamp, not one shared counter, because a shared counter would let
-#   an early pack starve every later one). Never blocks: advisory
+#   Silent unless a trigger matches, and each pack fires at most ONCE per agent:
+#   the session itself and every subagent in it each have their own context, so each
+#   gets the pack on its own first touch (per-pack stamp, not one shared counter, because
+#   a shared counter would let an early pack starve every later one). After a compaction
+#   rules-rearm.sh removes the session's own stamps, since the text went with the old
+#   context. Stamps live in the session's state dir, which SessionEnd removes. Never blocks: advisory
 #   additionalContext only, and the script always exits 0.
 #
 # Kill switches
 #   GOVERN_RULES_ON_TOUCH=0        disable the whole hook
 #   GOVERN_RULES_ON_TOUCH_PACKS=   comma-list to restrict to named packs (debug/test)
 #   GOVERN_RULES_MAX_PACKS=        per-call cap (default 2)
-#   GOVERN_RULES_STATE_DIR=        override the per-session stamp dir (tests)
+#   GOVERN_RULES_STATE_DIR=        where the stamps go instead of the session's state dir (tests)
 #   GOVERN_RULES_LOCAL=            path to this workspace's own pack extension
 #                                  (default scripts/rules-on-touch.local.sh beside this file)
 #
@@ -77,23 +80,27 @@ payload="$(cat 2>/dev/null || true)"
 [ -n "$payload" ] || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0
 
-# action_segments, the parser for what a Bash command runs, lives in lib/session-state.sh: beside
-# hooks/ in the plugin, in the lib/ next to this file in a workspace's scripts/.
+# action_segments, the parser for what a Bash command runs, and the helpers for the agent id and the
+# state dir live in lib/session-state.sh: beside hooks/ in the plugin, in the lib/ next to this file in a workspace's scripts/.
 SHIPLOOP_ACTIONS_PY=""
 _rot_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/session-state.sh
 . "$_rot_lib/../lib/session-state.sh" 2>/dev/null || . "$_rot_lib/lib/session-state.sh" 2>/dev/null || true
 
-# One python3 pass, one field per line (macOS bash 3.2: no mapfile). The text of every command that
-# runs is joined with a unit separator and matched by the action packs.
+# One python3 pass, one field per line (macOS bash 3.2: no mapfile). Every command that runs, with its
+# quoted text blanked, is joined with a unit separator and matched by the action packs: a commit
+# message or a PR title that mentions `gh pr` is not a `gh pr` call. `cat > <file>` keeps its text,
+# because all it can quote is the name of the file it writes.
 {
   IFS= read -r tool_name
   IFS= read -r session_id
   IFS= read -r file_path
   IFS= read -r command
   IFS= read -r action_probe
+  IFS= read -r agent_id
+  IFS= read -r transcript_path
 } < <(printf '%s' "$payload" | python3 -c "$SHIPLOOP_ACTIONS_PY"'
-import sys, json
+import sys, json, re
 try:
     d = json.load(sys.stdin)
 except Exception:
@@ -104,12 +111,14 @@ def g(k):
     return "" if v is None else str(v)
 
 cmd = g("command")
-acts = [t for t, _ in action_segments(cmd)] if d.get("tool_name") == "Bash" else []
-for f in (d.get("tool_name") or "", d.get("session_id") or "", g("file_path"), cmd, "\x1f".join(acts)):
+acts = [t if re.match(r"cat\s*>", m) else m for t, m in action_segments(cmd)] if d.get("tool_name") == "Bash" else []
+for f in (d.get("tool_name") or "", d.get("session_id") or "", g("file_path"), cmd, "\x1f".join(acts),
+          d.get("agent_id") or "", d.get("transcript_path") or ""):
     print(f.replace("\t", " ").replace("\n", " "))
 ' 2>/dev/null)
 tool_name="${tool_name:-}"; session_id="${session_id:-}"
 file_path="${file_path:-}"; command="${command:-}"; action_probe="${action_probe:-}"
+agent_id="${agent_id:-}"; transcript_path="${transcript_path:-}"
 [ -n "$tool_name" ] || exit 0
 
 # The text a pack matches against: a file path for Write/Edit, the command for Bash.
@@ -225,10 +234,15 @@ if [ -n "${GOVERN_RULES_ON_TOUCH_PACKS:-}" ]; then
   [ -n "$matched" ] || exit 0
 fi
 
-# ── per-pack once-per-session gate ──────────────────────────────────────────
+# ── per-pack once-per-agent gate ────────────────────────────────────────────
+# The `@` between the name's parts is a character no sanitized id holds, so rules-rearm.sh can match
+# one agent's stamps without matching another's.
 session_id="$(printf '%s' "$session_id" | tr -c 'A-Za-z0-9._-' '_')"
 [ -n "$session_id" ] || session_id="nosession"
-state_dir="${GOVERN_RULES_STATE_DIR:-${TMPDIR:-/tmp}}"
+agent="$(govern::hook_agent_id "$agent_id" "$transcript_path" 2>/dev/null)"
+[ -n "$agent" ] || agent="main"
+state_dir="${GOVERN_RULES_STATE_DIR:-$(session_state_dir "$session_id" 2>/dev/null)}"
+[ -n "$state_dir" ] || state_dir="${TMPDIR:-/tmp}"
 mkdir -p "$state_dir" 2>/dev/null || true
 
 # Per-call cap. A single tool call that trips several triggers must not dump the
@@ -239,7 +253,7 @@ MAX_PACKS_PER_CALL="${GOVERN_RULES_MAX_PACKS:-2}"
 fire=""; n_fired=0
 for p in $(printf '%s' "$matched" | tr '|' ' '); do
   [ "$n_fired" -ge "$MAX_PACKS_PER_CALL" ] 2>/dev/null && break
-  stamp="${state_dir}/shiploop-rules-on-touch-${session_id}-${p}"
+  stamp="${state_dir}/shiploop-rules-on-touch-${session_id}@${agent}@${p}"
   [ -f "$stamp" ] && continue
   : > "$stamp" 2>/dev/null || true
   fire="${fire}${fire:+ }$p"; n_fired=$((n_fired+1))
@@ -288,7 +302,7 @@ EOF
 ;;
     govern) cat <<'EOF'
 [RULES/govern] Editing a governor script:
-- **Never add a new `claude` flag to the dispatch path unguarded.** Gate it on a CACHED `--help` probe, never on a version compare (a version reports what shipped, not what this binary supports), give it an env kill switch, and expose a `_GOVERN_<X>_SUPPORTED` pre-seed seam so tests can skip the probe. An unbounded probe on the dispatch path is also a hang risk: bound it.
+- **Never add a new `claude` flag to the dispatch path unguarded.** Gate it on a CACHED parse probe: run `claude -p <flag> <value> </dev/null` once and read the error (`--help` leaves hidden flags out, and a version compare reports what shipped, not what this binary supports). Give it an env kill switch, and expose a `_GOVERN_<X>_SUPPORTED` pre-seed seam so tests can skip the probe. An unbounded probe on the dispatch path is also a hang risk: bound it.
 - **`local x` (declared, unset) + `$x` under `set -u` is "unbound variable", and if it dies inside a `$(...)` feeding an assignment the WHOLE script exits silently.** Pre-initialize every flag-like local (`local seen=""`).
 - **BSD `tr -s '[:space:]' ' '` EATS the trailing newline**, so a `while read` fed by such a stage runs its body ZERO times, silently. Trim with `sed -E 's/^[[:space:]]+|[[:space:]]+$//g'` instead.
 - **A governor script is served from the plugin: change it as an override, never in the plugin's copy.** Copy the plugin's file to `.shiploop/overrides/<path>` (its path under the plugin's templates/), edit it there (it is served from then on), and send it upstream with `/shiploop:push`. A plugin update replaces the plugin's copy, and a local-only fix silently forks the fleet.

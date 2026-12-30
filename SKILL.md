@@ -269,6 +269,8 @@ component is off.
   (under a model profile, print the family and its models, highest first) · `ability-habit.sh` (the
   first session after setup is asked to offer one repeated action as a script or skill) · optional
   project drift check.
+- **SessionStart (compact):** `rules-rearm.sh` (after a compaction the session gets the rules of
+  `rules-on-touch.sh` and `claudemd-on-touch.sh` again on its next touch; no switch).
 - **UserPromptSubmit:** `router-posture-reminder.sh` (prime delegate-heavy-work-to-a-child posture
   once per session) · `child-usage-line.sh` (a prompt carrying a `<task-notification>` from a
   background child gets its usage line).
@@ -278,13 +280,15 @@ component is off.
   tokens).
 - **PostToolUse (Bash|Edit|Write|MultiEdit):** `ability-habit.sh` (the same command run three times,
   or the same file edited six times, adds one `[ABILITY]` note per session; never blocks).
-- **PreToolUse (Read|Bash|Agent):** `router-posture-guard.sh`. Workers: it DENIES a worker spawning
-  another worker and prepares a worker spawn's packet (`SHIPLOOP_WORKERS=0` turns both off). Router
+- **PreToolUse (Read|Bash, and Agent with a longer timeout, since cutting a packet may create a
+  worktree):** `router-posture-guard.sh`. Workers: it DENIES a worker spawning another worker and
+  prepares a worker spawn's packet, naming a worker already live on the ticket and saying so when no
+  packet came out (`SHIPLOOP_WORKERS=0` turns both off). Router
   posture: it adds the fan-out count, the ticket-route line (`GOVERN_TICKET_ROUTE_GUARD=0`), and the
   verify-filter and inline-work advisories (`SHIPLOOP_ROUTER_POSTURE=0` silences them all).
 - **PreToolUse (Write|Edit|Bash):** `rules-on-touch.sh` (deliver the rule pack for the surface being
   touched, so a rule that only matters while editing a shell script is not resident in `CLAUDE.md`
-  for every session that never opens one; advisory only, at most 2 packs per call, kill switch
+  for every session that never opens one; advisory only, once per agent, at most 2 packs per call, kill switch
   `GOVERN_RULES_ON_TOUCH=0`). It deliberately fires in workers too: a worker loads the main checkout's root
   `CLAUDE.md`, not its worktree's copy, the appendix or a sub-repo's `CLAUDE.md`, and a pack carries
   text that lives outside the root file, at the moment of the touch. A workspace adds its own packs in `scripts/rules-on-touch.local.sh` without editing the
@@ -293,7 +297,7 @@ component is off.
   edits a matching file.
 - **PreToolUse (Read|Edit|Write|MultiEdit|NotebookEdit):** `claudemd-on-touch.sh` (a file under a
   worktree base that sits outside the workspace root gets no sub-repo or directory `CLAUDE.md` from
-  Claude Code, so the hook emits each one on the file's path once per session, top-down, and again
+  Claude Code, so the hook emits each one on the file's path once per agent, top-down, and again
   when the branch changed it; a file under `$CLAUDE_PROJECT_DIR` is never served, and a file read only
   through Bash is not seen). `govern:trim --targets` lists every file a session loads with its budget,
   `--loaded` reports what recent sessions loaded, `--audit` proves a compression lost no rule.
@@ -304,8 +308,9 @@ component is off.
   is still unreported is held until the task finishes) · `worker-report-capture.sh` (write the
   worker's structured JSON report to `governor/reports/<N>.json`).
 - **TeammateIdle:** `agent-progress-guard.sh` (the same wait guard, reason to stderr).
-- **SessionEnd:** `worktree/session-end-cleanup.sh` (project cleanup, then kill this worktree's
-  stack ports).
+- **SessionEnd:** `worktree/session-end-cleanup.sh` (kill the servers listening on this worktree's
+  stack ports, then project cleanup; in the main checkout the servers go only with the last session
+  open there, and `/clear` or a resume ends nothing).
 
 ## CLIs and MCPs — built for autonomy
 

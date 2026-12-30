@@ -66,10 +66,13 @@ o6="$(bashcall s2 "$CMD")$(bashcall s2 "$CMD")$(bashcall s2 "$CMD")"
 check_contains "$o6" "[ABILITY]" "2. a new session can get its own note"
 
 # 3.
-for c in 'npm run build -- --watch' 'bash scripts/deploy.sh prod now' './bin/release patch now' 'git status --short --branch' 'ls -la'; do
+for c in 'npm run build -- --watch' 'bash scripts/deploy.sh prod now' './bin/release patch now' 'git status --short --branch' 'ls -la' \
+         'cd /repo/app && git status --short' 'cd app && npm run build -- --watch'; do
   o="$(bashcall "s3-$c" "$c")$(bashcall "s3-$c" "$c")$(bashcall "s3-$c" "$c")$(bashcall "s3-$c" "$c")"
   check_empty "$o" "3. not counted: $c"
 done
+o=""; for i in 1 2 3; do o="$o$(bashcall s3cd 'cd app && curl -s localhost:3000/health')"; done
+check_contains "$o" "[ABILITY]" "3. a real command behind a cd is still counted"
 
 # 4.
 o=""; for i in 1 2 3 4 5; do o="$o$(editcall s4 /repo/src/app.ts)"; done
@@ -95,6 +98,7 @@ check_empty "$(ss a)" "6. no marker: SessionStart is silent"
 : > "$WS/.git/shiploop-first-session"
 o="$(ss b)"
 check_contains "$o" "[ABILITY] First session with shiploop" "6. the marker makes the first session start speak"
+case "$o" in *CLAUDE.md*) bad "6. the line names no CLAUDE.md section" ;; *) ok "6. the line names no CLAUDE.md section" ;; esac
 [ ! -f "$WS/.git/shiploop-first-session" ] && ok "6. the marker is removed once spoken" || bad "6. the marker is removed once spoken"
 check_empty "$(ss c)" "6. the next session start is silent"
 
