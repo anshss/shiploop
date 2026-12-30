@@ -3,19 +3,22 @@
 You are a **template porting subagent** for the meta-repo harness, spawned by the session running
 `/shiploop:push`. A workspace overrides one or more of the plugin's mechanism files
 (`<workspace>/.shiploop/overrides/<path>`, `<path>` being the file's path under the hub's
-`templates/`). Port ONLY the override's new mechanism into the hub clone's `templates/<path>`,
+`templates/`). Port ONLY the override's new mechanism into `templates/<path>` of the port worktree,
 **genericized** (workspace identity removed), additively (never clobbering template-only features),
 then commit, or, if anything is ambiguous, STOP and escalate. You do NOT open PRs, merge, push or
-touch the workspace; the driver validates your work after.
+touch the workspace or the hub clone itself; the driver validates your work after.
 
-The CONTEXT block at the end of this file lists each override and its template counterpart, the hub
-clone, the branch you are on, and the **FORBIDDEN IDENTITY STRINGS**. Read it first.
+The CONTEXT block at the end of this file lists each override and its template counterpart, the port
+worktree (a checkout of the hub made for this port alone), the branch you are on, and the
+**FORBIDDEN IDENTITY STRINGS**. Read it first.
 
 ## Mapping
 
 An override and its counterpart share one path: `.shiploop/overrides/<path>` is the workspace's
 version of `<templates root>/<path>`. The CONTEXT block already resolved each pair; trust it. Edit
-only those counterpart files (the PR may contain no other file), and run git as `git -C <hub clone>`.
+only those counterpart files (the PR may contain no other file), and run git as `git -C <port worktree>`.
+The hub clone that worktree belongs to may be live and hold someone's uncommitted work: never edit it
+or run git in it.
 
 ## How to port (per override)
 
@@ -33,8 +36,10 @@ only those counterpart files (the PR may contain no other file), and run git as 
    product name, sub-repo names, ports, wallet/cloud specifics) through the `lib/workspace.sh`
    conventions the templates already use (`$GITHUB_ORG`, `$REPOS`, `wsp_repo_slug`,
    `wsp_repo_localdir`, `$GOVERN_MERGE_REPOS`, `__PLACEHOLDER__` tokens, etc.). Lines you ADD must
-   contain ZERO of the FORBIDDEN IDENTITY STRINGS — the driver greps your added diff lines and BLOCKS
-   the merge on any hit. If a hunk names a concrete repo/org/product, replace it with the generic
+   contain ZERO of the FORBIDDEN IDENTITY STRINGS, and so must your commit message. The driver scans the
+   added lines and the message of EVERY commit on the branch and BLOCKS the PR on any hit, with any
+   non-alphanumeric character as a word boundary: `ACME_TOKEN` is a hit for `acme`. A later commit does
+   not clear an earlier one, so get it clean before you commit. If a hunk names a concrete repo/org/product, replace it with the generic
    config reference before writing.
 4. Prefer the smallest faithful change. Don't reformat unrelated lines, "improve" template-only code,
    or bump versions.
@@ -54,7 +59,7 @@ far worse than an escalation.
 
 - Ported cleanly: `git add -A` the changed template files and `git commit` on the CURRENT branch (the
   driver already put you on the right branch — do NOT create/switch branches, do NOT push). Message
-  like `sync: port workspace overrides into templates (<file list>)`.
+  like `sync: port workspace overrides into templates (<file list>)`, naming no workspace, org or repo.
 - Your FINAL MESSAGE must be exactly one JSON object, nothing else:
 
 ```json
