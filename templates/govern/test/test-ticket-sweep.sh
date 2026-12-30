@@ -35,6 +35,9 @@ sweep() { # <T> <sid> <transcript> [env...]
     | env META_ROOT="$1/main" GOVERN_WS_ROOT="$1/main" "${@:4}" bash "$SWEEP" 2>/dev/null
 }
 
+# macOS ships bash 3.2 as /bin/bash, whose parser is the stricter one: the hook must load there.
+assert_eq "$(/bin/bash -n "$SWEEP" 2>&1)" "" "the hook parses under /bin/bash"
+
 # ── 1. A session with no ticket or PR action stays silent even when another session's commit lands
 #       on tickets.md and a sub-repo moves between its start and its stop.
 T="$(mk_main)"; TR="$T/tr.jsonl"
@@ -152,5 +155,103 @@ bash_line 'git status' > "$TR"
 assert_eq "$(sweep "$T" s7a "$TR")" "" "a lint fault alone never blocks"
 bash_line 'scripts/govern/file-ticket.sh x Low' > "$TR"
 assert_contains "$(sweep "$T" s7b "$TR")" 'tickets.md lint' "a lint fault rides in the block when a fact fired"
+
+# ── 8. Only what a call runs is an action: reading, searching, checking or naming a script or an npm
+#       script never counts; the forms that run one all do.
+T="$(mk_main)"; TR="$T/tr.jsonl"
+{ bash_line 'sed -n 1,40p scripts/govern/file-ticket.sh'
+  bash_line 'grep -rn govern:resolve . | head'
+  bash_line 'cat templates/govern/resolve-ticket.sh'
+  bash_line 'git log -3 -- templates/govern/file-ticket.sh'
+  bash_line 'git add templates/govern/resolve-ticket.sh && shellcheck templates/govern/file-ticket.sh'
+  bash_line 'bash -n templates/govern/file-ticket.sh'
+  bash_line 'bash templates/govern/test/test-file-ticket.sh'
+  bash_line 'git commit -m "run gh pr create after govern:ship"'
+  bash_line 'rg -n "gh pr create" .'
+} > "$TR"
+assert_eq "$(sweep "$T" s8 "$TR")" "" "reading, grepping or naming a script does not block"
+while IFS='|' read -r fact c; do
+  [ -n "$c" ] || continue
+  T="$(mk_main)"; TR="$T/tr.jsonl"; bash_line "$c" > "$TR"
+  assert_contains "$(sweep "$T" "s8-$RANDOM$RANDOM" "$TR")" "$fact" "'$c' counts"
+done <<'FORMS'
+filed a ticket|bash scripts/lib/hub-resolve.sh --run govern/file-ticket.sh "A bug" Low
+filed a ticket|VAR=1 bash "$HOME/x/hub-resolve.sh" --run govern/file-ticket.sh x Low
+filed a ticket|id=$(bash scripts/lib/hub-resolve.sh --run govern/file-ticket.sh x Low)
+filed a ticket|echo "filed: $(scripts/govern/file-ticket.sh x Low)"
+filed a ticket|bash "$CLAUDE_PLUGIN_ROOT/templates/govern/file-ticket.sh" x Low
+ran govern:resolve|npm run govern:resolve -- 5 < report.json
+ran govern:resolve|printf '%s' "$report" | npm run -s govern:resolve -- 5
+ran govern:resolve|env -u GOVERN_RUN timeout 600 bash scripts/govern/resolve-ticket.sh 5
+ran govern:ship|cd /tmp/wt && npm --silent run govern:ship -- 5
+opened a PR|cd x && gh pr create --fill
+opened a PR|GH_TOKEN=x gh pr create --fill
+FORMS
+
+# ── 9. A kept ticket (landed, unmet clauses left open) is not reported unlanded.
+T="$(mk_main)"; TR="$T/tr.jsonl"
+printf '## #99 — kept\n\n**Done when:** the second half.\n**Landed:** https://example.invalid/pull/1, 2026-01-01; the clauses above remain\n' > "$T/main/queue/tickets.md"
+agent_line 'Resolve #99. Read your packet.' > "$TR"
+printf '{"status":"resolved"}' > "$T/main/governor/reports/99.json"
+assert_eq "$(sweep "$T" s9 "$TR")" "" "a block with a Landed line is not called unlanded"
+
+# ── 10. The queue is parsed a fixed number of times, whatever it holds; a sandbox copy of the libs
+#        counts every parse, subshells included.
+mk_box() { # <tickets> -> a workspace with its own hook and libs, a queue of that size and a transcript
+  local S n i pad
+  S="$(mktemp -d)"
+  mk_ws_stub "$S" >/dev/null
+  mkdir -p "$S/scripts/govern/lib" "$S/scripts/lib" "$S/queue" "$S/governor/reports"
+  cp "$SWEEP" "$S/scripts/ticket-sweep-reminder.sh"
+  cp "$DIR/../lib/common.sh" "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$S/scripts/govern/lib/"
+  cp "$DIR/../lint-tickets.sh" "$S/scripts/govern/"
+  cp "$DIR/../../lib/session-state.sh" "$S/scripts/lib/"
+  cat >> "$S/scripts/govern/lib/tickets.sh" <<'WRAP'
+eval "$(declare -f govern::tickets_scan | sed '1s/govern::tickets_scan/_scan_under_test/')"
+govern::tickets_scan() { echo x >> "$SCAN_LOG"; _scan_under_test "$@"; }
+WRAP
+  pad="$(printf '%2400s' '' | tr ' ' x)"
+  { for ((i = 1; i <= $1; i++)); do
+      printf '## #%s — %sbackend: thing %s\n\n**Where:** elsewhere\n**Observed:** %s\n**Done when:** a PASS/FAIL table.\n\n---\n\n' \
+        "$i" "$([ $((i % 3)) = 0 ] && echo 'VALIDATION: ')" "$i" "$pad"
+    done; } > "$S/queue/tickets.md"
+  ( cd "$S" && git init -q && git config user.email t@t && git config user.name t && git add -A && git commit -qm init )
+  # Ticket 3 leaves the working copy with no record: the gate has something to name.
+  awk '/^## #3 /{skip=1; next} skip && /^## #/{skip=0} !skip' "$S/queue/tickets.md" > "$S/q" && mv "$S/q" "$S/queue/tickets.md"
+  printf '{"status":"resolved"}' > "$S/governor/reports/6.json"
+  { bash_line 'bash scripts/lib/hub-resolve.sh --run govern/file-ticket.sh x Low'
+    bash_line 'npm run govern:dispatch -- 2,6'
+    agent_line 'Resolve #6. Read your packet.'
+  } > "$S/tr.jsonl"
+  echo "$S"
+}
+box_sweep() { # <S> <sid>
+  printf '{"session_id":"%s","transcript_path":"%s/tr.jsonl","stop_hook_active":false}' "$2" "$1" \
+    | env META_ROOT="$1" GOVERN_WS_ROOT="$1" SCAN_LOG="$1/scans" bash "$1/scripts/ticket-sweep-reminder.sh" 2>/dev/null
+}
+small="$(mk_box 10)"; big="$(mk_box 100)"
+assert_eq "$([ "$(wc -c < "$big/queue/tickets.md")" -ge 240000 ] && echo big)" "big" "the large queue is about 250 KB"
+out_small="$(box_sweep "$small" s10a)"; out_big="$(box_sweep "$big" s10b)"
+for want in 'Validation record missing: #3 ' '#6: worker reported resolved' 'Out of scope: #2, #6 ' 'Validation record: #2, #6 '; do
+  assert_contains "$out_big" "$want" "100 tickets: $want"
+done
+assert_eq "$out_big" "$out_small" "the same block for 10 and 100 tickets"
+n_small="$(wc -l < "$small/scans" | tr -d ' ')"; n_big="$(wc -l < "$big/scans" | tr -d ' ')"
+assert_eq "$n_big" "$n_small" "100 tickets cost the same number of parses as 10"
+
+# ── 11. The plain facts are on record before the optional checks start, so a run cut off there does
+#        not repeat them at every later Stop.
+S="$(mk_box 10)"
+printf '#!/usr/bin/env bash\ncat "$TMPDIR"/shiploop-s11/ticket-sweep-reported > "%s/at-lint"\n' "$S" > "$S/scripts/govern/lint-tickets.sh"
+box_sweep "$S" s11 >/dev/null
+assert_contains "$(cat "$S/at-lint")" 'filed' "the plain fact key is written before the lint runs"
+assert_not_contains "$(cat "$S/at-lint")" 'worker:' "a worker key is recorded only once shown"
+assert_contains "$(cat "$TMPDIR/shiploop-s11/ticket-sweep-reported")" 'worker:6' "...and it is, at the end"
+
+# ── 12. No network: the base is the origin/main on disk, reachable remote or not.
+S="$(mk_box 10)"
+( cd "$S" && git remote add origin "$S/no-such-remote" && git update-ref refs/remotes/origin/main HEAD \
+    && git add -A && git commit -qm "ticket 3 removed" )
+assert_contains "$(box_sweep "$S" s12)" 'Validation record missing: #3 ' "compared with origin/main, not HEAD, with the remote unreachable"
 
 assert_done
