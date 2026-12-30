@@ -354,13 +354,13 @@ Invoke **`/shiploop:setup`**. Detects the mode (`wrap.sh --detect`), idempotent:
   rename-only move → byte-identical verify → scaffold with the repo pre-registered → final verify,
   with a `trap` rollback and a manifest-based `.wrap-undo.sh` written first and removed only once
   verified.
-- **Fresh folder:** detects sub-repos (`.git/` folders), ports, dev commands; asks the root PM; writes
+- **Fresh folder:** detects sub-repos (`.git/` folders), ports, dev commands and the root PM, shows them with what it learned about the project, and asks one question; writes
   `package.json` (every harness key runs through the resolver; `test:<repo>` runs a repo's detected
   test command and, with one repo, `test` runs it, each added only when absent), `.gitignore`, `scripts/lib/workspace.sh` (with
   `SHIPLOOP_PROFILE="thin"`, or `full` when chosen), the bootstrap `scripts/lib/hub-resolve.sh`,
   one-line `.githooks` stubs, seeds `queue/tickets.md`/`learnings.md`/`CLAUDE.md` (rendered with the
   repo's name and its detected dev, test and run commands; the workspace takes the name of its one
-  repo), the native path rules in thin; writes `.claude/settings.json` (env and worktree keys, no
+  repo), the native path rules in thin; writes `.claude/settings.json` (env keys; this machine's paths go to the untracked `.claude/settings.local.json`; no
   hook entries); optionally installs + runs doctor. No mechanism file is copied: the plugin serves them.
 - **Existing meta-repo (bump):** `/shiploop:update` converges the seeds and config, and once retires
   the copied mechanism files an older scaffold installed (`templates/migration/migrate.sh`: unedited
