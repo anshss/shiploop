@@ -50,6 +50,8 @@ cat > "$T/bin/land-resolution.sh" <<'STUB'
 body="$(cat)"
 printf '%s' "$body" > "$LAND_BODY_DIR/land-body-${1:-0}.json"
 printf 'landed %s\n' "${1:-}" >> "$LANDED_LOG"
+[[ -z "${LAND_ARGS_LOG:-}" ]] || printf '%s\n' "$*" >> "$LAND_ARGS_LOG"
+[[ "${STUB_LAND_FAIL:-}" != "${1:-}" ]] || exit "${STUB_LAND_RC:-1}"
 exit 0
 STUB
 cat > "$T/bin/await-ci.sh" <<'STUB'
@@ -220,5 +222,71 @@ assert_eq "$(landed_count)" "0" "9b. nothing lands"
 assert_contains "$out" "booked nothing" "9c. the tail says so honestly"
 assert_not_contains "$out" "resolve-ticket #40: landed" "9d. no landed line"
 assert_not_contains "$(cat "$hist")" '"status":"resolved"' "9e. no resolved history row"
+
+# ── 10 to 13 read the exact land-resolution.sh calls, the history rows and the per-ticket records ──
+export LAND_ARGS_LOG="$T/land-args.log"
+run_group() { # <report> [flag]... -> sets out, rc; fresh logs, reports and agent records each time
+  local rep="$1" n; shift
+  : > "$LANDED"; : > "$MERGED"; : > "$hist"; : > "$LAND_ARGS_LOG"; rm -f "$T"/land-body-*.json
+  for n in 40 41; do
+    mkdir -p "$T/governor/reports" "$T/governor/agents/$n"
+    echo '{}' > "$T/governor/reports/$n.json"; echo '{}' > "$T/governor/agents/$n/a$n.json"
+  done
+  rc=0
+  out="$( cd "$T" && printf '%s' "$rep" | bash "$T/bin/resolve-ticket.sh" 40 "$@" 2>&1 )" || rc=$?
+}
+calls() { paste -sd'|' - < "$LAND_ARGS_LOG"; }
+rows() { jq -r '"\(.ticket) \(.status) \(.unmet // "-")"' "$hist" | paste -sd'|' -; }
+kept() { [[ -e "$T/governor/reports/$1.json" && -e "$T/governor/agents/$1/a$1.json" ]] && echo kept || echo gone; }
+G='"status":"resolved","pr":{"repo":"alpha","number":22,"url":"u"},"prs":[]'
+NT='"newTickets":[{"title":"group-wide finding","severity":"Low","body":"b"}]'
+
+# 10. a parked primary: its row, its findings and its records are not the landed member's
+run_group "{$G,$NT,\"tickets\":[{\"ticket\":40,\"status\":\"parked\",\"note\":\"n\"},{\"ticket\":41,\"status\":\"resolved\"}]}"
+assert_eq "$rc" "0" "10. a parked primary does not stop the other member landing"
+assert_eq "$(rows)" "40 parked -|41 resolved -" "10a. each member's row carries its own number"
+assert_contains "$(cat "$T/land-body-41.json")" "group-wide finding" "10b. the first member that lands carries newTickets"
+assert_eq "$(kept 40)/$(kept 41)" "kept/gone" "10c. only the landed member's report and agent records are cleaned up"
+run_group "{$G,\"tickets\":[{\"ticket\":40,\"status\":\"resolved\"},{\"ticket\":41,\"status\":\"failed\"}]}"
+assert_eq "$(rows)" "40 resolved -|41 failed -" "10d. a failed secondary is not recorded against the primary"
+assert_eq "$(kept 40)/$(kept 41)" "gone/kept" "10e. ...and keeps its records"
+run_group "{$G,\"tickets\":[40,{\"ticket\":41,\"status\":\"resolved\"}]}"
+assert_eq "$rc/$(calls)" "0/40|41" "10f. a bare number beside objects is this ticket, reported resolved"
+
+# 11. nobody lands: the findings are filed on their own
+run_group "{$G,$NT,\"tickets\":[{\"ticket\":40,\"status\":\"parked\"},{\"ticket\":41,\"status\":\"failed\"}]}"
+assert_eq "$rc/$(calls)" "15/40 --new-tickets-only" "11. newTickets are filed through --new-tickets-only, then exit 15"
+assert_contains "$(cat "$T/land-body-40.json")" "group-wide finding" "11b. ...with the report's newTickets on stdin"
+run_group "{$G,\"tickets\":[{\"ticket\":40,\"status\":\"parked\"},{\"ticket\":41,\"status\":\"failed\"}]}"
+assert_eq "$rc/$(calls)" "15/" "11c. no newTickets, no call"
+
+# 12. land-resolution's codes, for a group member and for a single ticket
+both="{$G,\"tickets\":[{\"ticket\":40,\"status\":\"resolved\"},{\"ticket\":41,\"status\":\"resolved\"}]}"
+for pair in "18 18" "19 19" "12 12" "10 16" "9 8"; do
+  export STUB_LAND_FAIL=41 STUB_LAND_RC="${pair% *}"
+  run_group "$both"
+  assert_eq "$rc/$(rows)" "${pair#* }/40 resolved -" "12. group: land-resolution ${pair% *} exits ${pair#* }, and the member booked before it has its row"
+  [[ "$STUB_LAND_RC" != 18 ]] || assert_contains "$out" "already booked in this run, with the report's newTickets: 40" "12b. a half-landed group says what a re-run must leave out"
+  export STUB_LAND_FAIL=40
+  run_group "{$G}"
+  assert_eq "$rc/$(rows)/$(kept 40)" "${pair#* }//kept" "12. single: land-resolution ${pair% *} exits ${pair#* } with nothing recorded or cleaned up"
+done
+unset STUB_LAND_FAIL STUB_LAND_RC
+
+# 13. unmet clauses keep the block, per ticket, unless --accept-unmet
+dw='"doneWhen":[{"clause":"a","verdict":"met"},{"clause":"b","verdict":"not met"},{"clause":"c","verdict":"not applicable"}]'
+run_group "{$G,$dw}"
+assert_eq "$rc/$(calls)/$(rows)" "0/40 --keep-unmet/40 resolved 1" "13. one unmet clause: --keep-unmet, a resolved row, the count on it"
+run_group "{$G,$dw}" --accept-unmet
+assert_eq "$rc/$(calls)/$(rows)" "0/40/40 resolved -" "13b. --accept-unmet lands it whole"
+run_group "{$G,$dw}" --no-merge --accept-unmet
+assert_eq "$rc/$(calls)/$(merged_count)" "0/40/0" "13c. ...also with --no-merge"
+run_group "{$G,\"doneWhen\":[{\"clause\":\"a\",\"verdict\":\"met\"},{\"clause\":\"c\",\"verdict\":\"not applicable\"}]}"
+assert_eq "$(calls)" "40" "13d. met and not applicable never hold a ticket"
+gdw='"doneWhen":[{"clause":"p","verdict":"met"},{"clause":"q","verdict":"not met","ticket":41},{"clause":"r","verdict":"not met","ticket":41}]'
+run_group "{$G,$gdw,\"tickets\":[{\"ticket\":40,\"status\":\"resolved\"},{\"ticket\":41,\"status\":\"resolved\"}]}"
+assert_eq "$(calls)/$(rows)" "40|41 --keep-unmet/40 resolved -|41 resolved 2" "13e. in a group a clause holds only the ticket it names"
+assert_eq "$(jq -c '[.doneWhen[] | [.clause, .ticket]]' "$T/land-body-40.json" "$T/land-body-41.json" | paste -sd'|' -)" \
+  '[["p",40]]|[["q",41],["r",41]]' "13f. each call gets its own clauses, stamped; an unnamed one is the primary's"
 
 assert_done

@@ -148,4 +148,20 @@ FIND_SCRIPT="$(cd "$DIR/.." && pwd)/validation-find.sh"
 assert_eq "$([ -f "$FIND_SCRIPT" ] && echo yes || echo no)" "yes" \
   "9d. the script the doctrine points at exists in templates/govern"
 
+# ── 10. how a report's grades land: a wrong grade here closes a ticket or keeps it open ─────────
+for _wf in "$WORKER_MD" "$AGENTS_DIR/worker-retry.md"; do
+  [ -f "$_wf" ] || continue
+  _wb="$(tr '\n' ' ' < "$_wf" | tr -s ' ')"; _wn="$(basename "$_wf")"
+  assert_contains "$_wb" "the ticket stays open with only that clause" \
+    "10. $_wn says what a 'not met' clause does"
+  assert_contains "$_wb" "Work the advisor does after merging (cutting a release) is \`not applicable\`" \
+    "10b. $_wn grades the advisor's post-merge work not applicable"
+  assert_contains "$_wb" "the group member the clause belongs to, else the primary" \
+    "10c. $_wn lets a clause name its ticket"
+  assert_contains "$_wb" "before any merge until the advisor applies it and passes \`--migration-applied\`" \
+    "10d. $_wn states the migration refusal and its flag"
+  assert_contains "$_wb" "one whole paragraph or bullet, never a heading" \
+    "10e. $_wn says what evicts may name"
+done
+
 assert_done
