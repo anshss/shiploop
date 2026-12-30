@@ -19,8 +19,8 @@ Example shape: `your-workspace/{api,console,website}/` (three sub-folders, each 
 repo) and a script launcher at the root.
 
 **The root uses ONE package manager** — npm/pnpm/yarn/bun (`ROOT_PM` in `scripts/lib/workspace.sh`,
-default `npm`). Root `package.json` holds only thin `bash scripts/<x>.sh` aliases, so `npm run dev`
-/ `pnpm dev` / `yarn dev` all run the same PM-agnostic bash — `ROOT_PM` only picks the CLI you type
+default `npm`). Root `package.json` holds only thin aliases that run the plugin's scripts through
+`scripts/lib/hub-resolve.sh`, so `npm run dev` / `pnpm dev` / `yarn dev` all run the same PM-agnostic bash — `ROOT_PM` only picks the CLI you type
 and what `doctor` checks. Each sub-repo keeps its own PM independently. Rule: never mix two PMs at
 the root (a stray second lockfile diverges from the real one); root `.gitignore` ignores the
 off-PM lockfiles.

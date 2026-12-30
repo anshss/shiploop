@@ -16,7 +16,7 @@ that field of that ticket, and commits and pushes.
 **Resolved = a fix PR is opened** (not merged). DELETE the entry in the same session the PR opens
 (git history + the PR are the record); reference the PR# in the deletion commit. Before deleting,
 promote any durable lesson to `CLAUDE.md` — only if settled, not already recorded, and statable in
-≤3 lines; otherwise it belongs in `CLAUDE-APPENDIX.md`. Then sweep the session diff for gaps the fix
+≤3 lines; otherwise it belongs in a reference file a session opens on demand. Then sweep the session diff for gaps the fix
 uncovered — fold them into open tickets by default, minting a new number only for work that is
 independently dispatchable.
 
@@ -25,8 +25,7 @@ The governor reads this file when you DISPATCH a ticket by number
 `govern:dispatch-packet` are its internal steps; the spawn hook cuts a packet as the fallback when a
 worker is spawned directly; or just say "work on 42"), and deletes the entry on resolve. Nothing is selected for you: there is no backlog sweep.
 Naming several as one comma-joined PLAN (`pre-dispatch-check.sh 12,14`) sends them to ONE worker as a
-group, gated mechanically (dependency, sub-repo, size; see `governor/README.md`'s
-"Batching" section); a bare number dispatches one worker on one ticket. Keep entries in the shape below
+group, gated mechanically (dependency, sub-repo, and a size cap, `GOVERN_GROUP_MAX`); a bare number dispatches one worker on one ticket. Keep entries in the shape below
 so the parser finds them.
 
 ---

@@ -9,18 +9,26 @@
 # one), never a headless process:
 #
 #   sync-port.sh --dry-run    print the plan (the overrides to port, the branch it would cut, the
-#                             PR target, the forbidden identity strings). Touches nothing.
-#   sync-port.sh --prepare    delete overrides that already equal the hub's file, cut a branch off
-#                             origin/main in the hub clone, write the porter's instructions and
-#                             context to <log dir>/porter-context.md and print its path. The
-#                             session then spawns the porter on that file.
+#                             PR target, the forbidden identity strings). Changes nothing: it only
+#                             fetches origin, so the plan compares with what is published.
+#   sync-port.sh --prepare    fetch, delete overrides that already equal the file published on
+#                             origin/main, cut a branch off origin/main in a worktree of its own
+#                             (<log dir>/port-<digest>), write the porter's instructions and context
+#                             to <log dir>/porter-context.md and print its path. The session then
+#                             spawns the porter on that file. When that branch already carries work,
+#                             it stops there and says how to continue with --finish.
 #   sync-port.sh --finish     after the porter committed on that branch: VALIDATE (only the
-#                             overrides' files changed, bash -n, forbidden identity strings on the
-#                             ADDED lines, the scaffold suite against its baseline), push (by the
-#                             access posture), open the PR and print its URL. Never merges.
+#                             overrides' files changed, bash -n, forbidden identity strings in the
+#                             added lines and the message of every commit, the scaffold suite against
+#                             its baseline), push (by the access posture), open the PR, print its URL
+#                             and remove the worktree. Never merges.
 #   sync-port.sh --abandon "<reason>"
-#                             the porter escalated or failed: file the escalation, restore the hub
-#                             clone to main, exit non-zero.
+#                             the porter escalated or failed: file the escalation, keep the worktree,
+#                             exit non-zero.
+#
+# The hub clone may be the live plugin checkout with somebody's uncommitted work in it, so its
+# branch, index and files are never touched: all work happens in the port's worktree, and a failure
+# keeps that worktree and names it in the escalation.
 #
 # On ANY failure or ambiguity it ESCALATES (a note under governor/escalations.md ## Open) and exits
 # non-zero: it NEVER ships an unvalidated or identity-leaking change. An override whose PR merged
@@ -63,6 +71,9 @@ PORTER_PROMPT_FILE="${GOVERN_SYNC_PORTER_PROMPT:-$GOVERNOR_DIR/sync-porter-promp
 [[ -f "$PORTER_PROMPT_FILE" ]] || PORTER_PROMPT_FILE="$DIR/../governor/sync-porter-prompt.md"
 LOCK="${GOVERN_SYNC_PORT_LOCK:-$GOVERNOR_DIR/.locks/sync-port}"
 LOG_DIR="${GOVERN_SYNC_PORT_LOGDIR:-$LOG_ROOT/sync-port}"
+WORKTREE=""        # the port's own checkout of the hub; set by --prepare, read from the state file after
+BRANCH=""; port_files_ml=""
+PUBLISHED_TMP=""   # a temp export of origin/main, removed on exit
 
 # ── Guard: the whole mechanism is opt-in. If GOVERN_UPSTREAM_HARNESS_REPO
 # isn't set (default), we can't know which repo to open a PR against — so
@@ -81,8 +92,6 @@ OVERRIDES_WS="$(dirname "$(dirname "$OVERRIDES_DIR")")"   # the workspace the li
 #   2. GOVERN_UPSTREAM_HARNESS_DIR (workspace.sh knob for a checkout outside $META_ROOT)
 #   3. wsp_repo_localdir "$UPSTREAM_REPO" (workspace.sh case-arm override)
 TEMPLATE_REPO_DIR="${GOVERN_TEMPLATE_REPO_DIR:-${GOVERN_UPSTREAM_HARNESS_DIR:-$(govern::repo_localdir "$UPSTREAM_REPO")}}"
-if [[ -n "${GOVERN_TEMPLATE_DIR:-}" ]]; then TEMPLATES_ROOT="$GOVERN_TEMPLATE_DIR"
-else TEMPLATES_ROOT="$TEMPLATE_REPO_DIR/templates"; fi
 META_SLUG="$(govern::repo_slug "$UPSTREAM_REPO")"
 
 MODE=""
@@ -108,13 +117,14 @@ esac
 #     names are where dictionary-word collisions happen — reference workspaces
 #     have repos literally named `docs`, `console`, `website`, `site`, and a
 #     2-letter `aq`. Without the filter, a correctly-genericized line ("see the
-#     docs", "print to console") trips the -iwE gate as a FAKE leak.
+#     docs", "print to console") trips the gate as a FAKE leak.
 #   * $GOVERN_FORBIDDEN_EXTRA EXTENDS the list (operator-curated, UNFILTERED).
 #   * $GOVERN_FORBIDDEN_TOKENS, when non-empty, REPLACES the whole derived
 #     (org+meta+repos) list with an explicit curated set — the escape hatch when
 #     the auto-derivation is wrong in either direction. EXTRA still extends it.
 # Everything is lowercased + deduped. A genericized template must contain NONE
-# of these (whole-word, case-insensitive) on the lines the porter ADDED.
+# of these (case-insensitive, bounded by any non-alphanumeric character) in what
+# the port publishes: the added lines and the message of each of its commits.
 FORBIDDEN_MIN_LEN="${GOVERN_FORBIDDEN_MIN_LEN:-4}"
 # Common English words that legitimately appear in genericized templates AND
 # also happen to be reference-workspace repo names — never treat as identity.
@@ -148,6 +158,12 @@ forbidden_regex() {
     re+="${re:+|}$esc"
   done < <(forbidden_tokens)
   printf '(%s)' "$re"
+}
+# forbidden_hits: the stdin lines that name a forbidden token. Any non-alphanumeric character is a
+# boundary, `_` included (grep -w counts `_` as a letter and would let ACME_TOKEN through).
+# Returns grep's own status: 0 hits, 1 none, anything else means the scan itself failed.
+forbidden_hits() {
+  LC_ALL=C grep -aiE "(^|[^[:alnum:]])$(forbidden_regex)([^[:alnum:]]|\$)"
 }
 # <<< forbidden-token-gate (N3) <<<
 
@@ -211,7 +227,7 @@ file_sync_escalation() { # reason  branch  files-multiline
     printf '\n### #%s — sync-port: %s file(s) need manual porting\n' "$N" "$nfiles"
     printf -- '- **Opened:** %s%s\n' "$(date +%F)" "${TJ_RUN_ID:+ (run $TJ_RUN_ID)}"
     printf -- '- **Reason:** %s (%s)\n' "$reason" "$ts"
-    printf -- '- **Branch:** %s (in %s — inspect, finish the port by hand)\n' "${branch:-<none cut>}" "$TEMPLATE_REPO_DIR"
+    printf -- '- **Branch:** %s (in %s: inspect, finish the port by hand)\n' "${branch:-<none cut>}" "${WORKTREE:-$TEMPLATE_REPO_DIR}"
     printf -- '- **Files:**'
     if [[ -n "$files" ]]; then printf ' %s' "$(printf '%s' "$files" | tr '\n' ' ')"; fi
     printf '\n'
@@ -234,28 +250,27 @@ file_sync_escalation() { # reason  branch  files-multiline
   govern::_commit_escalations "sync-port escalation #$N"
 }
 
-sync_port_restore_templates_main() {
-  [[ -d "$TEMPLATE_REPO_DIR/.git" ]] || return 0
-  git -C "$TEMPLATE_REPO_DIR" reset --hard HEAD >/dev/null 2>&1 || true
-  git -C "$TEMPLATE_REPO_DIR" clean -fd >/dev/null 2>&1 || true
-  git -C "$TEMPLATE_REPO_DIR" checkout -q main 2>/dev/null || true
-}
-
 export GOVERN_SUPPRESS_EMIT_PENDING=1
 
+# Physical path: git reports worktrees that way, and the two are compared.
+mkdir -p "$LOG_DIR" && LOG_DIR="$(cd "$LOG_DIR" && pwd -P)" || govern::die "sync-port: cannot create the log dir"
 STATE_FILE="$LOG_DIR/port-state"
-mkdir -p "$LOG_DIR"
 
+_lock_held=""
+sync_port_cleanup() {
+  [[ -n "$PUBLISHED_TMP" ]] && rm -rf "$PUBLISHED_TMP"
+  [[ -n "$_lock_held" ]] && govern::lock_release "$LOCK"
+  return 0
+}
+trap sync_port_cleanup EXIT
 # ── single-owner lock ───────────────────────────────────────────────────────
 if [[ "$MODE" != "dry" ]]; then
   if ! govern::lock_try "$LOCK"; then
     govern::log "sync-port: lock $LOCK held by another run — nothing to do."
     exit 0
   fi
-  trap '_syncp_rc=$?; [[ "$_syncp_rc" -ne 0 ]] && sync_port_restore_templates_main; govern::lock_release "$LOCK"' EXIT
+  _lock_held=1
 fi
-
-FREGEX="$(forbidden_regex)"
 
 # ── access posture (push v2 — the contribution funnel) ──────────────────────
 # The templates-repo clone the operator holds can sit in one of three postures:
@@ -297,9 +312,22 @@ overrides_digest() { # paths on stdin
   done | git hash-object --stdin | cut -c1-9
 }
 
+# branch_checkout <branch>: the worktree of the hub clone that has the branch checked out, or empty.
+branch_checkout() {
+  git -C "$TEMPLATE_REPO_DIR" worktree list --porcelain 2>/dev/null \
+    | awk -v b="branch refs/heads/$1" '/^worktree /{w=substr($0,10)} $0==b{print w}'
+}
+
+# prepare_failed <reason>: nothing can be compared or cut. --dry-run only says so; --prepare escalates.
+prepare_failed() {
+  [[ "$MODE" == "dry" ]] && govern::die "sync-port: $1"
+  file_sync_escalation "$1" "$BRANCH" "$port_files_ml"
+  exit 1
+}
+
 # ── --abandon: the porter escalated or failed ───────────────────────────────
 if [[ "$MODE" == "abandon" ]]; then
-  _br="$(port_state_get BRANCH)"
+  _br="$(port_state_get BRANCH)"; WORKTREE="$(port_state_get WORKTREE)"
   _files="$(sed -n 's/^FILE=//p' "$STATE_FILE" 2>/dev/null)"
   file_sync_escalation "porter did not port cleanly: $ABANDON_REASON" "$_br" "$_files"
   exit 1
@@ -307,7 +335,20 @@ fi
 
 # ── --dry-run / --prepare ───────────────────────────────────────────────────
 if [[ "$MODE" == "dry" || "$MODE" == "prepare" ]]; then
-  _apply=""; [[ "$MODE" == "dry" ]] && _apply="--dry"
+  if [[ -z "$(shiploop_overrides_list "$OVERRIDES_WS")" ]]; then
+    govern::log "sync-port: no overrides to port, nothing to do."
+    echo "sync-port: no overrides in $OVERRIDES_DIR, nothing to port."
+    exit 0
+  fi
+  [[ -d "$TEMPLATE_REPO_DIR/.git" ]] || govern::die "sync-port: $TEMPLATE_REPO_DIR is not a git repo."
+  # Compare with what is published, not with the clone's files: the clone can be behind, on another
+  # branch or edited. The export stands in for a checkout because the branch name, and so the port's
+  # worktree, comes out of this comparison.
+  git -C "$TEMPLATE_REPO_DIR" fetch -q origin 2>/dev/null \
+    || prepare_failed "could not 'git fetch origin' in the hub clone (offline / no origin)."
+  PUBLISHED_TMP="$(mktemp -d)" || govern::die "sync-port: mktemp failed"
+  git -C "$TEMPLATE_REPO_DIR" archive origin/main templates 2>/dev/null | tar -x -C "$PUBLISHED_TMP" 2>/dev/null \
+    || prepare_failed "could not export origin/main's templates from the hub clone."
   PORT_FILES=(); REMOVED=(); SHADOWED=()
   while IFS=$'\t' read -r _state _rel; do
     case "$_state" in
@@ -315,8 +356,18 @@ if [[ "$MODE" == "dry" || "$MODE" == "prepare" ]]; then
       shadow)   PORT_FILES+=("$_rel"); SHADOWED+=("$_rel") ;;
       unpushed) PORT_FILES+=("$_rel") ;;
     esac
-  done < <(shiploop_overrides_reconcile "$OVERRIDES_WS" "$(dirname "$TEMPLATES_ROOT")" $_apply)
-  for _rel in ${REMOVED[@]+"${REMOVED[@]}"}; do govern::log "sync-port: override $_rel equals the hub's file — ${_apply:+would be }removed"; done
+  done < <(shiploop_overrides_reconcile "$OVERRIDES_WS" "$PUBLISHED_TMP" --dry)
+  # Report-only above, removal here: a full reconcile would also record origin/main's file as the one
+  # an override was started from, which is only true of the plugin copy this workspace runs.
+  for _rel in ${REMOVED[@]+"${REMOVED[@]}"}; do
+    if [[ "$MODE" == "dry" ]]; then
+      govern::log "sync-port: override $_rel equals the hub's file (would be removed)"
+    else
+      rm -f "$OVERRIDES_DIR/$_rel" "$OVERRIDES_WS/.shiploop/override-base/$_rel"
+      govern::log "sync-port: override $_rel equals the hub's file: removed"
+    fi
+  done
+  [[ "$MODE" == "dry" ]] || find "$OVERRIDES_DIR" -mindepth 1 -type d -empty -delete 2>/dev/null
   NFILES="${#PORT_FILES[@]}"
   if [[ "$NFILES" -eq 0 ]]; then
     govern::log "sync-port: no overrides to port — nothing to do."
@@ -324,7 +375,8 @@ if [[ "$MODE" == "dry" || "$MODE" == "prepare" ]]; then
     exit 0
   fi
   port_files_ml="$(printf '%s\n' "${PORT_FILES[@]}")"
-  BRANCH="sync-auto-$(printf '%s\n' "${PORT_FILES[@]}" | overrides_digest)-${NFILES}f"
+  DIGEST="$(printf '%s\n' "${PORT_FILES[@]}" | overrides_digest)"
+  BRANCH="sync-auto-$DIGEST-${NFILES}f"
 
   # A PR already open or merged for this exact set of overrides: do not port it again.
   if command -v "$GH_BIN" >/dev/null 2>&1 && [[ "$MODE" != "dry" ]]; then
@@ -355,13 +407,13 @@ if [[ "$MODE" == "dry" || "$MODE" == "prepare" ]]; then
           READ|TRIAGE|NONE) echo 'plain-clone (no push → gh repo fork → cross-repo PR)';;
           *) echo 'direct (permission unknown — historical push to origin)';; esac
       fi)"
-    echo "  branch it WOULD cut  : $BRANCH  (off origin/main)"
+    echo "  branch it WOULD cut  : $BRANCH  (off origin/main, in $LOG_DIR/port-$DIGEST)"
     echo "  overrides to port ($NFILES):"
     for _rel in "${PORT_FILES[@]}"; do
       case " ${SHADOWED[*]:-} " in *" $_rel "*) echo "    $_rel  (shadows a newer upstream version)" ;; *) echo "    $_rel" ;; esac
     done
     [[ "${#REMOVED[@]}" -gt 0 ]] && { echo "  overrides equal to the hub's file (would be removed):"; printf '    %s\n' "${REMOVED[@]}"; }
-    echo "  FORBIDDEN identity strings (added lines grepped -iwE):"
+    echo "  FORBIDDEN identity strings (added lines and commit messages must hold none):"
     printf '    %s\n' "$(forbidden_tokens | tr '\n' ' ')"
     echo "  → --prepare cuts the branch and writes the porter's instructions; the session spawns the"
     echo "    porter; --finish VALIDATES (only these files changed + bash -n + forbidden grep + scaffold"
@@ -370,38 +422,63 @@ if [[ "$MODE" == "dry" || "$MODE" == "prepare" ]]; then
   fi
 
   command -v "$GH_BIN" >/dev/null 2>&1 || govern::die "sync-port: '$GH_BIN' not found — cannot open the PR."
-  [[ -d "$TEMPLATE_REPO_DIR/.git" ]] || govern::die "sync-port: $TEMPLATE_REPO_DIR is not a git repo."
-  if [[ -n "$(git -C "$TEMPLATE_REPO_DIR" status --porcelain 2>/dev/null)" ]]; then
-    file_sync_escalation "hub clone working tree is DIRTY — cannot safely cut a clean branch. Commit it first." "" "$port_files_ml"
-    exit 1
-  fi
-  if ! git -C "$TEMPLATE_REPO_DIR" fetch -q origin 2>/dev/null; then
-    file_sync_escalation "could not 'git fetch origin' in the hub clone (offline / no origin)." "" "$port_files_ml"
-    exit 1
-  fi
-  if ! git -C "$TEMPLATE_REPO_DIR" checkout -q -B "$BRANCH" origin/main 2>/dev/null; then
-    file_sync_escalation "could not cut branch $BRANCH off origin/main in the hub clone." "$BRANCH" "$port_files_ml"
-    exit 1
-  fi
-  BRANCH_BASE="$(git -C "$TEMPLATE_REPO_DIR" rev-parse HEAD)"
   [[ -f "$PORTER_PROMPT_FILE" ]] || govern::die "sync-port: porter prompt missing at $PORTER_PROMPT_FILE"
+
+  port_dir="$LOG_DIR/port-$DIGEST"
+  # A worktree folder deleted by hand stays registered and blocks re-adding it: drop that record only.
+  [[ -e "$port_dir" ]] || git -C "$TEMPLATE_REPO_DIR" worktree remove --force "$port_dir" >/dev/null 2>&1
+  if ! git -C "$TEMPLATE_REPO_DIR" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+    git -C "$TEMPLATE_REPO_DIR" worktree add -q --no-track -b "$BRANCH" "$port_dir" origin/main >/dev/null 2>"$LOG_DIR/worktree.log" \
+      || prepare_failed "could not add a worktree for $BRANCH off origin/main: $(tail -1 "$LOG_DIR/worktree.log")"
+    WORKTREE="$port_dir"
+  else
+    # The branch is left over from an earlier run. Reuse its checkout, wherever that is.
+    WORKTREE="$(branch_checkout "$BRANCH")"
+    if [[ -z "$WORKTREE" ]]; then
+      git -C "$TEMPLATE_REPO_DIR" worktree add -q "$port_dir" "$BRANCH" >/dev/null 2>"$LOG_DIR/worktree.log" \
+        || prepare_failed "could not add a worktree for the existing branch $BRANCH: $(tail -1 "$LOG_DIR/worktree.log")"
+      WORKTREE="$port_dir"
+    fi
+  fi
+  own_commits="$(git -C "$TEMPLATE_REPO_DIR" rev-list --count "origin/main..$BRANCH")" \
+    || prepare_failed "could not compare $BRANCH with origin/main."
+  wt_changes="$(git -C "$WORKTREE" status --porcelain 2>/dev/null)" \
+    || prepare_failed "could not read the state of the worktree $WORKTREE."
+  if [[ "$own_commits" -eq 0 && "$WORKTREE" != "$port_dir" ]]; then
+    prepare_failed "$BRANCH is checked out at $WORKTREE, which is not the port's own worktree. Switch that checkout to another branch, then run --prepare again."
+  fi
+  if [[ "$own_commits" -eq 0 && -z "$wt_changes" ]]; then
+    git -C "$WORKTREE" merge -q --ff-only origin/main >/dev/null 2>&1 \
+      || prepare_failed "could not bring the kept worktree $WORKTREE up to origin/main."
+  fi
+  BRANCH_BASE="$(git -C "$TEMPLATE_REPO_DIR" merge-base origin/main "$BRANCH")" \
+    || prepare_failed "$BRANCH shares no history with origin/main."
+  { printf 'BRANCH=%s\nBASE=%s\nWORKTREE=%s\n' "$BRANCH" "$BRANCH_BASE" "$WORKTREE"; printf 'FILE=%s\n' "${PORT_FILES[@]}"; } > "$STATE_FILE"
+
+  if [[ "$own_commits" -gt 0 || -n "$wt_changes" ]]; then
+    echo "sync-port: branch $BRANCH already holds a port of these overrides ($own_commits commit(s)${wt_changes:+, plus uncommitted changes}). Nothing was overwritten."
+    echo "  worktree  : $WORKTREE"
+    echo "  continue  : finish and commit the port there, then run sync-port.sh --finish"
+    [[ "$WORKTREE" == "$port_dir" ]] && echo "  start over: git -C $TEMPLATE_REPO_DIR worktree remove --force $WORKTREE && git -C $TEMPLATE_REPO_DIR branch -D $BRANCH, then --prepare (discards that port)"
+    exit 0
+  fi
+
   pairs=""
   for _rel in "${PORT_FILES[@]}"; do
-    pairs+="  - $OVERRIDES_DIR/$_rel  →  $TEMPLATES_ROOT/$_rel"$'\n'
+    pairs+="  - $OVERRIDES_DIR/$_rel  →  $WORKTREE/templates/$_rel"$'\n'
   done
   {
     cat "$PORTER_PROMPT_FILE"
     printf '\n## CONTEXT (filled by sync-port.sh)\n'
     printf -- '- **Workspace overrides dir:** %s\n' "$OVERRIDES_DIR"
-    printf -- '- **Hub clone (run git here with `git -C`):** %s\n' "$TEMPLATE_REPO_DIR"
-    printf -- '- **Templates root (edit files UNDER here):** %s\n' "$TEMPLATES_ROOT"
-    printf -- '- **The hub clone is already on branch:** %s  (do NOT switch/create branches; do NOT push)\n' "$BRANCH"
+    printf -- '- **Port worktree (the hub checkout made for this port; run git here with `git -C`):** %s\n' "$WORKTREE"
+    printf -- '- **Templates root (edit files UNDER here):** %s\n' "$WORKTREE/templates"
+    printf -- '- **The worktree is already on branch:** %s  (do NOT switch/create branches; do NOT push)\n' "$BRANCH"
     printf -- '- **Overrides to port (override → template counterpart):**\n%s\n' "$pairs"
-    printf -- '- **FORBIDDEN IDENTITY STRINGS (your ADDED lines must contain NONE of these):**\n  %s\n' "$(forbidden_tokens | tr '\n' ' ')"
+    printf -- '- **FORBIDDEN IDENTITY STRINGS (your ADDED lines and your commit message must contain NONE of these):**\n  %s\n' "$(forbidden_tokens | tr '\n' ' ')"
   } > "$LOG_DIR/porter-context.md"
-  { printf 'BRANCH=%s\nBASE=%s\n' "$BRANCH" "$BRANCH_BASE"; printf 'FILE=%s\n' "${PORT_FILES[@]}"; } > "$STATE_FILE"
   govern::log "sync-port: cut $BRANCH for $NFILES override(s); porter instructions at $LOG_DIR/porter-context.md"
-  echo "sync-port: prepared branch $BRANCH in $TEMPLATE_REPO_DIR for $NFILES override(s)."
+  echo "sync-port: prepared branch $BRANCH in $WORKTREE for $NFILES override(s)."
   echo "PORTER_CONTEXT=$LOG_DIR/porter-context.md"
   echo "BRANCH=$BRANCH"
   exit 0
@@ -409,34 +486,35 @@ fi
 
 # ── --finish: validate the porter's commits, push, open the PR ──────────────
 [[ -f "$STATE_FILE" ]] || govern::die "sync-port: no --prepare state at $STATE_FILE (run --prepare first)"
-BRANCH="$(port_state_get BRANCH)"; BRANCH_BASE="$(port_state_get BASE)"
+BRANCH="$(port_state_get BRANCH)"; BRANCH_BASE="$(port_state_get BASE)"; WORKTREE="$(port_state_get WORKTREE)"
 PORT_FILES=()
 while IFS= read -r _f; do [[ -n "$_f" ]] && PORT_FILES+=("$_f"); done < <(sed -n 's/^FILE=//p' "$STATE_FILE")
 NFILES="${#PORT_FILES[@]}"
 port_files_ml="$(printf '%s\n' "${PORT_FILES[@]}")"
-[[ -n "$BRANCH" && -n "$BRANCH_BASE" && "$NFILES" -gt 0 ]] || govern::die "sync-port: $STATE_FILE is incomplete — run --prepare again"
+[[ -n "$BRANCH" && -n "$BRANCH_BASE" && -n "$WORKTREE" && "$NFILES" -gt 0 ]] || govern::die "sync-port: $STATE_FILE is incomplete: run --prepare again"
 command -v "$GH_BIN" >/dev/null 2>&1 || govern::die "sync-port: '$GH_BIN' not found — cannot open the PR."
 [[ -d "$TEMPLATE_REPO_DIR/.git" ]] || govern::die "sync-port: $TEMPLATE_REPO_DIR is not a git repo."
+[[ -d "$WORKTREE" ]] || govern::die "sync-port: the port's worktree $WORKTREE is gone: run --prepare again (it checks out $BRANCH afresh, commits included)"
 
-if [[ "$(git -C "$TEMPLATE_REPO_DIR" branch --show-current)" != "$BRANCH" ]]; then
-  file_sync_escalation "the hub clone is not on $BRANCH any more; the porter must commit on the branch --prepare cut." "$BRANCH" "$port_files_ml"
+if [[ "$(git -C "$WORKTREE" branch --show-current)" != "$BRANCH" ]]; then
+  file_sync_escalation "the worktree $WORKTREE is not on $BRANCH any more; the porter must commit on the branch --prepare cut." "$BRANCH" "$port_files_ml"
   exit 1
 fi
-HEAD_NOW="$(git -C "$TEMPLATE_REPO_DIR" rev-parse HEAD)"
+HEAD_NOW="$(git -C "$WORKTREE" rev-parse HEAD)"
 if [[ "$HEAD_NOW" == "$BRANCH_BASE" ]]; then
   file_sync_escalation "the porter committed NOTHING (HEAD unchanged on $BRANCH)." "$BRANCH" "$port_files_ml"
   exit 1
 fi
-_dirty="$(git -C "$TEMPLATE_REPO_DIR" status --porcelain 2>/dev/null)"
+_dirty="$(git -C "$WORKTREE" status --porcelain 2>/dev/null)"
 if [[ -n "$_dirty" ]]; then
-  file_sync_escalation "the porter left UNCOMMITTED changes in the hub clone (strand: porter incomplete): $(head -5 <<<"$_dirty" | tr '\n' ' ')" "$BRANCH" "$port_files_ml"
+  file_sync_escalation "the porter left UNCOMMITTED changes in the worktree (strand: porter incomplete): $(head -5 <<<"$_dirty" | tr '\n' ' ')" "$BRANCH" "$port_files_ml"
   exit 1
 fi
 
 # ── VALIDATION GATE ────────────────────────────────────────────────────────
 CHANGED=()
 while IFS= read -r _c; do [[ -n "$_c" ]] && CHANGED+=("$_c"); done \
-  < <(git -C "$TEMPLATE_REPO_DIR" diff --name-only "origin/main...$BRANCH")
+  < <(git -C "$WORKTREE" diff --name-only "origin/main...$BRANCH")
 if [[ "${#CHANGED[@]}" -eq 0 ]]; then
   file_sync_escalation "porter committed but the diff vs origin/main is empty." "$BRANCH" "$port_files_ml"
   exit 1
@@ -457,7 +535,7 @@ fi
 synfail=""
 for f in "${CHANGED[@]}"; do
   case "$f" in *.sh)
-    if ! bash -n "$TEMPLATE_REPO_DIR/$f" 2>>"$LOG_DIR/bash-n.log"; then synfail+="$f "; fi ;;
+    if ! bash -n "$WORKTREE/$f" 2>>"$LOG_DIR/bash-n.log"; then synfail+="$f "; fi ;;
   esac
 done
 if [[ -n "$synfail" ]]; then
@@ -465,11 +543,24 @@ if [[ -n "$synfail" ]]; then
   exit 1
 fi
 
-added="$(git -C "$TEMPLATE_REPO_DIR" diff "origin/main...$BRANCH" -- "${CHANGED[@]}" \
-          | grep -E '^\+' | grep -Ev '^\+\+\+' || true)"
-leaks="$(printf '%s\n' "$added" | grep -iwE "$FREGEX" || true)"
-if [[ -n "$leaks" ]]; then
-  file_sync_escalation "GATE FAIL: ported template ADDED lines contain FORBIDDEN identity string(s). Sample: $(head -3 <<<"$leaks" | tr '\n' ' ' | cut -c1-200)" "$BRANCH" "$port_files_ml"
+# Pushing publishes every commit, not only the final tree, so the scan reads each commit the hub does
+# not have: its added lines and its message. Removed and context lines are public already. A merge
+# commit is read as a combined diff, where `++` marks a line neither parent had. A scan that cannot
+# run blocks the port.
+scan_file="$LOG_DIR/leak-scan.txt"
+if ! {
+  git -C "$WORKTREE" log --no-merges -p --text --no-color --no-ext-diff --no-textconv --format= "origin/main..$BRANCH" \
+    | LC_ALL=C awk '/^diff /{h=0} /^@@/{h=1;next} h && /^\+/{print substr($0,2)}' &&
+  git -C "$WORKTREE" log --merges --cc --text --no-color --no-ext-diff --no-textconv --format= "origin/main..$BRANCH" \
+    | LC_ALL=C awk '/^diff /{h=0} /^@@/{h=1;next} h && /^\+\+/{print substr($0,3)}' &&
+  git -C "$WORKTREE" log --no-color --format='commit message: %B' "origin/main..$BRANCH"
+} > "$scan_file" 2>>"$LOG_DIR/git.log"; then
+  file_sync_escalation "GATE FAIL: could not read the port's commits for the identity scan (see $LOG_DIR/git.log)." "$BRANCH" "$port_files_ml"
+  exit 1
+fi
+leaks="$(forbidden_hits < "$scan_file")"; leak_rc=$?
+if [[ "$leak_rc" -ne 1 ]]; then
+  file_sync_escalation "GATE FAIL: the port's ADDED lines or commit messages contain FORBIDDEN identity string(s). Every commit is scanned, so rewrite the one that holds it. Sample: $(head -3 <<<"$leaks" | tr '\n' ' ' | cut -c1-200)" "$BRANCH" "$port_files_ml"
   exit 1
 fi
 
@@ -504,7 +595,7 @@ run_scaffold_suite() {  # templates_tree label -> prints failing test names
 }
 scaffold_cmd="${GOVERN_SCAFFOLD_TEST_CMD:-}"
 if [[ -n "$scaffold_cmd" ]]; then
-  "$scaffold_cmd" "$TEMPLATES_ROOT"; scaffold_rc=$?
+  "$scaffold_cmd" "$WORKTREE/templates"; scaffold_rc=$?
   if [[ "$scaffold_rc" -ne 0 ]]; then
     file_sync_escalation "GATE FAIL — scaffold test failed (rc=$scaffold_rc; see $LOG_DIR/scaffold-*.log)." "$BRANCH" "$port_files_ml"
     exit 1
@@ -517,7 +608,7 @@ else
     baseline_fails=""; govern::log "sync-port: could not build baseline scaffold (git archive origin/main) — treating baseline as clean"
   fi
   rm -rf "$base_tmp"
-  ported_fails="$(run_scaffold_suite "$TEMPLATES_ROOT" ported)"
+  ported_fails="$(run_scaffold_suite "$WORKTREE/templates" ported)"
   if [[ "$ported_fails" == *"__BUILD_FAIL__"* ]]; then
     file_sync_escalation "GATE FAIL — could not build a scaffold workspace from the ported templates." "$BRANCH" "$port_files_ml"
     exit 1
@@ -568,7 +659,7 @@ if [[ "$fork_funnel" -eq 1 ]]; then
     fork_url="https://github.com/${fork_slug}.git"
     pushed=0
     for _try in 1 2 3 4 5; do
-      if git -C "$TEMPLATE_REPO_DIR" push -q "$fork_url" "refs/heads/$BRANCH:refs/heads/$BRANCH" 2>>"$LOG_DIR/git.log"; then pushed=1; break; fi
+      if git -C "$WORKTREE" push -q "$fork_url" "refs/heads/$BRANCH:refs/heads/$BRANCH" 2>>"$LOG_DIR/git.log"; then pushed=1; break; fi
       sleep 3
     done
     if [[ "$pushed" -ne 1 ]]; then
@@ -579,7 +670,7 @@ if [[ "$fork_funnel" -eq 1 ]]; then
 else
   # direct-access / operator-owns-origin (their fork): push the branch to origin as before.
   if [[ "${GOVERN_NO_PUSH:-0}" != "1" ]]; then
-    if ! git -C "$TEMPLATE_REPO_DIR" push -q -u origin "$BRANCH" 2>>"$LOG_DIR/git.log"; then
+    if ! git -C "$WORKTREE" push -q -u origin "$BRANCH" 2>>"$LOG_DIR/git.log"; then
       file_sync_escalation "gate PASSED but 'git push' of $BRANCH failed (see $LOG_DIR/git.log)." "$BRANCH" "$port_files_ml"
       exit 1
     fi
@@ -601,7 +692,7 @@ pr_body="Ported from a workspace's overrides of plugin files (sync-port.sh).
 Overrides ported:
 $(printf -- '- %s\n' "${PORT_FILES[@]}")
 
-Validated: only these files changed, bash -n, forbidden-identity-strings gate (added lines), scaffold govern test suite.
+Validated: only these files changed, bash -n, forbidden-identity-strings gate (added lines and commit messages), scaffold govern test suite.
 
 🤖 Generated with sync-port.sh"
 pr_url="$("$GH_BIN" pr create --repo "$CANONICAL_SLUG" --base main --head "$head_ref" \
@@ -614,6 +705,11 @@ fi
 pr_num="$(printf '%s' "$pr_url" | grep -oE '[0-9]+$' || true)"
 govern::log "sync-port: opened $CANONICAL_SLUG PR #$pr_num (head $head_ref) — $pr_url"
 rm -f "$STATE_FILE"
-sync_port_restore_templates_main
+# Only the worktree --prepare made is removed; the branch stays. The checkout is clean (checked above),
+# so no --force: git refuses if something changed since, and the folder is then kept.
+case "$WORKTREE" in
+  "$LOG_DIR"/port-*) git -C "$TEMPLATE_REPO_DIR" worktree remove "$WORKTREE" 2>>"$LOG_DIR/git.log" \
+    || govern::log "sync-port: kept the worktree $WORKTREE (git would not remove it; see $LOG_DIR/git.log)" ;;
+esac
 echo "sync-port: ported $NFILES override(s) → $CANONICAL_SLUG PR #$pr_num ($pr_url) — opened for HUMAN review, not merged."
 exit 0
