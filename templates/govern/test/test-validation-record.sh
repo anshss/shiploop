@@ -186,4 +186,10 @@ out12="$(bash "$VR" --ticket 61 --title "no fields" --evidence "PASS" --source t
 assert_eq "$out12" "$out10" "9. re-running with fields for an existing record keeps the same file"
 assert_eq "$(blk "$T/$out12")" "" "9. ...and does not retrofit the block onto it"
 
+
+# ── --env with no --sha, on the system bash (3.2 on macOS trips an unguarded empty array) ──────
+out13="$(/bin/bash "$VR" --ticket 64 --title "env without sha" --evidence "PASS" --source test --gating self --env prod 2>/dev/null)"; rc13=$?
+assert_eq "$rc13" "0" "10. --env without --sha succeeds under /bin/bash"
+assert_contains "$(cat "$T/$out13" 2>/dev/null)" "env: prod" "10. ...and writes the record"
+
 assert_done

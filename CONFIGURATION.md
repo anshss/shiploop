@@ -111,7 +111,7 @@ being off means no hook or seed points at it.
 
 The monitor is deliberately stingy: every line it prints costs context in the very session shiploop
 exists to keep cheap. It dedupes repeated states, caps itself at 6 lines/minute
-(`GOVERN_MONITOR_MAX_PER_MIN`), attaches at the *end* of the log so history is never replayed, and
+(`GOVERN_MONITOR_MAX_PER_MIN`, with everything over it in one poll joined into one line that names each subagent), attaches at the *end* of the log so history is never replayed, and
 prints nothing at all when there is no fleet. It polls every `GOVERN_MONITOR_POLL_S` seconds
 (default 15) and holds a state for `GOVERN_MONITOR_DEDUPE_S` seconds (default 120) before repeating
 it.
