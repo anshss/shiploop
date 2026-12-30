@@ -289,4 +289,29 @@ assert_eq "$(calls)/$(rows)" "40|41 --keep-unmet/40 resolved -|41 resolved 2" "1
 assert_eq "$(jq -c '[.doneWhen[] | [.clause, .ticket]]' "$T/land-body-40.json" "$T/land-body-41.json" | paste -sd'|' -)" \
   '[["p",40]]|[["q",41],["r",41]]' "13f. each call gets its own clauses, stamped; an unnamed one is the primary's"
 
+# 14. a lesson that did not fully land: the line says whether it reached its file, so nobody writes it
+#     twice, and the ticket is booked whatever happened
+printf '#!/usr/bin/env bash\ncat >/dev/null\nexit "${STUB_LESSON_RC:-0}"\n' > "$T/bin/lesson-route.sh"; chmod +x "$T/bin/lesson-route.sh"
+lesson="{$G,\"lessonPatch\":{\"file\":\"CLAUDE.md\",\"anchor\":\"## Misc\",\"text\":\"the rule\"}}"
+lesson_case() { # <lesson-route rc> <expected text>
+  export STUB_LESSON_RC="$1"
+  run_group "$lesson"
+  assert_eq "$rc/$(rows)" "0/40 resolved -" "14. lesson-route exit $1: the ticket is booked"
+  assert_contains "$out" "$2" "14. lesson-route exit $1: says what happened"
+}
+lesson_case 10 "LESSON NOT PUSHED: it is committed on local main"
+assert_contains "$out" "do not apply the lesson again" "14. exit 10: ...and not to apply it again"
+lesson_case 18 "LESSON NOT WRITTEN: the main checkout is not on main"
+assert_contains "$out" '{"lessonPatch":{"file":"CLAUDE.md","anchor":"## Misc","text":"the rule"}}' "14. exit 18: ...and prints the lesson to re-run with"
+lesson_case 19 "LESSON NOT COMMITTED: it is written in its file"
+assert_contains "$out" "do not apply the lesson again" "14. exit 19: ...and not to apply it again"
+for n in 10 18 19; do
+  export STUB_LESSON_RC="$n"; run_group "$lesson"
+  assert_not_contains "$out" "nothing landed" "14. exit $n never claims the refusal of other codes"
+done
+lesson_case 1 "LESSON ROUTING FAILED (nothing landed"
+export STUB_LESSON_RC=0; run_group "$lesson"
+assert_not_contains "$out" "LESSON" "14. a routed lesson prints no failure line"
+unset STUB_LESSON_RC
+
 assert_done

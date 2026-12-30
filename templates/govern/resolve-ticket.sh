@@ -113,8 +113,8 @@
 #      split-off lesson-route.sh, which commits the lesson as its own commit. A routing failure
 #      (e.g. an at-budget appendix refusal) is PRINTED to the caller — loud, at resolve's own
 #      output level, never buried in a bookkeep log line — but does not fail the resolve: the
-#      landing already happened, so the ticket stays booked and the lesson is re-applied by hand
-#      or on a --no-merge re-run.
+#      landing already happened, so the ticket stays booked, and the line says whether the lesson
+#      reached its file (its exits 10 and 19: never apply it again) or not (18, and any other code).
 #   8. Worker-boundary cleanup that belongs wherever a worker's resolution actually lands: tear down
 #      the ticket's worktree (its dispatch record, else the report's rootScope.worktree) with
 #      `rm.sh --landed`, which never discards work: a worktree holding anything unshipped is KEPT and
@@ -840,9 +840,18 @@ if [[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" =
   jq -r '.lessonPatch | if type == "object" then "  \(.file // "CLAUDE.md") \(.anchor // ""): \(.text // "")" else "  \(tostring)" end' <<<"$report" >&2 2>/dev/null || true
 elif [[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" == "true" ]]; then
   _lesson_title="$(govern::ticket_title "$N" "$TICKETS_FILE")"
-  if ! printf '%s' "$report" | "$DIR/lesson-route.sh" "$N" ${_lesson_title:+--title "$_lesson_title"}; then
-    echo "resolve-ticket #$N: LESSON ROUTING FAILED (nothing landed; the queue block and booking are unaffected). The refusal is printed above: fix the report's lessonPatch and re-run resolve with --no-merge, or apply the lesson by hand." >&2
-  fi
+  # What to do next depends on whether the lesson reached its file: applying it again on top of an edit
+  # or a commit that is already there would write it twice. The ticket stays booked in every case.
+  _lesson_rc=0
+  printf '%s' "$report" | "$DIR/lesson-route.sh" "$N" ${_lesson_title:+--title "$_lesson_title"} || _lesson_rc=$?
+  case "$_lesson_rc" in
+    0) ;;
+    10) echo "resolve-ticket #$N: LESSON NOT PUSHED: it is committed on local main, but the push to origin/main failed. The ticket is booked. Reconcile ('git pull --rebase origin main && git push'); do not apply the lesson again." >&2 ;;
+    18) echo "resolve-ticket #$N: LESSON NOT WRITTEN: the main checkout is not on main (named above). The ticket is booked. Switch it to main, then re-run only this step, from the workspace root, with the JSON below on stdin: bash scripts/lib/hub-resolve.sh --run govern/lesson-route.sh $N" >&2
+        jq -c '{lessonPatch}' <<<"$report" >&2 || true ;;
+    19) echo "resolve-ticket #$N: LESSON NOT COMMITTED: it is written in its file, but the commit failed (git's reason is above). The ticket is booked. Fix the cause, then commit that edit or restore the file; do not apply the lesson again on top of it." >&2 ;;
+    *) echo "resolve-ticket #$N: LESSON ROUTING FAILED (nothing landed; the queue block and booking are unaffected). The refusal is printed above: fix the report's lessonPatch and re-run resolve with --no-merge, or apply the lesson by hand." >&2 ;;
+  esac
 fi
 
 # ── 6. Worker-boundary cleanup that belongs wherever a resolution lands: worktree teardown. ──
