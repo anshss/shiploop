@@ -38,6 +38,11 @@
 # (govern::queue_foreign_changes; GOVERN_QUEUE_FOREIGN_GUARD=0 disables the check). Nothing is appended.
 # Exit 10: the push to origin/main failed after its retries. The ticket is committed on local main
 # but UNPUBLISHED, no number is printed, and stderr says how to reconcile.
+# Exit 18: the checkout is not on main. Nothing is appended.
+# Exit 19: git refused the commit. The block is in the tickets file, uncommitted; no number is
+# printed, and stderr names the file to commit or restore.
+# The body is read with a bounded wait for its first line (GOVERN_RESOLVE_STDIN_WAIT_S, default 10s):
+# a stdin that stays open and silent files nothing.
 #
 # NOTHING in this script may exit silently: an ERR trap names the failing line and cause, and one
 # EXIT trap reports any exit that filed nothing (forcing it non-zero) — a silent no-op is not
@@ -45,7 +50,10 @@
 # (govern::_ft_verify_appended): until that runs, any exit — zero or not — is reported as a failed
 # filing, so a caller can never mistake a no-op for a filed ticket number.
 set -Eeuo pipefail
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; source "$DIR/lib/common.sh"
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Run from a linked worktree, work on the main checkout: the queue lives there.
+GOVERN_USE_MAIN_CHECKOUT=1
+source "$DIR/lib/common.sh"
 
 ft_filed=""   # set once the ticket is verifiably on disk; an EXIT while this is empty is a failure
 ft_lock=""    # bookkeep lock to release on exit, once held
@@ -76,9 +84,12 @@ while [[ "${1:-}" == --* ]]; do
   govern::die "unknown flag '$1'. Positional usage: file-ticket.sh \"Short title\" [Severity] < body.md (there is no --title and no --body-file: the title and severity are positional args, the body arrives on stdin)"
 done
 
-title="${1:?ticket title required (arg 1)}"
+[[ -n "${1:-}" ]] || govern::die "ticket title required. Usage: file-ticket.sh \"Short title\" [Severity] < body.md"
+title="$1"
 sev="${2:-Medium}"
-body="$(cat)"
+body=""
+govern::read_stdin_bounded body \
+  || govern::die "file-ticket: waited ${GOVERN_RESOLVE_STDIN_WAIT_S:-10}s for the ticket body on stdin and nothing arrived; nothing was filed. Pipe or redirect the body in: file-ticket.sh \"Short title\" [Severity] < body.md"
 [[ -n "${body//[[:space:]]/}" ]] || govern::die "ticket body required on stdin"
 # The emitter owns the `**Severity:**` field (it is arg 2 here), so strip any copy the caller also
 # put in the body: callers routinely open a body with `**Severity:** High — <rationale>`; that
@@ -169,6 +180,9 @@ if [[ "${GOVERN_FILE_TICKET_NO_COMMIT:-0}" == "1" ]]; then
   echo "$n"
   exit 0
 fi
+
+ft_rc=0; govern::publish_guard "$commit_dir" || ft_rc=$?
+[[ "$ft_rc" -eq 0 ]] || exit "$ft_rc"
 
 # Hold the bookkeep lock across the ENTIRE allocate→append→commit→push so a concurrent
 # land-resolution.sh run can't read tickets.md on a stale base and clobber our append.
@@ -281,41 +295,20 @@ printf '\n## #%s — %s\n\n**Severity:** %s\n%s\n%s\n---\n' "$n" "$title" "$sev"
 govern::_ft_verify_appended "$n"
 [[ -z "$dup_note" ]] || printf '%s\n' "$dup_note" >&2
 
-# Commit tickets.md + .ticket-seq and CAS-push to origin/main with rebase-retry, so the filed ticket
-# can never be left uncommitted (and thus clobbered by a concurrent land-resolution.sh run). Mirrors
-# land-resolution.sh's step-4/5. The commit is pathspec-scoped, so it never sweeps up unrelated staged changes.
-# No-op outside a git repo (tests/offline; append stays on disk), commits locally but skips the push
-# under GOVERN_NO_PUSH=1 / no origin. A push that still fails after the retries exits 10 and prints no
-# number: the ticket is committed locally but origin/main does not carry it, so a dispatch (which
-# re-verifies against origin/main) would read it as missing.
-if git -C "$commit_dir" rev-parse --git-dir >/dev/null 2>&1; then
-  ( cd "$commit_dir"
-    git add -- "$(basename "$TICKETS_FILE")" >/dev/null 2>&1 || true
-    git add -- "$SEQ_FILE" >/dev/null 2>&1 || true   # absolute path; no-op if outside the repo (tests)
-    # A pathspec git cannot match fails the WHOLE commit, and the `|| true` below would hide that:
-    # a seq file outside this repo (or ignored by it) left the filing uncommitted, and the next
-    # filing's foreign-changes guard then refused with exit 12. So when git does not track the seq
-    # file here, the commit names the tickets file alone (named twice, which git accepts). This
-    # runs inside the subshell, so SEQ_FILE outside it is untouched.
-    git ls-files --error-unmatch -- "$SEQ_FILE" >/dev/null 2>&1 || SEQ_FILE="$(basename "$TICKETS_FILE")"
-    git commit -q -m "docs(tickets): file #$n — $title" -- "$(basename "$TICKETS_FILE")" "$SEQ_FILE" >/dev/null 2>&1 || true
-    if [[ "${GOVERN_NO_PUSH:-0}" != "1" ]] && git remote get-url origin >/dev/null 2>&1; then
-      # CAS-with-retry: if origin advanced under us (a concurrent driver's land-resolution.sh run / another filing
-      # pushed), rebase our append-only commit onto the new origin/main and retry — a LOOP, not a
-      # single try, so two+ racers can't exhaust one retry and leave our append unpushed. The append
-      # is at end-of-file and the seq bump is monotonic, so the rebase replays cleanly. NEVER
-      # force-push.
-      pushed=0
-      for _attempt in 1 2 3 4 5; do
-        if git push origin HEAD:main >/dev/null 2>&1; then pushed=1; break; fi
-        git pull --rebase origin main >/dev/null 2>&1 || { git rebase --abort >/dev/null 2>&1 || true; break; }
-      done
-      if [[ "$pushed" != "1" ]]; then
-        printf '[govern ERROR] file-ticket: #%s is UNPUBLISHED: committed on local main, but the push to origin/main failed after 5 rebase-retries, so origin/main does not carry it and a dispatch reads it as missing. Reconcile (git pull --rebase origin main && git push) before using the number.\n' "$n" >&2
-        exit 10
-      fi
-    fi ) || exit $?
-fi
+# Commit the tickets file and the seq file, and nothing else, then publish main under the lock, so the
+# filed ticket can never be left uncommitted for a concurrent landing to overwrite. A seq file outside
+# this repo, or ignored by it, is left out of the commit. No number is printed on a failure: origin/main
+# does not carry the ticket, so a dispatch (which re-verifies there) would read it as missing.
+govern::publish_main "$commit_dir" "docs(tickets): file #$n — $title" "$(basename "$TICKETS_FILE")" "$SEQ_FILE" || ft_rc=$?
+case "$ft_rc" in
+  0) : ;;
+  10)
+    printf '[govern ERROR] file-ticket: #%s is UNPUBLISHED: committed on local main, but the push to origin/main failed, so origin/main does not carry it and a dispatch reads it as missing. Reconcile (git pull --rebase origin main && git push) before using the number.\n' "$n" >&2
+    exit 10 ;;
+  *)
+    printf '[govern ERROR] file-ticket: #%s was NOT filed: its block is in %s but not committed, and every queue writer refuses with exit 12 while that file has uncommitted changes. Fix the cause above and commit the file, or restore it (git -C %q restore --staged --worktree -- %q) and file again.\n' "$n" "$TICKETS_FILE" "$commit_dir" "$(basename "$TICKETS_FILE")" >&2
+    exit "$ft_rc" ;;
+esac
 
 # Report a stored-file fault (duplicate heading, second Severity, number above the seq file) the moment it is written, so it is read at the filing and not at the end of a session.
 if [[ -x "$DIR/lint-tickets.sh" ]]; then

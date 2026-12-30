@@ -17,8 +17,13 @@
 # never re-touched. Commits the result in the dir holding tickets.md (like land-resolution.sh).
 #
 # Usage:  escalations-apply-answers.sh        (no args; reads the governor files)
+# Exit 10: applied and committed on local main, but the push failed. Exit 18: the checkout is not on
+# main, nothing applied. Exit 19: applied in the tree, but git refused the commit.
 set -euo pipefail
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; source "$DIR/lib/common.sh"
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Run from a linked worktree, work on the main checkout: the queue lives there.
+GOVERN_USE_MAIN_CHECKOUT=1
+source "$DIR/lib/common.sh"
 govern::require jq
 DATE="$(date +%Y-%m-%d)"
 
@@ -35,6 +40,10 @@ if [[ "$n_entries" -le 0 ]]; then
   "$DIR/escalations-emit-pending.sh" >/dev/null 2>&1 || true
   echo "no open escalations — nothing to apply"; exit 0
 fi
+
+# Before any edit, and before the approve-all disposition files a public issue.
+apply_rc=0; govern::publish_guard "$(dirname "$TICKETS_FILE")" || apply_rc=$?
+[[ "$apply_rc" -eq 0 ]] || exit "$apply_rc"
 
 # Serialize the tickets.md / escalations.md read-modify-write against a concurrent driver's
 # land-resolution.sh run, reusing the same lock. Busy >60s refuses before any edit.
@@ -296,31 +305,21 @@ rm -f "$notes_file"
 # 5. Refresh pending-escalations.json so it no longer lists what we just closed.
 "$DIR/escalations-emit-pending.sh" >/dev/null 2>&1 || true
 
-# 6. Commit the result in the dir holding tickets.md (the main checkout in real use), the same
-#    place + style land-resolution.sh commits. Guarded push so local main stays == origin/main —
-#    the same invariant land-resolution.sh / preflight-main.sh rely on (a concurrent operator
-#    session commits meta files to the SAME main, so the harness must keep them in sync). The push
-#    is plain ff-only (never forced) and is skipped with no remote (local-only / test repo) and
-#    under GOVERN_NO_PUSH=1.
+# 6. Commit the governor's own files, and nothing else that is staged, then publish main.
 commit_dir="$(cd "$(dirname "$TICKETS_FILE")" 2>/dev/null && pwd || true)"   # '|| true' → "" if dir missing
 govern::assert_commit_dir "$commit_dir"   # fail closed if the queue dir is missing
-( cd "$commit_dir"
-  # Stage only files that EXIST — the externalization review queue + ledger (edited by the approve-all /
-  # move-back dispositions under GOVERN_EXTERNALIZE_NO_COMMIT=1) are absent on a run with no externalize
-  # disposition, and a single missing pathspec would make `git add` fail the WHOLE add (staging nothing).
-  _addfiles=()
-  for _f in "$TICKETS_FILE" "$TICKETS_PARKED_FILE" "$ESCALATIONS_FILE" "$PREFERENCES_FILE" "$EXTERNALIZE_REVIEW_FILE" "$EXTERNALIZED_FILE"; do
-    [[ -e "$_f" ]] && _addfiles+=("$_f")
-  done
-  git add -- "${_addfiles[@]}" 2>/dev/null || true
-  # Sweep-guard: commit ONLY the governor's own paths. A bare pathspec-less `git commit` here
-  # committed the ENTIRE staged index — in a shared checkout a co-tenant's staged .claude/context WIP
-  # got swept onto origin/main under this message (incident 2026-07-17). Scope to "${_addfiles[@]}"
-  # (the exact files staged just above) so it is structurally incapable of it.
-  [[ ${#_addfiles[@]} -gt 0 ]] && git commit -q -m "docs(governor): apply escalation answers (un-park ${n_unpark}, defer ${n_defer}, mitigated ${n_mitigated}, externalize ${n_ext}, rules ${n_rule}, reconciled ${n_reconciled})" -- "${_addfiles[@]}" || true
-  if [[ "${GOVERN_NO_PUSH:-0}" != "1" ]] && git remote get-url origin >/dev/null 2>&1; then
-    git push origin HEAD:main >/dev/null 2>&1 \
-      || govern::log "apply-answers: push to origin/main failed — local main now ahead; run 'git push' before the next harness ticket"
-  fi
-)
-echo "applied escalation answers: un-parked $n_unpark, deferred $n_defer, mitigated $n_mitigated, rules added $n_rule, externalized $n_ext, reconciled $n_reconciled"
+# Name only files that exist: the externalization review queue and ledger are absent until that lane runs.
+_addfiles=()
+for _f in "$TICKETS_FILE" "$TICKETS_PARKED_FILE" "$ESCALATIONS_FILE" "$PREFERENCES_FILE" "$EXTERNALIZE_REVIEW_FILE" "$EXTERNALIZED_FILE"; do
+  if [[ -e "$_f" ]]; then _addfiles+=("$_f"); fi
+done
+govern::publish_main "$commit_dir" "docs(governor): apply escalation answers (un-park ${n_unpark}, defer ${n_defer}, mitigated ${n_mitigated}, externalize ${n_ext}, rules ${n_rule}, reconciled ${n_reconciled})" \
+  ${_addfiles[@]+"${_addfiles[@]}"} || apply_rc=$?
+# The outcome goes to stdout in every case: the session-start hook shows only that.
+summary="un-parked $n_unpark, deferred $n_defer, mitigated $n_mitigated, rules added $n_rule, externalized $n_ext, reconciled $n_reconciled"
+case "$apply_rc" in
+  0)  echo "applied escalation answers: $summary" ;;
+  10) echo "applied escalation answers on local main only, the push to origin/main failed (exit 10): $summary. Reconcile: git pull --rebase origin main && git push" ;;
+  *)  echo "escalation answers were applied in the tree but NOT committed (exit $apply_rc): $summary. Every queue writer refuses with exit 12 while $TICKETS_FILE has uncommitted changes. Fix the cause (git -C $commit_dir commit shows it) and commit: ${_addfiles[*]+"${_addfiles[*]}"}" ;;
+esac
+exit "$apply_rc"
