@@ -78,7 +78,7 @@ HIST="$T/governor/ticket-history.jsonl"
 report='{"status":"resolved","pr":{"repo":"alpha","number":901,"url":"http://pr/1"},"prs":[],"lessonPatch":null,"newTickets":[],"migration":{"needed":true,"destructive":false,"name":"20260623_add_index","note":"CREATE INDEX"}}'
 
 # There is no apply path: any needed migration on a non-local-first repo refuses
-# with the ONE message (apply by hand, re-run with --no-merge), parks, and never lands — even
+# with the ONE message (apply by hand, re-run with --migration-applied), parks, and never lands — even
 # though the PR itself was merged by the stub above.
 : > "$LANDED"
 out="$( cd "$T" && printf '%s' "$report" \
@@ -87,7 +87,7 @@ rc=$?
 
 assert_eq "$rc" "6" "a needed prod migration exits 6 (the ONE-refusal path)"
 assert_eq "$(landed_count)" "0" "nothing landed, land-resolution.sh was never reached"
-assert_contains "$out" "needs a prod migration (20260623_add_index): apply it by hand, then re-run with --no-merge" "the ONE migration refusal message is printed (not a silent abort)"
+assert_contains "$out" "needs a prod migration (20260623_add_index): apply it by hand, then re-run with --migration-applied. Nothing was merged." "the ONE migration refusal message is printed (not a silent abort)"
 assert_eq "$(jq -r 'select(.ticket==1) | .status' "$HIST" | tail -1)" "parked" "a parked row was appended to ticket-history.jsonl (#1 surfaced, not dropped)"
 
 assert_done
