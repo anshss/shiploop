@@ -60,7 +60,9 @@ detected or defaulted, and shown.
 
 **A change typed through Other** comes in plain words ("auto, and real users", "call it api", "leave my
 CLAUDE.md alone"). Apply every part of it, say in one line what changed, and go on. Do not ask about it
-again. If it changes a name or a folder, re-run that path's preflight with the new value first.
+again. Then re-read every project line in `$PROJECT_FILE` and rewrite each one the answer touches: the
+rung, who uses it and the push line have to agree with each other. If it changes a name or a folder,
+re-run that path's preflight with the new value first.
 
 ## Learn the project
 
@@ -76,6 +78,14 @@ Turn it into the "This project" lines, eight at most, and write them to a file o
 - **Each line gives the fact and what it allows.** "No users yet" alone does not tell a session it may
   push. Write: "Only the owner uses this. A bad deploy costs only them: fix forward, and do not hold a
   push for follow-up work."
+- **One line says what a push to main does and who decides it**, so a deploy never stands alone as a
+  warning. It binds this session as much as a worker: on `auto`, "workers may merge" is not enough.
+  Write it for the rung (`pr-only` until an answer says otherwise), and when a push does something
+  other than deploy, say that instead:
+  - `auto`: "A push to main deploys production, and that is expected: when work is finished and its
+    tests pass, commit and push it without asking, then say what went live. Ask first only when a later
+    push cannot undo it (a store submission, a data migration, money, a message to users)."
+  - `pr-only` and `observe`: "A push to main deploys production: open a PR, the owner merges."
 - **Say where it came from** when you read it rather than heard it: end the line with
   `(from <file>)`, or `(from git history)`.
 - **What nobody knows is written as "not known yet"**, never guessed and never asked. Add once: "The
