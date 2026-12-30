@@ -9,6 +9,8 @@
 #   5. GOVERN_STATUS_WORKERS=0 prints nothing; a transcript idle past GOVERN_WORKER_STALE_S is hidden.
 #   6. the PR line reads the worker's ticket through its dispatch record, and a squash-merged PR (GitHub
 #      reports it CLOSED with a merge time) reads MERGED; a ticket with no record prints no PR line.
+#   7. the times are printed, with no call to an undefined helper.
+#   8. the recorded focus area heads the output, and nothing does when none is recorded.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -75,6 +77,13 @@ assert_contains "$out" "worker-32" "2. the finished worker is listed"
 parked_block="$(printf '%s\n' "$out" | awk '/^  worker-/{f = ($1 == "worker-32")} f')"
 assert_not_contains "$parked_block" "waiting on background" "2. the finished worker has no waiting line (negative control)"
 assert_contains "$out" "last gate line" "4. the gate log the transcript names shows its tail"
+assert_not_contains "$out" "command not found" "7. status calls no undefined helper"
+assert_contains "$out" "dispatched 10m ago" "7. the dispatch age is printed"
+assert_contains "$out" "last tool 8m ago" "7. the last tool's age is printed"
+assert_not_contains "$out" "focus:" "8. with no focus recorded no focus line is printed"
+mkdir -p "$T/queue"; printf 'Set: 2026-12-23\nArea:\nthe signup flow\nIn play:\n' > "$T/queue/focus.md"
+assert_eq "$(run_st "$T/fall" | sed -n '1p')" "focus: the signup flow" "8. the recorded focus area heads the output"
+rm "$T/queue/focus.md"
 assert_not_contains "$out" "worker-33" "5. a transcript idle past the stale bound is hidden"
 
 out="$(run_st "$T/stub")"

@@ -8,7 +8,8 @@
 # `subagents/` directory under the Claude project dir for this workspace
 # (GOVERN_STATUS_SUBAGENTS_DIR overrides, which is also the test seam), so it works standalone.
 # Text only. No model call, no network, no lock: safe to run from inside a Claude session, from CI,
-# or over SSH while a run is mid-flight.
+# or over SSH while a run is mid-flight. The operator's recorded focus area (queue/focus.md) heads the
+# output when there is one.
 #
 # Usage:
 #   scripts/govern/status.sh              # text
@@ -20,7 +21,7 @@ source "$DIR/lib/common.sh"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    -h|--help)  sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)  sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) printf 'unknown argument: %s (try --help)\n' "$1" >&2; exit 2 ;;
   esac
   shift
@@ -59,6 +60,15 @@ status_worker_facts() { # <transcript> -> "first_ts last_ts last_tool_ts last_is
   return 0
 }
 
+status_hms() { # <seconds> -> 45s, 12m, 3h05m
+  local s="${1:-0}"
+  [[ "$s" =~ ^[0-9]+$ ]] || s=0
+  if [[ "$s" -lt 60 ]]; then printf '%ss' "$s"
+  elif [[ "$s" -lt 3600 ]]; then printf '%sm' $(( s / 60 ))
+  else printf '%dh%02dm' $(( s / 3600 )) $(( s % 3600 / 60 )); fi
+  return 0
+}
+
 status_workers() { # prints the section; nothing when there is nothing to say
   [[ "${GOVERN_STATUS_WORKERS:-1}" != "0" ]] || return 0
   command -v jq >/dev/null 2>&1 || return 0
@@ -91,8 +101,8 @@ status_workers() { # prints the section; nothing when there is nothing to say
     n=$((n+1))
     [[ "$n" -eq 1 ]] && printf 'workers (this session):\n'
     printf '  %-22s %-7s %-8s dispatched %s ago · last tool %s · idle %s\n' "$wname" "${wmodel:-?}" "$state" \
-      "$(hms "$(( now_s - first ))")" \
-      "$([[ "${ltool:-0}" -gt 0 ]] && printf '%s ago' "$(hms "$(( now_s - ltool ))")" || printf 'none')" "$(hms "$idle")"
+      "$(status_hms "$(( now_s - first ))")" \
+      "$([[ "${ltool:-0}" -gt 0 ]] && printf '%s ago' "$(status_hms "$(( now_s - ltool ))")" || printf 'none')" "$(status_hms "$idle")"
     [[ -n "$pend" ]] && printf '    waiting on background task(s): %s\n' "$pend"
     status_worker_pr "$wname"
     status_worker_log "$f"
@@ -146,6 +156,14 @@ status_worker_log() { # <transcript>
   return 0
 }
 
+status_focus() { # the operator's recorded focus area on one line, nothing when none is recorded
+  local area
+  area="$(govern::focus_section Area "$QUEUE_DIR/focus.md" | tr '\n' ' ')"
+  area="${area% }"
+  [[ -z "$area" ]] || printf 'focus: %s\n' "$area"
+  return 0
+}
 
+status_focus
 status_workers
 exit 0

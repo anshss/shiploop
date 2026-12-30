@@ -88,8 +88,9 @@ Examples use `npm run` (default `ROOT_PM`); substitute `pnpm <script>` / `yarn <
 | `npm run worktree:new -- <slug>` | Allocate a slot; create isolated worktrees on branch `<slug>` |
 | `npm run worktree:rm -- <slug>` | Clean up + remove a worktree, free its slot |
 | `npm run worktree:status` | Slot table (`-- --gc` prunes orphans) |
-| `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` | The front door: runs the gates (`govern:pre-dispatch`, one verdict line `proceed` / `skip: <reason>` / `refuse: <reason>`), cuts the packet (`govern:dispatch-packet`), prints the verdict, the ticket and the exact `Agent` call; `--role <worker\|worker-retry>` under a model profile |
-| `npm run govern:status` | What is running now: active workers, their age and pending background tasks |
+| `npm run govern:dispatch -- <N>[,<N>] [--model <id>]` | The front door: runs the gates (`govern:pre-dispatch`, one verdict line `proceed` / `skip: <reason>` / `refuse: <reason>`), cuts the packet (`govern:dispatch-packet`), prints the verdict, the ticket and the exact `Agent` call; `--role <worker\|worker-retry>` under a model profile. `--over <N>[,<N>]` (with `--why "<their words>"`) records that the operator chose this over tickets you had put first, `--suggested` that they took your list; `--again` lets a ticket with a live worker through |
+| `npm run govern:status` | What is running now: active workers, their age and pending background tasks, under the recorded focus area |
+| `npm run govern:focus` | What the operator cares about: the focus, leanings and declined leans in `queue/focus.md`, every pick they made over your list in the last 60 days, and the last ten picks. Read it before proposing a leaning |
 | `npm run govern:spend` | What sessions and tickets have cost: last 7 and 30 days, the five most expensive tickets, CI wait share and retry rate, each with its window and inputs; `-- --ticket <N>`, `-- --json` |
 | *(say "work on \<tickets\>")* | Dispatch a `worker` subagent for ticket N and pipe its JSON report onward (see Dispatch below) |
 | `npm run govern:resolve -- <N>` | Reads the worker's report from `governor/reports/<N>.json` (or JSON on stdin): awaits CI, merges, lands the resolution and deletes the queue block |
@@ -264,12 +265,14 @@ not reached yet) the plugin's hook stays silent so nothing fires twice. The hook
 Each hook belongs to a component of the install profile (above); the runner skips a hook whose
 component is off.
 - **SessionStart:** `learnings-digest.sh` (inject newest `learnings.md` entries, nothing if none) ·
+  `focus-digest.sh` (the operator's focus and leanings from `queue/focus.md`, and how to rank by them) ·
   `check-main-on-main.sh` (warn on drift) · `session-reconcile.sh` (apply answered escalations and
   regenerate `governor/pending-escalations.json`; the stale-queue warning) · `model-family-line.sh`
   (under a model profile, print the family and its models, highest first) · `ability-habit.sh` (the
   first session after setup is asked to offer one repeated action as a script or skill) · optional
   project drift check.
-- **UserPromptSubmit:** `router-posture-reminder.sh` (prime delegate-heavy-work-to-a-child posture
+- **UserPromptSubmit:** `focus-digest.sh` (prints again only when `queue/focus.md` changed since this
+  session last saw it) · `router-posture-reminder.sh` (prime delegate-heavy-work-to-a-child posture
   once per session) · `child-usage-line.sh` (a prompt carrying a `<task-notification>` from a
   background child gets its usage line).
 - **PostToolUse (Bash|Monitor):** `bg-task-ledger.sh` (record each background launch for the wait
