@@ -21,8 +21,9 @@
 #   7. settings-merge writes and touches no hook entry: a copy-era entry, an operator entry and a
 #      same-named entry outside the workspace all stay byte-for-byte (the migration owns copy-era
 #      entries; the plugin registers shiploop's hooks).
-#   8. gitignore on an existing .gitignore appends nothing and names the template patterns it lacks
-#      (one may have been removed on purpose), and a second run is byte-identical.
+#   8. gitignore on an existing .gitignore appends the runtime patterns it lacks (files only shiploop
+#      writes), only names every other missing pattern (one may have been removed on purpose), keeps
+#      the operator's lines first and in order, and a second run is byte-identical.
 #   9. --diff-only exits 0 when the served-file probes are in sync even though
 #      config_drift_report has real (non-byte-comparable) drift to report — config
 #      drift must never flip the exit code.
@@ -194,16 +195,25 @@ assert_eq "$?" "0" "7. settings-merge exits 0"
 assert_eq "$(jq -c '.hooks' "$W7/.claude/settings.json")" "$hooks_before" "7. the hook block is byte-for-byte unchanged"
 assert_eq "$(jq -r '.env.BASH_MAX_TIMEOUT_MS' "$W7/.claude/settings.json")" "3600000" "7. the missing env keys are still added"
 
-# ── 8. gitignore on an existing file: nothing appended, the gap named ───────
+# ── 8. gitignore on an existing file: runtime lines appended, the rest of the gap named ───────
 W8="$ROOT/ws8"; mkdir -p "$W8"
-echo "node_modules/" > "$W8/.gitignore"
+printf 'node_modules\nmy-own-dir/' > "$W8/.gitignore"      # no trailing newline
 bash "$SCAFFOLD" --workspace-dir "$W8" --templates "$TEMPLATES" \
   --component gitignore --yes >"$ROOT/scaf-cfg-w8.log" 2>&1
-assert_eq "$(cat "$W8/.gitignore")" "node_modules/" "8. an existing .gitignore gets nothing appended"
-assert_contains "$(cat "$ROOT/scaf-cfg-w8.log")" "governor/agents/" "8. the run names a template pattern the file lacks"
+g8="$(cat "$W8/.gitignore")"
+assert_eq "$(sed -n '1,2p' "$W8/.gitignore")" $'node_modules\nmy-own-dir/' "8. the operator's own lines stay first, unbroken"
+for pat in 'logs/' 'governor/agents/' 'governor/reports/' '.claude/settings.local.json' '.worktrees/*' '!.worktrees/.gitkeep' \
+           '.wt/' 'worktree.env' '.dispatch-packet.md' '.governor-notes.md'; do
+  assert_eq "$(grep -cFx -- "$pat" "$W8/.gitignore")" "1" "8. the runtime pattern $pat is appended once"
+done
+assert_eq "$(grep -c 'node_modules' "$W8/.gitignore")" "1" "8. a pattern already covered (node_modules) is not repeated"
+for pat in '.env' '.DS_Store' '.plans/' '/pnpm-lock.yaml'; do
+  assert_eq "$(grep -cFx -- "$pat" "$W8/.gitignore")" "0" "8. $pat is not a runtime pattern, so it is not appended"
+  assert_contains "$(cat "$ROOT/scaf-cfg-w8.log")" "$pat" "8. ... and the run names it"
+done
 bash "$SCAFFOLD" --workspace-dir "$W8" --templates "$TEMPLATES" \
   --component gitignore --yes >>"$ROOT/scaf-cfg-w8.log" 2>&1
-assert_eq "$(cat "$W8/.gitignore")" "node_modules/" "8. second run is byte-identical (idempotent)"
+assert_eq "$(cat "$W8/.gitignore")" "$g8" "8. second run is byte-identical (idempotent)"
 
 # ── 9. --diff-only: config drift reported, but exit code stays 0 ────────────
 W9="$ROOT/ws9"; mkdir -p "$W9"

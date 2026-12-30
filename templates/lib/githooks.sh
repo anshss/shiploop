@@ -75,6 +75,14 @@ resolve_subrepo_hooksdir() {
   printf '%s\n' "$hooksdir"
 }
 
+# subrepo_hooks_off <subrepo_path>: rc 0 when the repo's owner asked for no shiploop hooks in it. The
+# answer is `git config shiploop.hooks false` in that repo: it lives in the repo's own git config,
+# which every worktree of the repo shares, so each installer and the audit below give the same answer
+# wherever they run from.
+subrepo_hooks_off() {
+  [ "$(git -C "$1" config --bool --get shiploop.hooks 2>/dev/null || true)" = "false" ]
+}
+
 # install_subrepo_attribution_hook <harness_root> <subrepo_path>
 #   harness_root : path to the harness checkout/worktree
 #   subrepo_path : path to the sub-repo (or its worktree) to install the hook into
@@ -82,6 +90,10 @@ resolve_subrepo_hooksdir() {
 install_subrepo_attribution_hook() {
   local root="$1" repo="$2"
   local name; name="$(basename "$repo")"
+  if subrepo_hooks_off "$repo"; then
+    echo "  · $name: attribution hook left out (git config shiploop.hooks is false in this repo)"
+    return 0
+  fi
   local src
   src="$(subrepo_hook_src "$root" prepare-commit-msg)" \
     || { echo "  ⚠ $name: only the workspace's one-line prepare-commit-msg stub was found, never copied into a sub-repo (source this lib from bash); skipped" >&2; return 1; }
@@ -112,6 +124,10 @@ install_subrepo_attribution_hook() {
 install_subrepo_pre_commit_hook() {
   local root="$1" repo="$2"
   local name; name="$(basename "$repo")"
+  if subrepo_hooks_off "$repo"; then
+    echo "  · $name: pre-commit hook left out (git config shiploop.hooks is false in this repo)"
+    return 0
+  fi
   local src
   src="$(subrepo_hook_src "$root" pre-commit)" \
     || { echo "  ⚠ $name: only the workspace's one-line pre-commit stub was found, never copied into a sub-repo (source this lib from bash); skipped" >&2; return 1; }
@@ -157,12 +173,17 @@ install_subrepo_pre_commit_hook() {
 #     stale-ours — pre-commit only: carries OUR marker but differs from the source (needs refresh)
 #     foreign    — pre-commit only: a non-ours hook is present (no marker) — legitimately left alone
 #     absent     — no hook at the resolved dir (FAULT for attribution; fine/optional for pre-commit)
-#     skip       — not a git repo / hooks dir unresolvable / shared source missing — nothing to say
+#     skip       — not a git repo / hooks dir unresolvable / shared source missing / the repo opted
+#                  out (subrepo_hooks_off): nothing to say
 #   The caller decides which states are faults (see doctor.sh): attribution mismatch/absent are
 #   faults; pre-commit is only a fault when stale-ours (foreign/absent/match are all acceptable).
 audit_subrepo_hooks() {
   local root="$1" repo="$2"
   local hooksdir attr_src pc_src attr_state pc_state marker='wsp-lint-fix marker'
+  if subrepo_hooks_off "$repo"; then
+    printf 'prepare-commit-msg skip\npre-commit skip\n'
+    return 0
+  fi
   attr_src="$(subrepo_hook_src "$root" prepare-commit-msg)" || attr_src=""
   pc_src="$(subrepo_hook_src "$root" pre-commit)" || pc_src=""
 

@@ -178,7 +178,7 @@ assert_eq "$?" "0" "8. --check exits 0 once migrated"
 # ── 9. a fresh scaffold ──────────────────────────────────────────────────────────────────────
 F="$ROOT/fresh"; scaffold_ws "$F"
 extra="$(cd "$F" && find scripts .claude -type f ! -path scripts/lib/workspace.sh ! -path scripts/lib/hub-resolve.sh \
-  ! -path scripts/lib/.harness-version ! -path .claude/settings.json ! -path '.claude/workflows/*' ! -path '.claude/skills/*' \
+  ! -path scripts/lib/.harness-version ! -path .claude/settings.json ! -path .claude/settings.local.json ! -path '.claude/workflows/*' ! -path '.claude/skills/*' \
   ! -path '.claude/rules/shiploop-*.md' | LC_ALL=C sort | tr '\n' ' ')"
 # (.claude/rules/shiploop-*.md are copies on purpose: Claude Code loads a path-scoped rule only from
 # a file inside the project, never through a link to the plugin, so a thin install carries them.)

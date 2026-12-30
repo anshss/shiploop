@@ -166,10 +166,10 @@ writes or changes that line.
 | `rules` | thin only: `.claude/rules/shiploop-*.md`, the path-scoped rule packs, kept identical to the plugin's | touch any other rule file |
 | `seeds` | fills an absent seed (the profile's CLAUDE.md, rendered with the repo names; the appendix in full only); upgrades one that is **byte-identical to a version shiploop shipped** (`templates/lib/seed-hashes.txt`) | modify a seed with even one byte of local content |
 | `readme` | writes `README.md` when absent | overwrite an existing README |
-| `gitignore` | writes `.gitignore` when absent; otherwise names the template patterns it lacks | append to or reorder an existing `.gitignore`: a pattern it lacks may have been removed on purpose |
+| `gitignore` | writes `.gitignore` when absent; otherwise appends the runtime patterns it lacks (files only shiploop writes) and names every other template pattern it lacks | append any other pattern, which may have been removed on purpose, or reorder an existing `.gitignore` |
 | `package-json-merge` | adds harness script keys this `package.json` lacks, plus `dev:<repo>` per sub-repo | overwrite a key you defined, remove a key, reorder yours |
 | `workspace-sh-merge` | appends `GOVERN_*` knobs added to the hub seed since you scaffolded, with their doc comments | touch an existing knob, your values, or the identity fields |
-| `settings-merge` | adds the env keys and the worktree-base grant `settings.json` lacks; registers each hook declared in `scripts/hooks/` (one entry each, through `$CLAUDE_PROJECT_DIR`) and removes a registry entry whose file is gone | write or touch a hook entry it did not register |
+| `settings-merge` | adds the env keys `settings.json` lacks; keeps this machine's paths (the worktree base, each linked repo, the duplicate-`CLAUDE.md` exclude) in the untracked `.claude/settings.local.json`, moving them out of `settings.json` when they are exactly those paths; registers each hook declared in `scripts/hooks/` (one entry each, through `$CLAUDE_PROJECT_DIR`) and removes a registry entry whose file is gone | write or touch a hook entry it did not register, or move any other path |
 
 The seed rule is the load-bearing one: a real workspace's `CLAUDE.md` accumulates every promoted
 lesson, so an upgrade is gated on a sha256 hit against `seed-hashes.txt`. Byte-identity is the

@@ -35,7 +35,8 @@ fi
 META_NAME="__META_NAME__"           # e.g. aquanode
 ROOT_PM="npm"                        # npm | pnpm | yarn | bun
 
-# GitHub org/owner for `gh` operations (merges, PR lookups).
+# GitHub org/owner for `gh` operations (merges, PR lookups). Empty while no repo has a remote: a
+# worker cannot open a PR until one does.
 GITHUB_ORG="__GITHUB_ORG__"          # e.g. Aquanodeio
 
 # Sub-repos, dev commands, and base ports — three INDEX-ALIGNED arrays (parallel,
@@ -107,8 +108,9 @@ export GOVERN_VERIFY_FILTER="${GOVERN_VERIFY_FILTER:-1}"                   # 0 =
 #             CI (human-merge repos stay PR-only regardless). Flip to this once you trust the pipeline.
 # BACKWARD COMPAT: a workspace.sh that predates this knob has NO GOVERN_AUTONOMY line at all → the
 # harness treats an absent/empty value as `auto` (today's behavior is preserved for existing installs).
-# A NEW scaffold seeds `pr-only` right here, so first-time adopters start one rung down the ladder.
-export GOVERN_AUTONOMY="${GOVERN_AUTONOMY:-pr-only}"   # observe | pr-only | auto
+# Setup writes the rung picked with `scaffold.sh --autonomy` (pr-only when none was picked), so
+# first-time adopters start one rung down the ladder.
+export GOVERN_AUTONOMY="${GOVERN_AUTONOMY:-__GOVERN_AUTONOMY__}"   # observe | pr-only | auto
 
 # Sub-repos that are LOCAL-FIRST — they run on each user's machine, NOT a deployed server, so they
 # have NO central prod DB. A schema change ships AS CODE (a migration that self-applies on the user's

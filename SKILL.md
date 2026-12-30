@@ -207,7 +207,7 @@ Dispatch requires a live session: a worker is a subagent, not a separate process
 headless or unattended path.
 
 **Autonomy is a ladder — observe → pr-only → auto**, set by `GOVERN_AUTONOMY` in
-`scripts/lib/workspace.sh`. A new workspace starts on **pr-only**: workers open normal PRs but
+`scripts/lib/workspace.sh`. A new workspace starts on **pr-only** (setup writes another rung only when the operator says so): workers open normal PRs but
 `resolve-ticket.sh` never merges them. In **observe**, workers push a `ticket-<N>` branch but open
 the PR as **draft**. **auto** needs both `GOVERN_AUTONOMY=auto` (global rung) *and* the repo listed
 in `GOVERN_MERGE_REPOS` (per-repo allowlist, empty by default), only then does that repo's tickets
@@ -345,8 +345,8 @@ Invoke **`/shiploop:setup`**. Detects the mode (`wrap.sh --detect`), idempotent:
   tracked) so a session opened in the repo gets one SessionStart line naming the workspace. Every
   script joins `$ROOT/<repo>` through the link, so worktrees are linked worktrees of the real repo
   and PRs go to its own remote. Claude Code resolves the link before its working-directory check, so
-  `.claude/settings.json` grants the repo's physical path in `permissions.additionalDirectories`
-  (applied once the workspace folder is trusted). Rollback removes only the workspace folder and
+  the untracked `.claude/settings.local.json` grants the repo's physical path in
+  `permissions.additionalDirectories` (applied once the workspace folder is trusted). Rollback removes only the workspace folder and
   the pointer.
 - **Inside an existing repo (wrap, when picked):** the folder stays where it is and becomes the
   workspace root; the repo's contents move into a `<name>/` subfolder under it, so the `cd` path is

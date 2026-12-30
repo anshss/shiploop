@@ -4,6 +4,9 @@
 > writeups go in `CLAUDE-APPENDIX.md`, read on demand. Before adding a line here, ask whether a rule
 > that fires a few times a week is worth every future turn paying for it. If not, it's appendix.
 
+<!-- This project: start. Text between these two lines survives upgrades. -->
+<!-- This project: end -->
+
 ## How to operate
 
 1. **Code work → `npm run worktree:new -- <slug>`, then `cd` in.** The main checkout is
@@ -17,8 +20,7 @@
    it into the ticket as its `**Proposed solution:**` (`npm run govern:ticket-set -- <N> 'Proposed
    solution'`, the value on stdin, never a hand edit), then hand that to a `worker` subagent, which
    implements it and ends at PR-open plus a report. The worker is a subagent so it can message you
-   back mid-run with one scoped question (`SendMessage`; it then waits for your reply) and you can
-   steer it: that two-way channel is the whole reason for the shape.
+   back mid-run with one scoped question (`SendMessage`; it then waits for your reply) and you can steer it.
    **Never read or edit product source here.** Every inline `Read` is permanent context cargo,
    re-sent every later turn. Delegate and relay only the verdict. Coordination files (`queue/`,
    `governor/`, `CLAUDE.md`, `learnings.md`) are free to read and edit here. **Route by shape:**
@@ -77,6 +79,14 @@
    dates, and how to answer (`1 yes, 2 no`). Bookkeeping, hook output and agent chatter never stand in
    for it: if a Stop-hook turn runs after the ask, repeat the block in full.
 
+6. **Decide engineering questions yourself and say what you did.** Ask the operator only for product
+   calls, sign-ins and facts only they know. When they decide something, write it in the right
+   `CLAUDE.md` in the same turn, with what it allows, and do not ask it again.
+
+7. **After starting something, watch it until the result lands**; never ask the operator whether it
+   worked. When a way of testing for real works, write it under "This project" (between the marker
+   comments in this file) and delete the one that failed.
+
 ## Ask before a sweep or a fan-out
 
 **Lookups and investigations need no permission:** a lookup or an investigation feeding an answer,
@@ -91,23 +101,21 @@ FAN-OUT (a child that will spawn its own children), or anything expensive or awk
 what it will touch and what it will change, before it runs. A child already running reduces the
 operator's choice to kill or allow, which is not the decision they should be handed.
 
-**A child inherits none of your instructions.** Every constraint you were given, pass down explicitly:
-which tree it may touch, what it may not delete, which git commands are forbidden, the standing rules.
-A fan-out you did not specify is a fan-out you cannot constrain, and it writes under your name.
+**A child inherits none of your instructions.** Pass every constraint down explicitly: which tree it may
+touch, what it may not delete, which git commands are forbidden, the standing rules.
 
 ## Never answer from assumption
 
 **Read the code before you state how it behaves.** A claim about behavior is earned by opening the
 file, not by reading a name, a default value, a comment, or one side of a contract. If you have not
-read it, say "I have not checked" and go check: an unverified answer stated plainly is worse than no
-answer, because it gets acted on. Never relay a delegate's conclusion as fact without opening the
-primary source yourself, and when the operator tells you how something works, that REPLACES your
-model of it rather than merging into it.
+read it, say "I have not checked" and go check: an unverified answer gets acted on. Check a number or
+result against its source before calling it right, never relay a delegate's conclusion as fact without
+opening the primary source, and when the operator tells you how something works, that REPLACES your
+model of it.
 
 **Comments never cite documents.** A comment states what the code does and why. It never points at a
-spec, a design doc, a ticket number, or a lettered decision: those get moved and deleted, and a
-pointer that no longer resolves sends a reader off to invent the answer. If the rationale matters,
-write the rationale.
+spec, a design doc, a ticket number, or a lettered decision: those get moved and deleted. If the
+rationale matters, write the rationale.
 
 ## Where knowledge goes
 
@@ -132,7 +140,7 @@ __REPO_TABLE__
 
 ## Commands
 
-`npm run dev` · `doctor` · `sync` · `tail` · `worktree:new -- <slug>` · `worktree:rm -- <slug>` ·
+`npm run dev` · `doctor` · `sync` · `worktree:new -- <slug>` · `worktree:rm -- <slug>` ·
 `govern:dispatch -- <N>[,<N>...] [--model <haiku|sonnet|opus | family model>]` · `govern:status` · `govern:resolve -- <N>`
 (reads the worker's report from `governor/reports/<N>.json`, or JSON on stdin).
 **Pass args after `--`.** Full table with flags: `CLAUDE-APPENDIX.md`, or `npm run` to list.

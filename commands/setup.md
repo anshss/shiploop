@@ -24,7 +24,7 @@ table; the plugin's CONFIGURATION.md describes each switch. An existing workspac
 (none written = full).
 
 The full pattern is documented in the plugin's `SKILL.md` (read if you need context). All mechanical
-file writes are executed by `scaffold.sh` — you own the interview and judgment; it owns byte-level
+file writes are executed by `scaffold.sh`: you own the summary, the one question and judgment; it owns byte-level
 writes, deterministically and idempotently.
 
 ## Locate the plugin
@@ -45,18 +45,79 @@ runs one through `scripts/lib/hub-resolve.sh`, so a plugin update reaches every 
 **Never hand-edit a plugin file; put the value in `workspace.sh`**, or a deliberate local change in
 `.shiploop/overrides/<path>` (served in place of the plugin's file; `/shiploop:push` sends it upstream).
 
-## Interview doctrine — ONE pause
+## One pause, one question
 
-1. **Detect first, ask second.** Run EVERY detection (mode, sub-repos, ports, dev commands, org, root
-   PM, worktree base, visibility) AND, for an existing repo, both preflights (`wrap.sh --beside
-   --preflight` and `wrap.sh --preflight`) BEFORE the first question. Preflight is read-only and
-   surfaces every `REFUSE`/`NEEDS-CONFIRM` item up front.
-2. **One batched interview.** Ask everything in a SINGLE `AskUserQuestion` call (4-question limit is
-   enough — see per-mode specs below). Print the detected-defaults table BEFORE the call; detected
-   values aren't questions — override via "Other".
-3. **Then run to completion without pausing.** Legitimate post-interview stops are ONLY: wrap.sh exit
-   1 (rolled back), exit 4 (a collision preflight missed), or a NEW exit-5 item preflight could not
-   have seen. Never re-ask something the interview covered.
+Every path (beside, wrap, fresh, greenfield) stops once and asks one question. Everything else is
+detected or defaulted, and shown.
+
+1. **Detect.** Run every detection (mode, sub-repos, ports, dev commands, org, root PM, worktree base)
+   and every preflight before asking anything. All of it is read-only.
+2. **Learn the project** (next section), also before asking.
+3. **Show one short summary, then ask** "Set it up as shown?" in a single `AskUserQuestion` call with
+   that one question.
+4. **Run to completion.** Later stops are only: wrap.sh exit 1 (rolled back), exit 4 (a collision
+   preflight missed), a new exit-5 item, or scaffold.sh refusing over git hooks it would switch off.
+
+**A change typed through Other** comes in plain words ("auto, and real users", "call it api", "leave my
+CLAUDE.md alone"). Apply every part of it, say in one line what changed, and go on. Do not ask about it
+again. If it changes a name or a folder, re-run that path's preflight with the new value first.
+
+## Learn the project
+
+Read this yourself, in this session, before the question: the repo's `CLAUDE.md` and `README`, its
+deploy config, its CI workflows and the last few dozen commits. Look for four things: **who uses it**,
+**how changes reach main** (PRs or direct pushes), **what a push to main triggers**, and **how it is
+tested**. For several repos, do it for each. For a greenfield folder, read whatever is there.
+
+Turn it into the "This project" lines, eight at most, and write them to a file outside the repo
+(`PROJECT_FILE="$(mktemp)"`). setup passes that file on, and `scaffold.sh` puts it in the root
+`CLAUDE.md` between two marker comments, where a seed upgrade keeps it. Rules for the lines:
+
+- **Each line gives the fact and what it allows.** "No users yet" alone does not tell a session it may
+  push. Write: "Only the owner uses this. A bad deploy costs only them: fix forward, and do not hold a
+  push for follow-up work."
+- **Say where it came from** when you read it rather than heard it: end the line with
+  `(from <file>)`, or `(from git history)`.
+- **What nobody knows is written as "not known yet"**, never guessed and never asked. Add once: "The
+  first time a decision depends on something not known yet, state the assumption in the reply and
+  carry on; stop to ask only when a wrong guess cannot be undone."
+- **Testing works the same way.** With no proven way to test for real, write "How to test for real:
+  not known yet. The first session that does it writes down what worked."
+- **Point at the repo's own `CLAUDE.md`** when it has one: "`<repo>/CLAUDE.md` holds the repo's own
+  rules. A session at the root does not load it by itself: read it before working there." After a
+  wrap that file sits in the subfolder.
+- **History is a fact, not a setting.** Direct pushes to main in the log become a project line. They
+  never raise the autonomy rung: only the operator's words set `auto`.
+
+## The summary
+
+One short message, then the question. It holds:
+
+- **What happens**, in one or two sentences (each path below gives its own).
+- **Detected:** repos, each with port, dev and test command; org; root package manager; worktree base.
+  A repo with no remote is fine: say that a worker cannot open a PR until it has one.
+- **This project:** the lines above, each with where it came from.
+- **Defaults:** autonomy `pr-only` (workers open PRs, you merge); no remote for the workspace root; the
+  thin profile; auto-externalization off; two git hooks installed in each repo's `.git/hooks`:
+  `prepare-commit-msg` adds a co-author line to an agent's commits, and `pre-commit` does nothing until a
+  lint-fix command is set (an existing `pre-commit` is left alone).
+- Only when it applies: the workspace folder already has its own `CLAUDE.md`, so a shiploop section
+  goes at its end; its `.claude/settings.json` and `.gitignore` only gain what they lack.
+- Last line: **"Say what to change, or go."**
+
+What an answer sets, for the flags below:
+
+| The operator says | Set |
+|---|---|
+| nothing about the rung | `AUTONOMY=pr-only`, `GOVERN_MERGE_REPOS=""` |
+| "auto" | `AUTONOMY=auto`, `GOVERN_MERGE_REPOS` = every repo shown, space-separated |
+| "observe" | `AUTONOMY=observe`, `GOVERN_MERGE_REPOS=""` (workers open draft PRs) |
+| "full" | `PROFILE_FULL=1` |
+| no git hooks | run `git -C <repo> config shiploop.hooks false` in each repo before the hooks step; worktrees, `/shiploop:update` and doctor all read it. It is about the repos: the workspace root keeps its own `.githooks` |
+| leave my `CLAUDE.md` alone | `NO_CLAUDE_SECTION=1` |
+| a remote for the workspace | create it in the root-remote step |
+| a repo URL to add | clone it (fresh: before Phase 2; beside or wrap: in W4) |
+| something about the project | correct that line in `$PROJECT_FILE`, without a `(from ...)` |
 
 Workspace layout scaffold.sh produces:
 ```
@@ -65,7 +126,8 @@ Workspace layout scaffold.sh produces:
   scripts/lib/workspace.sh  scripts/lib/hub-resolve.sh (config; the bootstrap resolver)
   .githooks/{pre-commit,pre-push,prepare-commit-msg}   (one-line stubs that run the resolver)
   queue/tickets.md        queue/tickets-parked.md         queue/focus.md   governor/{preferences,escalations}.md
-  .claude/settings.json   (env, worktree grant; no hook entries: the plugin registers them)
+  .claude/settings.json   (env; no hook entries: the plugin registers them)
+  .claude/settings.local.json  (untracked: this machine's worktree and linked-repo paths)
   .claude/workflows/      .claude/skills/                  .worktrees/.gitkeep   .gitignore
   .claude/rules/shiploop-*.md   (thin: the path-scoped rule packs, loaded natively by Claude Code)
   CLAUDE.md               (thin: a short seed with the ability habit; full: the advisor seed)
@@ -104,13 +166,13 @@ echo "mode: $MODE"
 Two shapes, both keeping the repo's history:
 - **Beside (the default).** Nothing in the repo moves or changes. `wrap.sh --beside` creates the
   workspace as a new sibling folder, `<parent>/<name>-workspace/`, with `<name>` inside it a symlink
-  to the repo, and writes one line (the workspace path) to `<repo>/.git/shiploop-workspace`, inside
-  `.git`, never tracked. Worktrees, workers and PRs run from the workspace; the repo keeps its path,
+  to the repo, and writes one line (the workspace path) to `<repo>/.git/shiploop-workspace`. That and
+  the two git hooks in `<repo>/.git/hooks` are all it writes there, never tracked. Worktrees, workers and PRs run from the workspace; the repo keeps its path,
   `.git` and history.
 - **Wrap (only when the operator picks it).** The folder becomes the workspace root and the repo's
   contents move into `<path>/<name>/`.
 
-Gather everything first (W0), then run the single interview (W1). Do NOT ask anything before W1.
+Gather everything first (W0), learn the project, then ask the one question (W1).
 
 ### W0: detect + both preflights (ONE combined bash call)
 
@@ -125,8 +187,8 @@ bash "$WRAP" --preflight --workspace-dir "$(pwd)" --name "$NAME"; echo "wrap pre
 ```
 
 `repo=` carries the sub-repo name (`NAME`, from `origin` else folder name: the link's name beside,
-the subfolder's name in wrap), its port + dev command, and visibility (`PUBLIC` unlocks
-auto-externalization; `unknown` = no `gh`, treat as private). `repo_test=` and `repo_run=` carry its
+the subfolder's name in wrap), its port + dev command, and visibility (`unknown` = no `gh`,
+treat as private). `repo_test=` and `repo_run=` carry its
 test and run commands (empty when none was found); the port falls back to `.env.example`'s `PORT=`
 and then to the framework's own default. The workspace is named after the repo
 (`workspace_name=`), never after the folder holding it. Only override a detected value you can SEE
@@ -142,54 +204,40 @@ Beside preflight:
 
 Wrap preflight (fail-closed; a **prunable** worktree does not refuse, it is pruned; only LIVE
 linked worktrees do):
-- **exit 5** → collect each `NEEDS-CONFIRM[--confirm-x]: <why>` line; they go into the wrap option's
-  description in Q1 (the live-writer item always fires).
+- **exit 5** → collect each `NEEDS-CONFIRM[--confirm-x]: <why>` line; they go into the description of
+  the "move the repo inside" option (the live-writer item always fires).
 - **exit 4** (name collision) → pick the next default (`<name>-app`), re-run preflight. Don't pause.
-- **exit 3** (hard refusal) → wrap is not offered; say why in one line beside the interview. Beside
+- **exit 3** (hard refusal) → wrap is not offered; say why in one line of the summary. Beside
   never needs a clean tree, so a dirty tree only rules wrap out.
 - **exit 0** → clean.
 
-### W1 — The single interview (the ONLY pause)
+### W1: the summary and the one question
 
-Print in one message: (a) the explanation below, (b) the detected-defaults table (sub-repo name, port,
-dev, test and run commands, org, root PM, workspace folder, worktree base) with *"these apply as
-shown; pick Other to override, or name extra repo clone URLs to add them"*, then (c) ONE
-`AskUserQuestion` call.
+Print the summary. Its "what happens" part:
 
 > **Your repo stays where it is.** shiploop sets up its workspace in a new folder next to it,
-> `<beside_dir>`, with `<name>` inside it a link to your repo. Nothing in the repo moves, nothing is
-> committed to it, and its history is untouched; the one write is a pointer file inside `.git` that
-> tells a session opened in the repo where the workspace is. From now on, open Claude in
-> `<beside_dir>` for worktrees and workers (accept its trust dialog once: it lists your repo's
-> folder, which the workspace grants so a session there can read and edit it); their PRs go to
+> `<beside_dir>`, with `<name>` inside it a link to your repo. Nothing in the repo moves and nothing is
+> committed to it. It writes three files inside your repo's `.git`, never tracked: a pointer that tells a
+> session opened in the repo where the workspace is, and the two git hooks listed below. From now on,
+> open Claude in `<beside_dir>` for worktrees and workers (accept its trust dialog once); PRs go to
 > your repo's own remote as usual.
-> **Or wrap it:** `<path>` becomes the workspace root and the repo's contents (full history, every
-> untracked file) move into `<path>/<name>/`, verified byte-identical afterwards; anything that
-> pointed at the repo's files by their old location (an editor workspace, a script, a CI or deploy
-> path) then needs `<name>/` added. One guarded script (`wrap.sh`) does either, with automatic
-> rollback on failure; never a sequence of moves driven by hand.
+> **Or move it inside:** `<path>` becomes the workspace and the repo's contents (full history, every
+> untracked file) move into `<path>/<name>/`, verified byte-identical afterwards. Anything that pointed
+> at the old location (an editor workspace, a script, a CI or deploy path) then needs `<name>/` added.
+> One guarded script does either, and rolls back on failure.
 
-Four questions:
-1. **Proceed?** `set up beside it at <beside_dir> (recommended)` / `move the repo into <name>/ and
-   set up here (wrap)`, whose description lists every wrap `NEEDS-CONFIRM` item (picking it confirms
-   all of them; omit this option when the wrap preflight refused) / `cancel`. When beside is
-   unavailable, wrap is the first option.
-2. **Autonomy rung** (`GOVERN_AUTONOMY`) — trust ladder, one honest sentence each (see shared
-   interview-content section). `auto` allowlists THIS repo for auto-merge.
-3. **Root remote** — `create private GitHub repo (<org>/<name>-workspace)` / `skip for now`. The
-   skip description must say plainly: without a root remote the governor's CAS ticket pushes and
-   cross-driver ticket sync stay DISABLED. (Never `<org>/<name>`: that is the repo itself.)
-4. **Extras** (multiSelect): `run <ROOT_PM> install + doctor at the end (recommended)`, `file one
-   small first work item if one surfaces (recommended)` (the starter ticket, Phase 4), `full
-   profile: every component on (default is thin)`, plus (only when a registered repo is PUBLIC)
-   `enable auto-externalization of Low tickets` (it needs the full profile or
-   `GOVERN_EXTERNALIZE_LANE=1`).
+Then ONE `AskUserQuestion` call with ONE question, **"Set it up as shown?"**:
+- `yes, beside the repo (recommended)`
+- `yes, but move the repo inside`: its description lists every wrap `NEEDS-CONFIRM` item, and picking
+  it confirms all of them. Leave the option out when the wrap preflight refused.
+- `cancel` → stop.
 
-`cancel` → stop. Extra repos named via Other are cloned after W2 (W4).
+When beside is unavailable, `yes, move the repo inside` is the first option and the only yes.
 
-Build `REPOS_SPEC` with this repo pre-registered FIRST: `"$NAME:$PORT:$CMD"` (plus any extra repos).
-`WORKTREE_BASE` is the beside preflight's `worktree_base=` for beside, detect-inputs' for wrap.
-Everything after this point runs WITHOUT pausing.
+Build `REPOS_SPEC` with this repo FIRST: `"$NAME:$PORT:$CMD"` (an empty port or command stays empty:
+`"$NAME::"`). Leave out repos the operator asked to add: W4 adds them. `WORKTREE_BASE` is the beside
+preflight's `worktree_base=` for beside, detect-inputs' for wrap. `ORG` may be empty. Everything after
+this point runs WITHOUT pausing.
 
 ### W2 — Invoke wrap.sh (single guarded call)
 
@@ -204,7 +252,8 @@ bash "$WRAP" --beside \
   --repos "$REPOS_SPEC" \
   --merge-allowlist "$GOVERN_MERGE_REPOS" \
   --worktree-base "$WORKTREE_BASE" \
-  ${PROFILE_FULL:+--profile full} \
+  --autonomy "$AUTONOMY" --project-file "$PROJECT_FILE" \
+  ${PROFILE_FULL:+--profile full} ${NO_CLAUDE_SECTION:+--no-claude-section} \
   --yes && cd "$BESIDE_DIR"
 # exit 0 = workspace created beside the repo; 3 = hard refusal; 4 = collision; 1 = rolled back
 ```
@@ -221,7 +270,8 @@ bash "$WRAP" \
   --repos "$REPOS_SPEC" \
   --merge-allowlist "$GOVERN_MERGE_REPOS" \
   --worktree-base "$WORKTREE_BASE" \
-  ${PROFILE_FULL:+--profile full} \
+  --autonomy "$AUTONOMY" --project-file "$PROJECT_FILE" \
+  ${PROFILE_FULL:+--profile full} ${NO_CLAUDE_SECTION:+--no-claude-section} \
   --confirm-live-writer <other listed --confirm-* flags> \
   --yes
 # exit 0 = wrapped+scaffolded; 3 = hard refusal; 4 = name collision; 5 = needs-confirm; 1 = rolled back
@@ -243,22 +293,27 @@ Do NOT create, move or link anything yourself: wrap.sh owns every filesystem ste
   folder is gone. Wrap: the original layout is restored, keeping `.wrap-undo.sh`. Print the failure
   reason and STOP; don't retry blindly.
 
-### W3 — Root remote (already answered — do not re-ask)
+### W3: root remote
 
-Apply the interview's Q3 answer, from the workspace root:
-- **create** → `gh repo create <org>/<name>-workspace --private --source=. --remote=origin`.
-- **skip** → note in the Phase Z report: **without a root remote the governor's CAS ticket pushes and
-  cross-driver ticket sync are DISABLED**; `doctor` will keep surfacing it.
+None by default: the workspace root is a local git repo, and tickets are local commits. The recap says
+how to add one. Only when the operator asked for it:
+`gh repo create <org>/<name>-workspace --private --source=. --remote=origin` (never `<org>/<name>`: that
+is the repo itself).
 
-### W4 — Extra repos, hooks, verify
+### W4: extra repos, hooks, install, verify
 
-- Clone any operator-named extra repos into the workspace root (`git clone`), then re-run the config
-  component so `workspace.sh` lists them.
+- **Extra repos the operator named:** `git clone` each into the workspace root, add `/<repo>` to
+  `.gitignore`, then
+  `bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component workspace-sh --pm "$ROOT_PM" --repos "<full spec, first repo included>" --merge-allowlist "$GOVERN_MERGE_REPOS" --worktree-base "$WORKTREE_BASE" --yes`
+  (it keeps the org and the rung already in the file) and
+  `bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component config-merge --yes`. Commit the result.
+- **No git hooks wanted:** run `git -C <repo> config shiploop.hooks false` for each repo first. The
+  installers read it and leave that repo alone, now and on every later run.
 - Install sub-repo commit hooks now (this repo + extras). Both shapes deferred these: scaffold ran
-  with `--skip-subrepo-hooks` so it never touched the repo's hooks dir while rollback was armed. Fold
-  into ONE finalization block with the other post-install steps, run from the workspace root. The
-  hook loop runs under `bash -c` on purpose: the Bash tool's shell is the user's login shell (zsh on
-  macOS), and the helpers it sources are bash:
+  with `--skip-subrepo-hooks` so it never touched the repo's hooks dir while rollback was armed. Run
+  both blocks below in ONE call, from the workspace root. The hook loop runs under `bash -c` on
+  purpose: the Bash tool's shell is the user's login shell (zsh on macOS), and the helpers it sources
+  are bash:
 
 ```bash
 PLUGIN_ROOT="$PLUGIN_ROOT" bash -c '
@@ -270,12 +325,27 @@ PLUGIN_ROOT="$PLUGIN_ROOT" bash -c '
     install_subrepo_pre_commit_hook  "$META_ROOT" "$META_ROOT/$repo"
   done
 '
-npm run doctor                              # no-auth smoke, same turn (<ROOT_PM> run doctor)
 ```
-- If the interview's extras included install + doctor, run `<ROOT_PM> install` + `<ROOT_PM> run
-  doctor` now.
-- Verify: `<ROOT_PM> run doctor`, consider the starter-ticket block (Phase 4 — consent
-  already collected in Q4), then continue to Phase Z.
+
+- Install, commit the root lockfile the install made (a pnpm root ignores its own), and run doctor:
+
+```bash
+PM="$ROOT_PM" bash -c '
+  "$PM" install || exit 1
+  lock=""
+  case "$PM" in
+    npm)  lock=package-lock.json ;;
+    yarn) lock=yarn.lock ;;
+    bun)  lock=bun.lock; [ -f bun.lock ] || lock=bun.lockb ;;
+  esac
+  if [ -n "$lock" ] && [ -n "$(git status --porcelain -- "$lock")" ]; then
+    git add -- "$lock" && git commit -q -m "chore: root lockfile" -- "$lock"
+  fi
+  "$PM" run doctor
+'
+```
+
+Then continue to Phase Z.
 
 The repo is already gitignored at the workspace root (`/<NAME>`) and was NOT swept into the root
 commit; wrap.sh asserts both before it reports success.
@@ -295,7 +365,7 @@ unrelated dirty work first) and re-confirm before generating.
 
 ---
 
-## Phase 1 (fresh) — Detect, then the single interview
+## Phase 1 (fresh): detect, then the one question
 
 ```bash
 bash "$PLUGIN_ROOT/templates/lib/detect-inputs.sh" --workspace-dir "$(pwd)" --mode fresh
@@ -305,33 +375,25 @@ bash "$PLUGIN_ROOT/templates/lib/detect-inputs.sh" --workspace-dir "$(pwd)" --mo
 It scans every `*/` with its own `.git`; detects port + dev command (package.json script / lockfile /
 `Makefile` / `Cargo.toml` / `go.mod`); resolves port collisions to distinct stable ports (3000, 3001,
 …); detects root PM from a root lockfile (default `npm`); parses org from the first repo's `origin`;
-marks visibility (`PUBLIC` enables auto-externalization; `unknown` = no `gh`, treat as private). Only
+marks visibility (`unknown` = no `gh`, treat as private). Only
 override a value you can SEE is wrong.
 
 **Zero `repo=` lines** → **Phase G**. **One sub-repo is enough** — a single-repo workspace is fully
 valid; don't nudge toward a multi-repo split.
 
-**The single interview:** print the detected table (repos, ports, dev commands, org, root PM,
-worktree base) with *"these apply as shown — pick Other to override, or name extra repo clone URLs to
-add them"*, then ONE `AskUserQuestion` call:
+**The summary and the one question.** Learn the project (each repo), then print the summary. Its "what
+happens" part: this folder becomes the workspace, the repos in it stay exactly where they are, and
+nothing in them is committed or changed except the two git hooks in each `.git/hooks`. When the folder
+has a `CLAUDE.md` of its own, say that a shiploop section goes at its end.
 
-1. **Proceed?** — `scaffold with these detected values (recommended)` / `cancel`.
-2. **Autonomy rung** (`GOVERN_AUTONOMY`) — trust ladder (shared interview-content section below).
-3. **Governor merge-allowlist** (multiSelect) — which sub-repos may be auto-merged on
-   green-or-no-checks CI: one option per repo plus `none (default, safest)`. Only matters on the
-   `auto` rung — say so.
-4. **Extras** (multiSelect) — `run <ROOT_PM> install + doctor at the end (recommended)`, `file one
-   small first work item if one surfaces (recommended)` (the starter ticket, Phase 4), `full
-   profile: every component on (default is thin)`, and — only when a repo is PUBLIC — `enable
-   auto-externalization of Low tickets`.
-
-Everything after this runs WITHOUT pausing.
+Then ONE `AskUserQuestion` call with ONE question, **"Set it up as shown?"**: `yes (recommended)` /
+`cancel`. Everything after this runs WITHOUT pausing.
 
 ## Phase G — Greenfield (fresh mode, zero sub-repos)
 
 A folder with loose source and no `.git` anywhere cannot be started under shiploop without hand-
 building the first sub-repo first — `/shiploop:setup` materializes it instead. Gather everything
-first (G0), then run the single interview (G1). Do NOT ask anything before G1.
+first (G0), then ask the one question (G1).
 
 ### G0 — Detect + preflight (ONE combined bash call)
 
@@ -354,33 +416,20 @@ as move candidates.
   and STOP.
 - **exit 0** → clean, proceed to G1.
 
-### G1 — The single interview (the ONLY pause)
+### G1: the summary and the one question
 
-Print in one message: (a) a one-paragraph explanation — this creates `<name>/` as a new git repo
-seeded from whichever loose top-level entries you pick, then scaffolds the workspace root around it,
-same guarded rollback machinery as wrap-in-place; (b) the detected-defaults table (sub-repo name,
-GitHub org, root PM, worktree base) with *"these apply as shown — say so if you want something
-different"*, then (c) ONE `AskUserQuestion` call, four questions:
+Print the summary. Its "what happens" part: this creates `<name>/` as a new git repo from the files in
+this folder, then sets up the workspace around it, with the same guarded rollback as the wrap path.
+Show the name (`<DEFAULT_NAME>`), the files that move in (every `movable` entry from G0) and the ones that
+stay. The org is what `gh api user -q .login` returns, or empty without `gh`.
 
-1. **Proceed?** — `create <DEFAULT_NAME> from the selected files (recommended)` / `cancel`.
-2. **Sub-repo name** — `<DEFAULT_NAME>` (default) / `Other` (free text; re-run G0's preflight against
-   the new name before G2 if it differs).
-3. **GitHub org** — the value `gh api user -q .login` returned when `gh` is available (default) /
-   `Other`. Required — scaffold dies without it.
-4. **What goes into `<name>/`, plus the standard extras** (multiSelect) — one `move: <entry>` option
-   per G0 `loose=<entry>|movable` line, all preselected; plus the shared interview content that a
-   single-sub-repo flow reduces to toggles (autonomy rung has no separate question here since there
-   is only ever one sub-repo to allowlist, mirroring W1's "auto allowlists THIS repo" fold): `autonomy:
-   observe` / `autonomy: pr-only (default)` / `autonomy: auto` (pick at most one; none picked =
-   pr-only), `run <ROOT_PM> install + doctor at the end (recommended)`, `file one small first work
-   item if one surfaces (recommended)` (the starter ticket, Phase 4), `full profile: every component
-   on (default is thin)`, and — only when the org lookup found a `gh` session — `enable
-   auto-externalization of Low tickets` once the new repo is pushed public.
+Then ONE `AskUserQuestion` call with ONE question, **"Set it up as shown?"**: `yes (recommended)` /
+`cancel`. A different name, org or file list is typed through Other. `cancel` → stop. Everything after
+this point runs WITHOUT pausing.
 
-`cancel` → stop. Everything after this point runs WITHOUT pausing.
-
-Build `MOVE_SPEC` from the selected `move:` options (space-separated entry names, matching `wrap.sh
---move`'s interface). `REPOS_SPEC` is NOT built here — greenfield computes it itself, after the move,
+Build `MOVE_SPEC` from every `movable` entry, minus any the operator kept back (space-separated entry
+names, matching `wrap.sh --move`'s interface; an entry whose name holds a space cannot be listed, so
+say it stays at the root). `REPOS_SPEC` is NOT built here: greenfield computes it itself, after the move,
 inside G2's `wrap.sh` call (see `templates/lib/wrap.sh`'s greenfield mode: `detect-inputs.sh` re-runs
 post-move because a `package.json` that just moved in is invisible before then).
 
@@ -395,7 +444,8 @@ bash "$WRAP" \
   --move "$MOVE_SPEC" \
   --merge-allowlist "$GOVERN_MERGE_REPOS" \
   --worktree-base "$WORKTREE_BASE" \
-  ${PROFILE_FULL:+--profile full} \
+  --autonomy "$AUTONOMY" --project-file "$PROJECT_FILE" \
+  ${PROFILE_FULL:+--profile full} ${NO_CLAUDE_SECTION:+--no-claude-section} \
   --confirm-live-writer \
   --yes
 # exit 0 = scaffolded; 3 = hard refusal; 4 = name collision; 1 = rolled back
@@ -409,29 +459,10 @@ discipline as W2. Branch on exit codes exactly as W2 does:
 
 ### G3 — Hooks, verify, report
 
-Identical finalization to W4: the same block, hook loop under `bash -c` (sub-repo commit hooks via
-`githooks.sh`, `doctor.sh`), then the interview's extras (install + doctor), then continue to the normal
-**Phase 4** starter-ticket step and **Phase Z** report. The new sub-repo is already gitignored at root
+Identical finalization to W4: the hooks block, then the install, lockfile and doctor block, then the
+**Phase Z** report. The new sub-repo is already gitignored at root
 and was NOT swept into the root commit — wrap.sh asserts both before removing the undo script, same
 as wrap mode.
-
-## Interview content shared by BOTH modes
-
-These live INSIDE the single interview (W1 / Phase 1) — never as separate later questions:
-
-1. **More repos** — invited via the defaults-table note. For each: `git clone <url>` into the root,
-   add to `REPOS` (fresh: before scaffold; an existing repo, beside or wrapped: after W2, at the
-   workspace root, then re-run `--component workspace-sh --yes`). One repo is a fine workspace.
-2. **Autonomy rung (`GOVERN_AUTONOMY`)**:
-   - **observe** — workers (each a trim, single-item session) do the work and open a DRAFT PR;
-     nothing merges. Watch-only.
-   - **pr-only** (default) — normal ready-for-review PRs; governor never auto-merges. You review.
-   - **auto** — allowlisted repos auto-merge on green-or-no-checks CI (three-factor guard still gates).
-   Scaffold seeds `pr-only`. To set another rung AFTER scaffold:
-   `sed -i.bak -E 's/(GOVERN_AUTONOMY=.\$\{GOVERN_AUTONOMY:-)[a-z-]+/\1<rung>/' scripts/lib/workspace.sh && rm -f scripts/lib/workspace.sh.bak`.
-3. **Auto-externalization** — only offered when a registered repo is PUBLIC. Enables
-   `externalize-low-tickets.sh` (moves Low-severity tickets to public GitHub issues). **Off by
-   default.**
 
 ## Phase 2 (fresh) — Invoke scaffold.sh
 
@@ -441,31 +472,34 @@ These live INSIDE the single interview (W1 / Phase 1) — never as separate late
 bash "$SCAFFOLD" \
   --workspace-dir "$(pwd)" \
   --pm "$ROOT_PM" \
-  --org "$GITHUB_ORG" \
+  --org "$ORG" \
   --repos "$REPOS_SPEC" \
   --merge-allowlist "$GOVERN_MERGE_REPOS" \
   --worktree-base "$WORKTREE_BASE" \
-  ${PROFILE_FULL:+--profile full} \
+  --autonomy "$AUTONOMY" --project-file "$PROJECT_FILE" \
+  ${PROFILE_FULL:+--profile full} ${NO_CLAUDE_SECTION:+--no-claude-section} \
   --git-init \
   --verify \
   --yes
 ```
 
-`PROFILE_FULL=1` when the interview's extras picked the full profile; without it scaffold writes
-thin. The workspace is named after its one repo when there is exactly one (`--name` overrides).
+`PROFILE_FULL=1` when the operator asked for the full profile; without it scaffold writes thin. The workspace is named after its one repo when there is exactly one (`--name` overrides).
 
 Handles: `workspace.sh` placeholder fills (the profile among them), the bootstrap resolver, the
 `.githooks` stubs and their activation, `.gitignore` synth, the package.json scripts block (the
-profile's set), `.claude/settings.json` (env and worktree keys), the native path rules (thin), seed
+profile's set), `.claude/settings.json` (env) and the untracked `.claude/settings.local.json` (this
+machine's paths), the native path rules (thin), seed
 files rendered with the repo names and commands (only if absent), the first-session marker, initial
-commit. No mechanism file is copied: the plugin serves them. `--verify` runs `bash -n` over
+commit. A folder that already has a `CLAUDE.md`, `.claude/settings.json` or `.gitignore` keeps it: each
+only gains what it lacks. No mechanism file is copied: the plugin serves them. `--verify` runs `bash -n` over
 `scripts/` and `.githooks` + sources `workspace.sh`.
 
 ## Phase 3 (fresh) — Sub-repo commit hooks (automatic)
 
 `scaffold.sh` copies the plugin's `prepare-commit-msg` (attribution) and optional `pre-commit`
 (lint-fix) hooks into every sub-repo at the end of Phase 2 — no hand-run loop; the
-scaffold output shows `✓ <repo>: attribution hook` / `✓ <repo>: pre-commit hook`.
+scaffold output shows `✓ <repo>: attribution hook` / `✓ <repo>: pre-commit hook`. When the operator
+wanted no git hooks, run `git -C <repo> config shiploop.hooks false` for each repo BEFORE Phase 2.
 
 Pre-commit is a no-op until `WSP_LINT_FIX_CMD` is set in `workspace.sh`. Sub-repos with an existing
 pre-commit hook (husky, lefthook, hand-rolled) are left untouched. `worktree/new.sh` re-runs both
@@ -473,8 +507,7 @@ installers per worktree. Only re-run by hand if doctor warns (`/shiploop:update`
 
 ## Phase 4 (fresh) — Initialize + report
 
-If the interview's extras included it, run `<ROOT_PM> install` + `<ROOT_PM> run doctor` now and show
-the output; else note it skipped in the Phase Z report.
+Run W4's install, lockfile and doctor block now and show doctor's summary.
 
 **The first ten minutes.** The workspace's first session gets one `[ABILITY]` line from the plugin
 (the ability-habit hook reads the first-session marker scaffold left): after the user's first
@@ -486,27 +519,12 @@ Mention optional next steps: hand-write `scripts/lib/worktree-bootstrap.sh` for 
 customize `governor/preferences.md`; before the first named dispatch, from a
 **plain terminal** run `claude -p "ping" --model sonnet --strict-mcp-config` to confirm worker auth.
 
-### Starter ticket
+### Starter candidate
 
-After verification passes, look for ONE small guaranteed-tractable item surfaced during scaffold to
-become ticket #1, so the first named dispatch has a real target instead of an empty queue. Priority
-order:
-1. A `doctor` warning the governor can fix (missing `.env.example` key, script alias
-   gap, lint nit).
-2. A missing `.env.example` entry for a referenced env var.
-3. A genuinely small, self-contained `README`/`CLAUDE.md` `TODO`.
-
-The interview's extras question already collected consent. If selected, file the best candidate now
-and describe it in one line of the Phase Z report; if deselected, put the proposal + exact command in
-the report instead — don't pause either way. File via `file-ticket.sh`:
-
-```bash
-printf 'Where: <sub-repo>/<path>\nObserved: <the small gap>\nFix direction: <the obvious fix>\nDone when: <observable check>\n' \
-  | bash scripts/lib/hub-resolve.sh --run govern/file-ticket.sh "<short starter title>" Low
-```
-
-Do NOT pin a model — the worker tier is chosen at dispatch. If nothing
-tractable surfaced, skip — don't invent busywork; tell the operator the queue is empty.
+File nothing. Look for ONE small, certainly doable item that setup came across, and name it in one line
+of the Phase Z report, so the operator has a first thing to hand over: a `doctor` warning, a missing
+`.env.example` entry for a variable the code reads, or a small self-contained `TODO` in the `README` or
+`CLAUDE.md`. Nothing found: say so in that line, and do not invent busywork.
 
 ---
 
@@ -518,11 +536,11 @@ mechanism files when a workspace still holds them (dry run, then the operator's 
 `scaffold.sh --component config-merge --yes`, re-asserts the sub-repo commit hooks, and verifies.
 
 Before it, re-run Phase 1 detection (sub-repos, ports, dev commands, org), source
-`scripts/lib/workspace.sh` and compare. A sub-repo added or removed since the interview is a
-`workspace.sh` change: DIFF first, then edit it by hand or (with confirmation)
-`bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component workspace-sh --yes`. `package.json` and
-`.claude/settings.json` are never regenerated without the operator's ask either; the merge tier adds
-only what they lack.
+`scripts/lib/workspace.sh` and compare. A sub-repo added or removed since setup is a
+`workspace.sh` change: edit its three repo arrays by hand (regenerating the file would reset every knob
+the operator tuned).
+`package.json` is never regenerated without the operator's ask either; the merge tier adds only what
+it lacks.
 
 ---
 
@@ -535,19 +553,23 @@ Mode:        <fresh | beside | wrapped | bumped>   (beside: the workspace is <be
 Profile:     <thin | full>   (switch a component with one line in scripts/lib/workspace.sh; doctor lists what is on)
 Sub-repos:   <name (port)>, dev `<cmd>`, test `<cmd>` …
 Installed:   config · resolver · git hook stubs · seeds · README · <thin: native rules>
-Decisions:   autonomy=<rung> · allowlist=<repos|none> · remote=<created|skipped> ·
-             starter ticket=<filed #N|proposed below|none> · externalization=<on|off>
-             (everything above came from the single interview — one recap, no re-asks)
+Autonomy:    <rung read from the file, see below>   (change it: GOVERN_AUTONOMY in scripts/lib/workspace.sh)
+This project: <n> lines in CLAUDE.md, <m> of them "not known yet"
+Change later: rung and profile are one line each in scripts/lib/workspace.sh; a remote for the workspace is
+             `gh repo create <org>/<name>-workspace --private --source=. --remote=origin`
+First item:  <one starter candidate, nothing filed | none found>
 Try:
-  beside: cd <beside_dir> && claude      (open Claude in the workspace from now on, and accept its trust dialog:
-                                         it lists the repo's folder, granted so the session can read and edit it)
+  beside: cd <beside_dir> && claude      (open Claude in the workspace from now on, and accept its trust dialog once)
   <ROOT_PM> test                         (the repo's tests from the root, when one test command was found)
   cd <repo> && <its test command>        (the first session offers to make a repeated action an ability)
   <ROOT_PM> run worktree:new -- try-it && cd <worktree-base>/try-it
 Still needs you:
   - per-sub-repo .env files (see <repo>/.env.example)
   - enable optional hooks: write scripts/lib/{worktree-bootstrap,session-cleanup,doctor-extra}.sh
-  - set GOVERN_MERGE_REPOS in scripts/lib/workspace.sh + customize governor/preferences.md
+  - <no remote: add one to the repo, then set GITHUB_ORG in scripts/lib/workspace.sh, before a worker can open a PR>
   - confirm worker auth (plain terminal): claude -p "ping" --model sonnet --strict-mcp-config
 ```
+Read the rung from the file, never from memory of the answer:
+`sed -nE 's/^export GOVERN_AUTONOMY=.*:-([a-z-]+)\}.*/\1/p' scripts/lib/workspace.sh`
+
 Stop. Do not proactively build further features unless asked.
