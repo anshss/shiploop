@@ -139,9 +139,10 @@ export GOVERN_EXTERNALIZE_LABELS="${GOVERN_EXTERNALIZE_LABELS:-}"
 
 # ── Optional workspace → hub contribution channel (OPT-IN, OFF by default) ───
 # When set, `/shiploop:push` sends the workspace's overrides of plugin files
-# (.shiploop/overrides/<path>) upstream: sync-port.sh cuts a branch in a local hub clone, a porter
-# subagent of the /push session genericizes the override into it, the port is validated, and a PR
-# opens against the canonical hub for human review. Nothing is ever merged automatically.
+# (.shiploop/overrides/<path>) upstream: sync-port.sh cuts a branch off origin/main in a worktree of
+# a local hub clone, a porter subagent of the /push session genericizes the override into it, the
+# port is validated, and a PR opens against the canonical hub for human review. Nothing is ever
+# merged automatically, and the clone's own checkout is never touched.
 # BOTH knobs empty (default) → the whole mechanism is inert.
 #
 #   GOVERN_UPSTREAM_HARNESS_REPO — short repo name of your fork OR the canonical
@@ -152,7 +153,8 @@ export GOVERN_EXTERNALIZE_LABELS="${GOVERN_EXTERNALIZE_LABELS:-}"
 #              wsp_repo_slug() { case "$1" in shiploop) printf 'anshss/shiploop';; ...
 #
 #   GOVERN_UPSTREAM_HARNESS_DIR — local working dir where you keep a clone of
-#     the hub or your fork of it. sync-port cuts its port branch there. Point this at
+#     the hub or your fork of it. sync-port cuts its port branch from its
+#     origin/main, in a separate worktree under logs/govern/sync-port. Point this at
 #     wherever you keep the checkout — the default wsp_repo_localdir places
 #     every repo under $META_ROOT which almost never matches for a hub clone.
 #     Example: GOVERN_UPSTREAM_HARNESS_DIR="$HOME/code/shiploop"
