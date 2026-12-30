@@ -96,4 +96,38 @@ assert_eq "$(grep -c '^## #3 ' "$T/queue/tickets.md")" "1" "race: #3 untouched"
 assert_contains "$heads" "#3" "tickets.md still structurally intact after the concurrent stage + resolve"
 assert_contains "$(cat "$T/queue/tickets-externalize-review.md")" "## #1 —" "race: #1's block landed in the review queue, not lost"
 
+# ── 3. off main nothing is edited, and no public issue is filed ──────────────────────────────────
+mkdir -p "$T/bin"
+printf '#!/bin/sh\necho "$*" >> "%s/gh-calls"\necho https://github.com/acme/alpha-oss/issues/1\n' "$T" > "$T/bin/gh"; chmod +x "$T/bin/gh"
+export GOVERN_EXTERNALIZE_LANE=1
+printf 'bin/\ngh-calls\n' > "$T/.gitignore"
+git -C "$T" add -A; git -C "$T" commit -qm "settle" 
+git -C "$T" checkout -q -b feature
+q="$(cat "$T/queue/tickets.md" "$T/queue/tickets-externalize-review.md")"; h="$(git -C "$T" rev-parse HEAD)"
+for op in "--approve 1" "--move-back 1" ""; do
+  rc=0; PATH="$T/bin:$PATH" bash "$EXT" $op >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "18" "3. externalize ${op:-stage} on a branch: exit 18"
+done
+assert_eq "$(cat "$T/gh-calls" 2>/dev/null)" "" "3. no issue was filed"
+assert_eq "$(cat "$T/queue/tickets.md" "$T/queue/tickets-externalize-review.md")" "$q" "3. the queues are untouched"
+APPLY="$DIR/../escalations-apply-answers.sh"
+printf '## Open\n\n### #3 — a question\n- **Kind:** parked\n- **Reason:** r\n- **Question:** q\n- **Options:** o\n- **Answer:** close it\n- **Disposition:** mitigated\n- **Make this a rule?:** no\n\n## Resolved\n' > "$T/governor/escalations.md"
+git -C "$T" add -A; git -C "$T" commit -qm "an answered question"
+rc=0; bash "$APPLY" >/dev/null 2>&1 || rc=$?
+assert_eq "$rc" "18" "3. applying answers on a branch: exit 18"
+assert_eq "$(grep -c '^## #3 ' "$T/queue/tickets.md")" "1" "3. ...and the ticket is still there"
+
+# ── 4. a commit git refuses is not a success ─────────────────────────────────────────────────────
+git -C "$T" checkout -q main; git -C "$T" merge -q --ff-only feature
+mkdir -p "$T/.git/hooks"; git -C "$T" config core.hooksPath "$T/.git/hooks"
+printf '#!/bin/sh\necho "HOOK SAYS NO" >&2\nexit 1\n' > "$T/.git/hooks/pre-commit"; chmod +x "$T/.git/hooks/pre-commit"
+rc=0; out="$(bash "$APPLY" 2>&1)" || rc=$?
+assert_eq "$rc" "19" "4. applying answers under a failing hook: exit 19"
+assert_contains "$out" "NOT committed" "4. ...saying so"
+assert_not_contains "$out" "applied escalation answers:" "4. ...and no success line"
+git -C "$T" restore --staged --worktree -- .
+rc=0; out="$(PATH="$T/bin:$PATH" bash "$EXT" --approve 1 2>&1)" || rc=$?
+assert_eq "$rc" "19" "4. approving under a failing hook: exit 19"
+assert_contains "$out" "Do not restore these files" "4. ...and the ledger of the public issue is to be kept"
+
 assert_done

@@ -33,8 +33,9 @@
 #                never treated as "no PR". `.prs[]` entries follow the same OBJECT shape.
 #
 # What it does, in order:
-#   1. Refuse anything whose report.status is not "resolved" — that is the worker's own concern,
-#      not this script's; read the worker's output directly.
+#   1. A report whose status is not "resolved" lands nothing and exits 2: read the worker's output
+#      directly. Its outcome (`failed` or `parked`) is written to ticket-history.jsonl first, one row
+#      per ticket a group report names, and the saved report moves to reports/<N>.<epoch>.json.
 #   2. Normalize `.pr` into {repo,number,url}, or REFUSE: a `.pr` that is present but not
 #      one of the accepted shapes (see the stdin contract above) must never fall through to the
 #      "no PR" path — that silent fall-through once deleted a queue block while the PR sat open,
@@ -124,6 +125,10 @@
 # "quiet no-op" for the one script that lands a resolution; a silent skip here would look like a
 # successful land to anyone not reading stderr.
 set -euo pipefail
+# The queue, the ledger and the saved reports live in the main checkout; a run from inside a worker's
+# worktree would leave them in a tree that is about to be removed.
+# shellcheck disable=SC2034  # read by common.sh
+GOVERN_USE_MAIN_CHECKOUT=1
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; source "$DIR/lib/common.sh"
 govern::require jq
 
@@ -174,14 +179,6 @@ fi
 [[ -n "$report" ]] || govern::die "resolve-ticket #$N: no report on stdin and none at $REPORT_FILE. Pipe the worker's final JSON message in, or wait for the worker to finish so its report lands in that file. Expected shape: $REPORT_SHAPE"
 jq -e . >/dev/null 2>&1 <<<"$report" || govern::die "resolve-ticket #$N: the report from $report_src is not valid JSON (expected the worker's final JSON message, shape: $REPORT_SHAPE)"
 
-status="$(jq -r '.status // "failed"' <<<"$report" 2>/dev/null || echo failed)"
-if [[ "$status" != "resolved" ]]; then
-  echo "resolve-ticket #$N: report status is '$status', not 'resolved' — nothing to land. Read the worker's own output/escalation and handle it directly." >&2
-  _esc="$(jq -r '.escalation // empty | if type == "object" then (to_entries | map("  \(.key): \(.value | if type == "string" then . else tojson end)") | join("\n")) else tostring end' <<<"$report" 2>/dev/null || true)"
-  [[ -z "$_esc" ]] || printf 'resolve-ticket #%s: the worker'"'"'s escalation:\n%s\n' "$N" "$_esc" >&2
-  exit 2
-fi
-
 # What the worker says it delivered against the ticket's Done-when clauses, printed beside them for
 # the advisor to compare before anything lands. Prints only: it never refuses a resolve. A report
 # with neither `doneWhen` nor `mainCheckout` prints nothing.
@@ -199,19 +196,6 @@ rt_print_delivery_notes() {
   [[ -z "$mc" ]] || printf 'resolve-ticket #%s: the worker edited gitignored files in the main checkout (not committed, review them):\n%s\n' "$N" "$mc" >&2
   return 0
 }
-rt_print_delivery_notes
-
-# ── Normalize/validate the reported `.pr` shape, or REFUSE ─────────────────────────────────────
-# A present-but-unparseable `.pr` (a bare integer, a malformed object, any other shape) used to
-# fall through to the SAME branch as a genuinely PR-less report, and that branch LANDS — deleting
-# the queue block while the real PR sat open, unmerged, with only a stderr line as the signal. This
-# runs BEFORE any bookkeeping (no ticket-history write, no land-resolution.sh call), so a refusal
-# here leaves tickets.md byte-identical. See the stdin contract at the top of this file for the
-# accepted `.pr` shapes.
-_norm_report="$(govern::normalize_pr_field "$report")" && report="$_norm_report" || {
-  echo "resolve-ticket #$N: .pr is present but not one of the accepted shapes (an object {repo,number,url}, or a bare integer PR number a configured repo has open): refusing BEFORE any bookkeeping rather than silently landing as 'no PR'. Fix the report's .pr field and re-run." >&2
-  exit 9
-}
 
 # ── ticket-history.jsonl writer ─────────────────────────────────────────────────────────────────
 # Writes the cross-run history (ticket-history.jsonl), in the {ticket,run,status,ts} shape plus
@@ -223,21 +207,45 @@ _norm_report="$(govern::normalize_pr_field "$report")" && report="$_norm_report"
 # session, and worker-report-capture.sh records that transcript's path per ticket in
 # governor/agents/<N>/<agent-id>.json. rt_subagent_usage sums those records, oldest agent first,
 # so a first attempt and a retry both count. The stream wins when both exist: the same numbers must
-# never be counted twice.
+# never be counted twice. For the same reason an agent counts on one row only, across all tickets: a
+# group's worker is recorded under every member, and a retry's row follows the failed attempt's. A row
+# counts the agents no earlier row counted; when there are none left, its token fields are null and
+# `spendOf` names the ticket whose row holds them.
 rt_subagent_usage() { # -> one usage JSON for every agent recorded against $N (never fails)
-  local adir ts tp usage=()
-  adir="$GOVERNOR_DIR/agents/$N"
-  if [[ -d "$adir" ]]; then
-    while IFS=$'\t' read -r ts tp; do
-      [[ -n "$tp" ]] || continue
-      usage+=("$(govern::subagent_usage "$tp" 2>/dev/null)")
-    done < <(for f in "$adir"/*.json; do
-               [[ -f "$f" ]] || continue
-               jq -r '[(.ts // 0), (.transcript // "")] | @tsv' "$f" 2>/dev/null || true
-             done | sort -n)
-  fi
+  local ts tp usage=()
+  while IFS=$'\t' read -r ts tp; do
+    [[ -n "$tp" ]] || continue
+    usage+=("$(govern::subagent_usage "$tp" 2>/dev/null)")
+  done < <(rt_agent_transcripts)
   [[ "${#usage[@]}" -gt 0 ]] || usage=('{"tokens":null,"costUsd":null,"model":null,"usageByModel":{},"usageSource":"none"}')
   govern::usage_merge ${usage[@]+"${usage[@]}"}
+  return 0
+}
+
+rt_spent_agents() { # <ids-json> -> [{id, ticket}] for each id an earlier row already counted
+  local out=""
+  if [[ -f "$TICKET_HISTORY_FILE" ]]; then
+    out="$(jq -Rnc --argjson ids "$1" '
+      [ inputs | fromjson? | objects
+        | select(.spendOf == null and .tokens != null and .usageSource != "result" and (.agentIds | type) == "array") ] as $r
+      | [ $ids[] as $i | first($r[] | select(.agentIds | index([$i]) != null) | {id: $i, ticket}) ]' \
+      "$TICKET_HISTORY_FILE" 2>/dev/null || true)"
+  fi
+  [[ "$out" == \[* ]] || out='[]'
+  printf '%s' "$out"
+  return 0
+}
+
+# The transcripts of $N's recorded agents, oldest first, as "ts<TAB>path" lines. An agent listed in
+# RT_SKIP_AGENTS, a JSON array rt_history_enrich sets, is left out.
+RT_SKIP_AGENTS='[]'
+rt_agent_transcripts() {
+  local f
+  for f in "$GOVERNOR_DIR/agents/$N"/*.json; do
+    [[ -f "$f" ]] || continue
+    jq -r --argjson skip "$RT_SKIP_AGENTS" '(.agent_id // "") as $i | select($skip | index([$i]) == null)
+      | [(.ts // 0), (.transcript // "")] | @tsv' "$f" 2>/dev/null || true
+  done | sort -n
   return 0
 }
 
@@ -245,15 +253,10 @@ rt_subagent_usage() { # -> one usage JSON for every agent recorded against $N (n
 # sums: elapsedMs runs from the earliest entry timestamp to the latest across all of them, turns is
 # the number of distinct assistant message ids. Both null when no recorded transcript is readable.
 rt_agent_timing() { # -> {"elapsedMs": n|null, "turns": n|null} (never fails)
-  local adir f tp files=()
-  adir="$GOVERNOR_DIR/agents/$N"
-  if [[ -d "$adir" ]]; then
-    for f in "$adir"/*.json; do
-      [[ -f "$f" ]] || continue
-      tp="$(jq -r '.transcript // ""' "$f" 2>/dev/null || true)"
-      [[ -n "$tp" && -s "$tp" ]] && files+=("$tp")
-    done
-  fi
+  local ts tp files=()
+  while IFS=$'\t' read -r ts tp; do
+    [[ -n "$tp" && -s "$tp" ]] && files+=("$tp")
+  done < <(rt_agent_transcripts)
   if [[ "${#files[@]}" -gt 0 ]]; then
     { LC_ALL=C tr -d '\000' < <(cat "${files[@]}" 2>/dev/null) | LC_ALL=C grep -a . || true; } \
       | jq -Rcs '
@@ -292,15 +295,36 @@ rt_pr_times() { # -> {"pr": n|null, "prCreatedAt": s|null, "prMergedAt": s|null}
   return 0
 }
 
-rt_history_enrich() { # -> json extra fields (tokens/costUsd/model/effort/attempt/usageSource/churn/repos/usageByModel/agentIds/elapsedMs/turns/pr times)
-  local logdir jsonl extra
+rt_history_enrich() { # -> json extra fields (tokens/costUsd/model/effort/attempt/usageSource/churn/repos/usageByModel/agentIds/elapsedMs/turns/pr times/mode/spendOf)
+  local logdir jsonl extra ids='[]' spent='[]' fresh spend_of=null mode=worker attempt=1
+  # agentIds name the in-session subagents whose usage the row carries (empty when none are recorded).
+  if [[ -d "$GOVERNOR_DIR/agents/$N" ]]; then
+    ids="$(for f in "$GOVERNOR_DIR/agents/$N"/*.json; do
+             [[ -f "$f" ]] || continue
+             jq -r '.agent_id // empty' "$f" 2>/dev/null || true
+           done | jq -Rsc 'split("\n") | map(select(length > 0))' 2>/dev/null || echo '[]')"
+    [[ -n "$ids" ]] || ids='[]'
+  fi
   logdir="$(govern::worker_logdir "$N")"
   jsonl="$logdir/worker.jsonl"
   extra="$(govern::stream_usage "$jsonl" 2>/dev/null || echo '{}')"
   [[ -n "$extra" ]] || extra='{}'
   if [[ "$(printf '%s' "$extra" | jq -r '.usageSource // "none"' 2>/dev/null)" == "none" ]]; then
+    # No agent and no stream: the session did the work itself, and its time is the session's.
+    [[ "$ids" != "[]" ]] || mode=direct
+    spent="$(rt_spent_agents "$ids")"
+    fresh="$(jq -nc --argjson i "$ids" --argjson s "$spent" '$i - ($s | map(.id))' 2>/dev/null || printf '%s' "$ids")"
+    if [[ "$spent" != "[]" && "$fresh" == "[]" ]]; then
+      spend_of="$(jq -r '.[0].ticket' <<<"$spent")"
+    elif [[ "$spent" != "[]" ]]; then
+      RT_SKIP_AGENTS="$(jq -c 'map(.id)' <<<"$spent")"
+      ids="$fresh"
+    fi
     extra="$(rt_subagent_usage 2>/dev/null || true)"
     [[ -n "$extra" ]] || extra='{}'
+  fi
+  if [[ -f "$TICKET_HISTORY_FILE" ]]; then
+    attempt="$(jq -Rn --argjson t "$N" '[ inputs | fromjson? | objects | select(.ticket == $t) ] | length + 1' "$TICKET_HISTORY_FILE" 2>/dev/null || echo 1)"
   fi
   local repos nrepos nself _r churn
   repos="$(govern::report_prs - <<<"$report" | jq -sc 'map(.repo // empty) | map(select(. != "")) | unique' 2>/dev/null || echo '[]')"
@@ -313,34 +337,27 @@ rt_history_enrich() { # -> json extra fields (tokens/costUsd/model/effort/attemp
       < <(printf '%s' "$repos" | jq -r '.[]' 2>/dev/null || true)
     if [[ "$nself" -eq "$nrepos" ]]; then churn=true; else churn=false; fi
   fi
-  # agentIds name the in-session subagents whose usage the row carries (empty when none are recorded).
-  local ids='[]'
-  if [[ -d "$GOVERNOR_DIR/agents/$N" ]]; then
-    ids="$(for f in "$GOVERNOR_DIR/agents/$N"/*.json; do
-             [[ -f "$f" ]] || continue
-             jq -r '.agent_id // empty' "$f" 2>/dev/null || true
-           done | jq -Rs 'split("\n") | map(select(length > 0))' 2>/dev/null || echo '[]')"
-    [[ -n "$ids" ]] || ids='[]'
-  fi
   local timing prt
   timing="$(rt_agent_timing 2>/dev/null || echo '{}')"; [[ -n "$timing" ]] || timing='{}'
   prt="$(rt_pr_times 2>/dev/null || echo '{}')"; [[ -n "$prt" ]] || prt='{}'
   jq -nc --argjson e "$extra" --argjson ch "$churn" --argjson rp "$repos" --argjson ids "$ids" \
-    --argjson tm "$timing" --argjson pt "$prt" \
+    --argjson tm "$timing" --argjson pt "$prt" --argjson at "${attempt:-1}" --arg mode "$mode" --argjson so "$spend_of" \
     '{tokens:null, costUsd:null, model:null, effort:null, attempt:null, usageSource:null, usageByModel:null,
       elapsedMs:null, turns:null, pr:null, prCreatedAt:null, prMergedAt:null}
-     + $e + {churn:$ch, repos:$rp, agentIds:$ids} + $tm + $pt' 2>/dev/null || echo '{}'
+     + $e + {churn:$ch, repos:$rp, agentIds:$ids, attempt:$at, mode:$mode, spendOf:$so} + $tm + $pt
+     + (if $so == null then {} else {tokens:null, costUsd:null, usageByModel:null} end)' 2>/dev/null || echo '{}'
   return 0
 }
 
-#
 # A caller adds fields to the row through RT_HISTORY_EXTRA, a JSON object; anything else is ignored.
 RT_HISTORY_EXTRA='{}'
+# Set to 1 when a row could not be written; the append never fails the resolve.
+RT_HISTORY_FAILED=0
 rt_record_history() { # <status> [note] [ticket]
   local st="$1" note="${2:-}"
   # The helpers above read $N, so a row for another ticket carries that ticket's own usage.
   local N="${3:-$N}"
-  local run_label base extra more
+  local run_label base extra more row
   run_label="$(basename "${GOVERN_RUN_DIR:-manual}")"
   base="$(jq -nc --argjson t "$N" --arg run "$run_label" --arg st "$st" --argjson ts "$(date +%s)" \
     '{ticket:$t, run:$run, status:$st, ts:$ts}' 2>/dev/null \
@@ -348,9 +365,116 @@ rt_record_history() { # <status> [note] [ticket]
   extra="$(rt_history_enrich 2>/dev/null || echo '{}')"
   more="$(jq -c 'objects' <<<"${RT_HISTORY_EXTRA:-}" 2>/dev/null || true)"
   [[ -n "$more" ]] || more='{}'
-  printf '%s\n' "$(jq -c --argjson e "$extra" --argjson x "$more" '. + $e + $x' <<<"$base" 2>/dev/null || printf '%s' "$base")" \
-    >> "$TICKET_HISTORY_FILE" 2>/dev/null || true
+  row="$(jq -c --argjson e "$extra" --argjson x "$more" '. + $e + $x' <<<"$base" 2>/dev/null || printf '%s' "$base")"
+  if ! { printf '%s\n' "$row" >> "$TICKET_HISTORY_FILE"; } 2>/dev/null; then
+    RT_HISTORY_FAILED=1
+    echo "resolve-ticket #$N: could not append the '$st' row to $TICKET_HISTORY_FILE: this outcome is missing from the ledger" >&2
+  fi
   return 0
+}
+
+# ── A report that is not "resolved" ─────────────────────────────────────────────────────────────
+# Nothing lands, but the attempt goes on the ledger: pre-dispatch-check.sh's failure streak counts
+# rows, so an outcome that is only printed would let a ticket fail forever. The row is written first,
+# then the saved report moves to reports/<N>.<epoch>.json, so one report is counted once and the
+# ticket's worker still reads as finished.
+rt_same_report() { # <file> -> rc 0 when it holds this run's report
+  local a b
+  [[ -s "$1" ]] || return 1
+  a="$(jq -cS . "$1" 2>/dev/null || true)"
+  b="$(jq -cS . <<<"$report" 2>/dev/null || true)"
+  [[ -n "$a" && "$a" == "$b" ]] || return 1
+  return 0
+}
+# The copy of this report already on the ledger for the ticket's current dispatch, "" when none. A
+# worker that stops again after reporting has the same report saved again, and an advisor may pipe one
+# in twice. Without a dispatch record two equal reports cannot be told from two attempts: "".
+rt_booked_copy() { # <ticket>
+  local f at
+  at="$(govern::ticket_dispatched_at "$1" 2>/dev/null || true)"
+  [[ -n "$at" ]] || return 0
+  for f in "$GOVERNOR_DIR/reports/$1".[0-9]*.json; do
+    [[ -f "$f" && "$(govern::_facts_mtime "$f")" -ge "$at" ]] || continue
+    if rt_same_report "$f"; then printf '%s' "$f"; return 0; fi
+  done
+  return 0
+}
+rt_archive_path() { # <ticket> -> a reports/<ticket>.<epoch>.json that does not exist yet
+  local e; e="$(date +%s)"
+  while [[ -e "$GOVERNOR_DIR/reports/$1.$e.json" ]]; do e=$((e + 1)); done
+  printf '%s' "$GOVERNOR_DIR/reports/$1.$e.json"
+}
+RT_ARCHIVED=""
+rt_archive_report() { # <ticket> <copy already booked, or ""> -> RT_ARCHIVED: where the report is now
+  local src="$GOVERNOR_DIR/reports/$1.json" dst="$2"
+  mkdir -p "$GOVERNOR_DIR/reports" 2>/dev/null || true
+  [[ -n "$dst" ]] || dst="$(rt_archive_path "$1")"
+  RT_ARCHIVED="$dst"
+  if rt_same_report "$src"; then
+    mv -f "$src" "$dst" 2>/dev/null || true
+    return 0
+  fi
+  [[ -e "$dst" ]] || printf '%s\n' "$report" > "$dst" 2>/dev/null || true
+  # A different unresolved report saved for this ticket is the same attempt, told by the file; the one
+  # on stdin won, so the file moves aside too instead of being booked as another attempt.
+  if [[ "$1" == "$N" && -s "$src" ]] \
+     && jq -e 'type == "object" and .status != "resolved"' "$src" >/dev/null 2>&1; then
+    mv -f "$src" "$(rt_archive_path "$1")" 2>/dev/null || true
+  fi
+  return 0
+}
+# One row per ticket the report names, each with its own status, and one for <N> when the report does
+# not name it. A member the worker calls resolved gets no row: a `resolved` row means landed, and any
+# other would touch its failure streak. It is named with its PRs and the command that lands it alone.
+rt_book_unresolved() {
+  local rows t st copy prs
+  prs="$(govern::report_prs - <<<"$report" 2>/dev/null | jq -rs 'map(if (.url // "") != "" then .url else "\(.repo // "?")#\(.number)" end) | join(", ")' 2>/dev/null || true)"
+  rows="$(jq -r --argjson n "$N" --arg top "$status" '
+    (if type == "object" then .tickets else null end) as $t
+    | [ $t | arrays | .[] | objects | select(.ticket | tostring | test("^[0-9]+$"))
+        | {t: (.ticket | tonumber), s: (.status // $top)} ]
+    | if any(.[]; .t == $n) then . else . + [{t: $n, s: $top}] end
+    | unique_by(.t) | .[]
+    | "\(.t)\t\(if .s == "resolved" or .s == "parked" then .s else "failed" end)"' <<<"$report" 2>/dev/null || true)"
+  [[ -n "$rows" ]] || rows="$N"$'\t'"failed"
+  # On its own descriptor: the row writer runs gh, which must not eat the list.
+  while IFS=$'\t' read -r -u 3 t st; do
+    copy="$(rt_booked_copy "$t")"
+    RT_HISTORY_FAILED=0
+    if [[ "$st" == "resolved" ]]; then
+      rt_archive_report "$t" "$copy"
+      echo "resolve-ticket #$N: #$t is reported resolved inside a report that is '$status': NOT landed, no history row. PRs: ${prs:-none named}. Report: $RT_ARCHIVED. To land #$t alone: jq '.status = \"resolved\" | del(.tickets)' '$RT_ARCHIVED' | npm run govern:resolve -- $t" >&2
+      continue
+    elif [[ -n "$copy" ]]; then
+      echo "resolve-ticket #$N: this report is already on the ledger for #$t ($copy)" >&2
+    else
+      rt_record_history "$st" "" "$t"
+    fi
+    # A row that could not be written keeps its report in place, so the next run books it.
+    [[ "$RT_HISTORY_FAILED" == "1" ]] || rt_archive_report "$t" "$copy"
+  done 3<<<"$rows"
+  return 0
+}
+status="$(jq -r '.status // "failed"' <<<"$report" 2>/dev/null || echo failed)"
+if [[ "$status" != "resolved" ]]; then
+  echo "resolve-ticket #$N: report status is '$status', not 'resolved' — nothing to land. Read the worker's own output/escalation and handle it directly." >&2
+  _esc="$(jq -r '.escalation // empty | if type == "object" then (to_entries | map("  \(.key): \(.value | if type == "string" then . else tojson end)") | join("\n")) else tostring end' <<<"$report" 2>/dev/null || true)"
+  [[ -z "$_esc" ]] || printf 'resolve-ticket #%s: the worker'"'"'s escalation:\n%s\n' "$N" "$_esc" >&2
+  rt_book_unresolved
+  exit 2
+fi
+rt_print_delivery_notes
+
+# ── Normalize/validate the reported `.pr` shape, or REFUSE ─────────────────────────────────────
+# A present-but-unparseable `.pr` (a bare integer, a malformed object, any other shape) used to
+# fall through to the SAME branch as a genuinely PR-less report, and that branch LANDS — deleting
+# the queue block while the real PR sat open, unmerged, with only a stderr line as the signal. This
+# runs BEFORE any bookkeeping (no ticket-history write, no land-resolution.sh call), so a refusal
+# here leaves tickets.md byte-identical. See the stdin contract at the top of this file for the
+# accepted `.pr` shapes.
+_norm_report="$(govern::normalize_pr_field "$report")" && report="$_norm_report" || {
+  echo "resolve-ticket #$N: .pr is present but not one of the accepted shapes (an object {repo,number,url}, or a bare integer PR number a configured repo has open): refusing BEFORE any bookkeeping rather than silently landing as 'no PR'. Fix the report's .pr field and re-run." >&2
+  exit 9
 }
 
 # ── 1. PR-hygiene backstop ──────────────────────────────────────────────────────────────────────

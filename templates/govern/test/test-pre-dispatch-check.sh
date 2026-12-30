@@ -25,6 +25,13 @@
 #      0 proceeds, 1 skips and 2 refuses with its stdout as the reason; any other exit (a command
 #      that does not exist included), or a 1 with no reason, proceeds and prints the function's
 #      stderr as information; in a plan, a refused member drops out and the rest still proceed.
+#  10. saved reports nobody resolved count: two failed ones trip the breaker, a reporting-only run
+#      books nothing, and the escalation names the override.
+#  11. one live worker: a transcript that names the ticket's packet, written since the dispatch and in
+#      the last 45 minutes, skips; --again, a finished worker, an old transcript or one about another
+#      packet proceed; a dispatch with no transcript yet is a note.
+#  12. a number the queue does not hold is refused by that name; a block whose **Landed:** line names
+#      the merged PR dispatches; a sub-repo with no remote is a note.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -218,5 +225,92 @@ assert_eq "$(wsg skip 51)" "skip: body marked 'NOT govern-automatable' (not gove
 plan_out="$(wsg plan 50 99)"
 assert_contains "$plan_out" "#99: refuse: #99 is not ready" "9. in a plan, the refused member is named with its reason"
 assert_contains "$plan_out" "plan: 50" "9. ...and the rest still proceed"
+
+
+# ── 10. saved reports nobody resolved ────────────────────────────────────────────────────────────
+Y="$(mktemp -d)"; S="$(mktemp -d)"; trap 'rm -rf "$T" "$X" "$Y" "$S"' EXIT
+mk_ws_stub "$Y"
+export CLAUDE_CONFIG_DIR="$Y/claude"
+mkdir -p "$Y/queue" "$Y/governor/reports" "$Y/scripts/worktree/lib" "$Y/scripts/govern/lib" "$Y/.worktrees"
+cp "$DIR/../../worktree/lib/registry.sh" "$Y/scripts/worktree/lib/"; cp "$DIR/../lib/lock.sh" "$Y/scripts/govern/lib/"
+printf '## Open\n\n## Resolved\n' > "$Y/governor/escalations.md"
+printf '# Tickets\n\n## #50, a ticket\n\n**Files:** alpha/a.sh\n\n**Proposed solution:** do it.\n\nDone when: done.\n\n---\n\n## #51 — kept open\n\n**Proposed solution:** do it.\n\nDone when: the rest.\n**Landed:** https://github.com/acme/alpha/pull/77, 2026-12-30; the clauses above remain\n' > "$Y/queue/tickets.md"
+( cd "$Y" && git init -q && git config user.email t@t && git config user.name t && git add -A && git commit -qm init )
+y() { ( cd "$Y" && bash "$PDC" "$@" 2>"$Y/err" ); }
+yrows() { jq -r .status "$Y/governor/ticket-history.jsonl" 2>/dev/null | tr '\n' ' '; }
+fail_once() { printf '{"status":"failed","n":%s}' "$1" > "$Y/governor/reports/50.json"; }
+fail_once 1
+( cd "$Y" && GOVERN_PDC_NO_RECORD=1 bash "$PDC" 50 >/dev/null 2>&1 )
+assert_eq "$(yrows)$([[ -e "$Y/governor/reports/50.json" ]] && echo saved)" "saved" "10. a run that only reports books nothing"
+assert_eq "$(y 50)" "proceed" "10. one failed report dispatches again"
+assert_eq "$(yrows)" "failed " "10. ...and is on the ledger"
+y 50 >/dev/null; assert_eq "$(yrows)" "failed " "10. asking again counts nothing twice"
+fail_once 2; out="$(y 50)"
+assert_contains "$out" "failed 2 consecutive dispatches" "10. the second failed report trips the breaker"
+assert_contains "$out" "GOVERN_MAX_TICKET_FAILS=3" "10. ...and the verdict says how to override it"
+assert_contains "$(cat "$Y/governor/escalations.md")" "GOVERN_MAX_TICKET_FAILS=3" "10. ...as does the escalation"
+assert_not_contains "$(cat "$Y/governor/escalations.md")" "worker.jsonl" "10. ...which names no file that nothing writes"
+printf '{"ticket":50,"status":"resolved","ts":3}\n' >> "$Y/governor/ticket-history.jsonl"
+assert_eq "$(y 50)" "proceed" "10. a resolved row resets the streak"
+rm -f "$Y"/governor/reports/* "$Y/governor/ticket-history.jsonl"
+
+# ── 11. one live worker ──────────────────────────────────────────────────────────────────────────
+ago() { # <file> <minutes>: set its mtime
+  local at=$(( $(date +%s) - $2 * 60 ))
+  touch -d "@$at" "$1" 2>/dev/null || touch -t "$(date -r "$at" +%Y%m%d%H%M.%S)" "$1"
+}
+record() { # <minutes ago>
+  jq -nc --arg at "$(jq -nr --argjson m "$1" 'now - $m * 60 | floor | todate')" --arg p "$Y/wt/t50" \
+    '{slots: [], tickets: {"50": {ticket: 50, primary: 50, worktree: "t50", path: $p, createdAt: $at}}}' > "$Y/.worktrees/registry.json"
+}
+SUB="$CLAUDE_CONFIG_DIR/projects/$(printf '%s' "$Y" | sed 's/[^A-Za-z0-9]/-/g')/sess-1/subagents"; mkdir -p "$SUB"
+TR="$SUB/agent-w1.jsonl"
+transcript() { # <packet path>
+  jq -nc --arg p "$1" '{type: "user", message: {role: "user", content: "Resolve #50. Read your packet at \($p) first and follow it."}}' > "$TR"
+  printf '{"type":"assistant","message":{"content":[{"type":"text","text":"working"}]}}\n' >> "$TR"
+}
+live() { ( source "$DIR/../lib/common.sh"; govern::ticket_worker_live "$1" ); }
+record 60; transcript "$Y/wt/t50/.dispatch-packet.md"; ago "$TR" 12
+assert_eq "$(live 50)" "12 t50" "11. ticket_worker_live prints the minutes and the worktree"
+SKIP="skip: a worker on #50 was active 12 min ago in t50; pass --again to dispatch anyway"
+assert_eq "$(y 50)" "$SKIP" "11. a fresh transcript skips the ticket"
+assert_eq "$(y --again 50)" "proceed" "11. --again proceeds"
+assert_contains "$(cat "$Y/err")" "active 12 min ago" "11. ...and still says a worker is active"
+assert_contains "$(y 50,51)" "#50: $SKIP" "11. a plan skips the live member"
+assert_contains "$(y 50,51)" "plan: 51" "11. ...and dispatches the other"
+assert_contains "$(y 50,51 --again)" "plan: 50,51" "11. --again reaches a plan's members"
+printf '{"status":"failed"}' > "$Y/governor/reports/50.json"; ago "$Y/governor/reports/50.json" 5
+assert_eq "$(y 50)" "proceed" "11. a worker that reported does not hold the ticket"
+assert_eq "$(ls "$Y/governor/reports" | grep -c '^50\.[0-9]*\.json$') $(live 50)" "1 " "11. ...nor once its report has moved aside"
+rm -f "$Y"/governor/reports/* "$Y/governor/ticket-history.jsonl"
+printf '{"status":"failed"}' > "$Y/governor/reports/50.1.json"; ago "$Y/governor/reports/50.1.json" 90
+assert_eq "$(live 50)" "12 t50" "11. a report older than the dispatch says nothing about this worker"
+rm -f "$Y"/governor/reports/*
+ago "$TR" 50; assert_eq "$(y 50)" "proceed" "11. a transcript quiet for 50 minutes proceeds"
+record 5; ago "$TR" 12
+assert_eq "$(y 50)" "proceed" "11. a transcript older than the dispatch proceeds"
+assert_contains "$(cat "$Y/err")" "#50 was dispatched 5 min ago in t50 and no worker transcript exists yet" "11. ...with a note while the dispatch is fresh"
+record 60; transcript "$Y/wt/t5/.dispatch-packet.md"
+assert_eq "$(y 50)" "proceed" "11. a transcript about another packet proceeds"
+rm -f "$Y/.worktrees/registry.json"; transcript "$Y/wt/t50/.dispatch-packet.md"
+assert_eq "$(y 50)" "proceed" "11. no dispatch record proceeds"
+record 60; rm -rf "$CLAUDE_CONFIG_DIR"
+assert_eq "$(y 50)" "proceed" "11. no transcripts to read proceeds"
+
+# ── 12. missing, kept open, no remote ────────────────────────────────────────────────────────────
+assert_eq "$(GOVERN_PROPOSAL_GATE=1 y 999)" "refuse: no ticket #999 in queue/tickets.md" "12. a number the queue does not hold is named as missing"
+assert_eq "$(GOVERN_PROPOSAL_GATE=1 y 50)" "proceed" "12. ...and one it does hold still dispatches"
+printf '#!/usr/bin/env bash\n[[ "$2 $*" == "list "*acme/alpha* ]] && echo "[{\\"number\\":${PRN:-77},\\"state\\":\\"MERGED\\",\\"url\\":\\"https://github.com/acme/alpha/pull/${PRN:-77}\\",\\"mergedAt\\":\\"2999-01-01T00:00:00Z\\"}]"\nexit 0\n' > "$S/gh"; chmod +x "$S/gh"
+kept() { PATH="$S:$PATH" GOVERN_MERGED_PR_PROBE=1 PRN="$1" y 51; }
+assert_eq "$(kept 77)" "proceed" "12. a kept ticket dispatches: its Landed line names the merged PR"
+assert_contains "$(kept 78)" "alpha#78" "12. ...a later merged PR it does not name still skips"
+assert_contains "$(kept 7)" "alpha#7 " "12. ...and #7 is not read out of #77"
+sed 's|https://github.com/acme/alpha/pull/77|alpha#77|' "$Y/queue/tickets.md" > "$Y/q" && mv "$Y/q" "$Y/queue/tickets.md"
+assert_eq "$(kept 77)" "proceed" "12. the Landed line may name the PR as repo#num"
+git init -q "$Y/alpha"
+assert_eq "$(y 50)" "proceed" "12. a sub-repo with no remote still proceeds"
+assert_contains "$(cat "$Y/err")" "alpha has no git remote" "12. ...with a note"
+git -C "$Y/alpha" remote add origin https://example.invalid/x.git; y 50 >/dev/null
+assert_not_contains "$(cat "$Y/err")" "no git remote" "12. ...which goes away with a remote"
 
 assert_done
