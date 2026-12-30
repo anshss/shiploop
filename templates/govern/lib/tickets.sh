@@ -745,3 +745,53 @@ govern::spawn_tickets() { # <prompt>
   if [[ -n "$nums" ]]; then printf '%s\n' "$nums"; else govern::prompt_tickets "$1"; fi
   return 0
 }
+
+# ── the focus file (queue/focus.md), which names tickets of this queue ───────────────────────────
+# Sections open with a label at column 0: Set, Area, In play, Out, Leanings, Declined. A section's
+# value is the text after the label plus every line up to the next of these labels, so a value
+# written under its label reads the same as one written beside it. Any other `Word:` line belongs to
+# the section it sits in. The session hook, dispatch, status and govern:focus all read through here.
+
+# One section's lines, blank lines and trailing space dropped. Empty when absent or blank.
+govern::focus_section() { # <label> <focus-file>
+  [[ -f "${2:-}" ]] || return 0
+  awk -v want="$1" '
+    { sub(/[ \t\r]+$/, "") }
+    /^(Set|Area|In play|Out|Leanings|Declined):/ {
+      cur = substr($0, 1, index($0, ":") - 1)
+      $0 = substr($0, index($0, ":") + 1); sub(/^[ \t]+/, "")
+    }
+    cur == want && $0 != "" { print }
+  ' "$2"
+  return 0
+}
+
+# The In play section with " (done)" after every ticket number that heads no ticket in the
+# tickets.md beside the focus file; unmarked when there is no such file. When the section writes any
+# number as `#N`, only those count, so a count or a date in the prose is left alone, and so are a PR
+# reference (`PR #7`, `repo#7`) and a number already followed by "(done".
+govern::focus_in_play() { # <focus-file>
+  local body queue open hash=0
+  body="$(govern::focus_section "In play" "${1:-}")"
+  [[ -n "$body" ]] || return 0
+  queue="$(dirname "$1")/tickets.md"
+  if [[ ! -f "$queue" ]]; then printf '%s\n' "$body"; return 0; fi
+  open="$(govern::ticket_numbers "$queue" | tr '\n' ' ')"
+  case "$body" in *'#'[0-9]*) hash=1 ;; esac
+  awk -v open=" $open" -v hash="$hash" '
+    {
+      rest = $0; out = ""; re = hash ? "#[0-9]+" : "[0-9]+"
+      while (match(rest, re)) {
+        out = out substr(rest, 1, RSTART - 1)
+        tok = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
+        num = tok; sub(/^#/, "", num)
+        mark = (index(open, " " num " ") == 0)
+        if (out ~ /[A-Za-z0-9_.\/-]$/ || out ~ /PRs? *$/) mark = 0
+        if (rest ~ /^[A-Za-z0-9_]/ || rest ~ /^ *[(]done/) mark = 0
+        if (!hash && rest ~ /^[-.\/][0-9]/) mark = 0
+        out = out tok (mark ? " (done)" : "")
+      }
+      print out rest
+    }' <<< "$body"
+  return 0
+}
