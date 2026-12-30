@@ -109,12 +109,12 @@ assert_contains "$out" "[--no-merge] [--migration-applied] [--accept-unmet]" "7.
 sed -n '/^rt_subagent_usage()/,/^# ── 1\. PR-hygiene/p' "$RT" > "$CASE_T/history.sh"
 rows="$( N=1; report="$OK"; source "$CASE_T/bin/lib/common.sh"; set +e; rm -f "$TICKET_HISTORY_FILE"; source "$CASE_T/history.sh"
   rt_record_history parked "why"
-  RT_HISTORY_EXTRA='{"mode":"direct"}'; rt_record_history failed "" 7
+  RT_HISTORY_EXTRA='{"probe":"extra"}'; rt_record_history failed "" 7
   RT_HISTORY_EXTRA='not json'; rt_record_history failed
-  jq -c '[.ticket, .status, .mode, has("tokens")]' "$TICKET_HISTORY_FILE" )"
-assert_eq "$rows" '[1,"parked",null,true]
-[7,"failed","direct",true]
-[1,"failed",null,true]' "7. the third argument names the ticket, the extra object is merged, a bad one is ignored"
+  jq -c '[.ticket, .status, .probe, .mode, has("tokens")]' "$TICKET_HISTORY_FILE" )"
+assert_eq "$rows" '[1,"parked",null,"direct",true]
+[7,"failed","extra","direct",true]
+[1,"failed",null,"direct",true]' "7. the third argument names the ticket, the extra object is merged, a bad one is ignored"
 rm -rf "$CASE_T"
 
 assert_done

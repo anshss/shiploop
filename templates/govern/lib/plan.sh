@@ -120,7 +120,7 @@ pdc_plan() {
       [[ "$m" =~ ^[0-9]+$ ]] || govern::die "not a ticket number: '$m' (batch $bi: '$batch')"
     done
 
-    # every existing gate, per member -- a skip/refuse drops that member from the batch.
+    # every existing gate, per member (--again reaches pdc_gate_one as PDC_AGAIN) -- a skip/refuse drops that member from the batch.
     local proceeding="" verdict
     for m in "${members[@]}"; do
       verdict="$(pdc_gate_one "$m")"
