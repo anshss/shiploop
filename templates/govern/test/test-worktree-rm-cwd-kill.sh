@@ -16,24 +16,23 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
 set +e
 
-# A process's ps comm is the basename it was exec'd by, so a symlink to `sleep` named after an
+# A process's ps comm is the basename it was exec'd by, so a symlink to `bash` named after an
 # allowlisted binary is a process with that name. A symlink, not a copy (macOS kills a copied
-# platform binary on launch) and not a compiled helper (no compiler or linker needed). A `sleep`
-# that dispatches on its own name refuses the alias, and then nothing below can run.
+# platform binary on launch) and not a compiled helper (no compiler or linker needed). `bash` runs
+# the same under any name, where a multi-call `sleep` refuses one it does not know.
 BIN="$(mktemp -d)"
-SLEEP_BIN="$(type -P sleep)"
-ln -s "$SLEEP_BIN" "$BIN/node"
-ln -s "$SLEEP_BIN" "$BIN/python3"
-if ! "$BIN/node" 0 >/dev/null 2>&1 || ! "$BIN/python3" 0 >/dev/null 2>&1; then
-  echo "SKIP - sleep does not run under another name here"; rm -rf "$BIN"; exit 77
-fi
+ln -s "$BASH" "$BIN/node"
+ln -s "$BASH" "$BIN/python3"
+mkfifo "$BIN/hold"
+# Blocks on a builtin, so no child under another name is left in the tree. Nothing writes the fifo.
+HOLD='read -r -t 60 _ <> "$1"'
 T="$(mktemp -d)"
 T="$(cd "$T" && pwd -P)"   # pwd -P: lsof reports the PHYSICAL cwd (macOS /var → /private/var)
 trap 'kill -9 "${SPAWNED_PIDS:-}" 2>/dev/null; rm -rf "$T" "$BIN"' EXIT
 SPAWNED_PIDS=""
 
 start_named() { # <cwd> → sets LAST_PID (runs in the test's own shell so SPAWNED_PIDS accumulates)
-  ( cd "$1" && exec "$BIN/node" 60 >/dev/null 2>&1 ) &
+  ( cd "$1" && exec "$BIN/node" -c "$HOLD" _ "$BIN/hold" >/dev/null 2>&1 ) &
   LAST_PID=$!
   SPAWNED_PIDS="$SPAWNED_PIDS $LAST_PID"
 }
@@ -60,7 +59,7 @@ start_named "$KWT"; owned_pid="$LAST_PID"       # allowlisted, cwd UNDER the wor
 start_named "$KOUT"; foreign_pid="$LAST_PID"    # allowlisted, cwd OUTSIDE → survives (scoping)
 # A non-allowlisted process INSIDE the tree must also survive: the same symlink under a name
 # outside STACK_KILL_NAMES.
-( cd "$KWT" && exec "$BIN/python3" 60 >/dev/null 2>&1 ) &
+( cd "$KWT" && exec "$BIN/python3" -c "$HOLD" _ "$BIN/hold" >/dev/null 2>&1 ) &
 inside_pid=$!
 SPAWNED_PIDS="$SPAWNED_PIDS $inside_pid"
 for p in $owned_pid $foreign_pid; do kill -0 "$p" 2>/dev/null; done   # sanity: all up
