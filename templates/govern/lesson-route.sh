@@ -16,8 +16,13 @@
 #
 # Exit 0: routed (or nothing to do — no root-level lessonPatch). Exit 1: the lesson was REFUSED and
 # did NOT land anywhere (at/over budget with no usable eviction); the caller must print that loudly.
+# Exit 10: committed on local main, but the push failed. Exit 18: the checkout is not on main, nothing
+# was written. Exit 19: git refused the commit; the lesson is in the named files, uncommitted.
 set -euo pipefail
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; source "$DIR/lib/common.sh"
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Run from a linked worktree, work on the main checkout: its root files are the ones published.
+GOVERN_USE_MAIN_CHECKOUT=1
+source "$DIR/lib/common.sh"
 govern::require jq
 
 N="${1:?ticket number required}"; shift || true
@@ -38,10 +43,8 @@ fi
 text="$(printf '%s' "$report" | jq -r '.lessonPatch.text')"
 anchor="$(printf '%s' "$report" | jq -r '.lessonPatch.anchor // empty')"
 
-# The queue edit + resolve commit already landed; this script now writes the lesson file(s) and
-# commits them as their own commit. Serialize against the SAME bookkeep lock land-resolution.sh
-# held while it computed its landing: two concurrent drivers routing lessons (or one routing while
-# another bookkeeps) must not interleave read-modify-write on CLAUDE.md / CLAUDE-APPENDIX.md.
+# The queue edit + resolve commit already landed; this script writes the lesson file(s) and commits
+# them as their own commit.
 meta_root="$(govern::meta_root)"
 target="$meta_root/$lp_file"
 if [[ ! -f "$target" ]]; then
@@ -50,6 +53,15 @@ if [[ ! -f "$target" ]]; then
 fi
 commit_dir="$(cd "$(dirname "$TICKETS_FILE")" 2>/dev/null && pwd || true)"
 govern::assert_commit_dir "$commit_dir"
+route_rc=0; govern::publish_guard "$commit_dir" || route_rc=$?
+[[ "$route_rc" -eq 0 ]] || exit "$route_rc"
+# The SAME bookkeep lock land-resolution.sh takes, held from before the first edit to the push: two
+# drivers routing lessons (or one routing while another bookkeeps) must not interleave their
+# read-modify-write of CLAUDE.md / CLAUDE-APPENDIX.md.
+BK_LOCK="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
+govern::lock_acquire "$BK_LOCK" 60 300 \
+  || govern::die "lesson-route #$N: bookkeep lock $BK_LOCK busy >60s ($(govern::lock_holder_desc "$BK_LOCK")); refusing to write the lesson without it. Nothing was written: re-run once the holder finishes."
+trap 'govern::lock_release "$BK_LOCK"' EXIT
 declare -a routed_files=()   # every file this routing staged; committed + pushed below.
 landed=0
 
@@ -87,10 +99,11 @@ landed=0
 #
 #   GOVERN_LESSON_EVICT=0|1                      (default 1 = on)
 #       Forced eviction at budget: when the target is at/over GOVERN_LESSON_BUDGET_CHARS, a new
-#       always-on line must NAME the entry it displaces (`lessonPatch.evicts`, matching exactly one
-#       existing heading or rule line in the target). This is the load-bearing item — it converts
+#       always-on line must NAME the entry it displaces (`lessonPatch.evicts`, text found in exactly
+#       one paragraph or bullet of the target, which goes whole; a heading is never evicted). This is
+#       the load-bearing item: it converts
 #       "is this useful?" (always yes -> ratchet) into "is this more useful than the weakest
-#       incumbent?" (a comparison -> steady state). No name, or a name matching zero/many lines: the
+#       incumbent?" (a comparison -> steady state). No name, a heading, or a name matching zero/many entries: the
 #       lesson goes to the appendix instead of growing the always-on file. Kill switch:
 #       GOVERN_LESSON_EVICT=0 restores the old always-insert-into-CLAUDE.md behaviour.
 #
@@ -124,46 +137,57 @@ govern_bk::claims_always_on() { # <report-json>
   return 1
 }
 
-# Remove the entry NAMED by <needle> from <file>. The needle is a literal substring and must match
-# EXACTLY ONE line — zero matches means the worker named something that isn't there, many matches
-# means it named something ambiguous; both are refusals, never a guess at which entry to delete.
-#   * a HEADING match removes the heading through the line before the next heading of the same or a
-#     shallower level (or EOF);
-#   * a RULE/BULLET/paragraph match removes that line plus its INDENTED continuation lines (fenced
-#     snippets under a bullet included), stopping at the next flush-left line.
-# Blank lines inside the removed span are swallowed and a single separator blank is restored.
+# Remove the entry NAMED by <needle> from <file>: one whole paragraph, or one whole bullet with its
+# wrapped lines and everything nested under it. The needle is literal text, compared with runs of
+# whitespace (line breaks included) read as one space, and it must be found in EXACTLY ONE entry: zero
+# means the worker named something that isn't there, many that it named something ambiguous, and both
+# are refusals, never a guess at which entry to delete. A heading is refused, because its section goes
+# with it, and so are a table row and a rule line. A name found in a nested bullet removes that bullet,
+# not its parent.
 # Returns 0 only when exactly one entry was removed; the file is left byte-identical otherwise.
 govern_bk::evict_entry() { # <file> <needle>
-  local file="$1" needle="$2"
-  local hits tmpf
-  if [[ -z "$needle" || ! -f "$file" ]]; then return 1; fi
-  hits="$(grep -cF -- "$needle" "$file" 2>/dev/null || true)"
-  if [[ "$hits" != "1" ]]; then return 1; fi
+  local file="$1" needle="$2" tmpf
+  if [[ -z "${needle//[[:space:]]/}" || ! -f "$file" ]]; then return 1; fi
+  if [[ "$needle" =~ ^[[:space:]]*#+[[:space:]] ]]; then return 1; fi
   tmpf="$(mktemp)"
-  if awk -v needle="$needle" '
-      function hlevel(s,   n) { n = 0; while (substr(s, n + 1, 1) == "#") n++; return n }
-      BEGIN { found = 0; removing = 0; lvl = 0; blank = 0 }
-      {
-        if (!found && index($0, needle)) {
-          found = 1; removing = 1; blank = 0
-          lvl = ($0 ~ /^#+[ \t]/) ? hlevel($0) : 0
-          next
-        }
-        if (removing) {
-          if ($0 ~ /^[ \t]*$/) { blank = 1; next }
-          if (lvl > 0) {
-            if (($0 ~ /^#+[ \t]/) && hlevel($0) <= lvl) { removing = 0 }
-            else { blank = 0; next }
-          } else {
-            if ($0 ~ /^[ \t]/) { blank = 0; next }   # indented continuation of the evicted rule
-            removing = 0
-          }
-          if (blank) print ""
-          blank = 0
-        }
-        print
+  if _EV_NEEDLE="$needle" awk '
+      function norm(s) { gsub(/[ \t\r\n]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
+      function indent(s) { match(s, /^[ \t]*/); return RLENGTH }
+      # An entry: kind H heading, T table row, R rule, B bullet, P paragraph (or a fenced block).
+      function open_entry(kind) { n++; K[n] = kind; S[n] = NR; I[n] = indent($0); cur = n }
+      # The last entry that goes with entry i: what is nested under a bullet, nothing for a paragraph.
+      function extent(i,   j) {
+        j = i
+        if (K[i] == "B") while (j < n && K[j + 1] != "H" && I[j + 1] > I[i]) j++
+        return j
       }
-      END { if (!found) exit 3 }
+      function text(i, j,   k, t) { t = ""; for (k = S[i]; k <= E[j]; k++) t = t " " L[k]; return norm(t) }
+      BEGIN { needle = norm(ENVIRON["_EV_NEEDLE"]); n = 0; cur = 0; fence = 0 }
+      {
+        L[NR] = $0
+        if ($0 ~ /^[ \t]*(```|~~~)/) { if (!fence && !cur) open_entry("P"); fence = !fence }
+        else if (fence) { }
+        else if ($0 ~ /^[ \t]*$/) { cur = 0; next }
+        else if ($0 ~ /^#+[ \t]/) open_entry("H")
+        else if ($0 ~ /^[ \t]*[|]/) open_entry("T")
+        else if ($0 ~ /^[ \t]*(---+|[*][*][*]+|___+)[ \t]*$/) open_entry("R")
+        else if ($0 ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]/) open_entry("B")
+        else if (!cur || K[cur] ~ /[HTR]/) open_entry("P")
+        E[cur] = NR
+      }
+      END {
+        hits = 0
+        for (i = 1; i <= n; i++) if (index(text(i, i), needle)) { hits++; hit = i }
+        # A name that quotes a bullet together with its nested ones is in no single entry.
+        if (hits == 0)
+          for (i = 1; i <= n; i++)
+            if (I[i] == 0 && extent(i) > i && index(text(i, extent(i)), needle)) { hits++; hit = i }
+        if (hits != 1 || K[hit] !~ /[BP]/) exit 3
+        from = S[hit]; to = E[extent(hit)]
+        # One separator stays: the blank lines after the entry go when a blank line stands before it.
+        if (from == 1 || L[from - 1] ~ /^[ \t]*$/) while (to < NR && L[to + 1] ~ /^[ \t]*$/) to++
+        for (k = 1; k <= NR; k++) if (k < from || k > to) print L[k]
+      }
     ' "$file" > "$tmpf"; then
     mv "$tmpf" "$file"
     return 0
@@ -238,8 +262,11 @@ if command -v govern::lesson_placement >/dev/null 2>&1; then
                   git remote get-url origin >/dev/null 2>&1 || exit 0
                   pushed=0
                   for _attempt in 1 2 3 4 5; do
+                    # The push names HEAD, so it goes out only while HEAD is still that branch.
+                    [[ "$(git symbolic-ref --short -q HEAD 2>/dev/null || true)" == "$subrepo_default_branch" ]] || break
                     if git push origin "HEAD:$subrepo_default_branch" >/dev/null 2>&1; then pushed=1; break; fi
-                    git pull --rebase origin "$subrepo_default_branch" >/dev/null 2>&1 || break
+                    git pull --rebase origin "$subrepo_default_branch" >/dev/null 2>&1 \
+                      || { git rebase --abort >/dev/null 2>&1 || true; break; }
                   done
                   [[ "$pushed" == "1" ]]
                 }
@@ -308,7 +335,7 @@ if [[ "$redirected" == "0" ]]; then
           if [[ -z "$lesson_evicts" ]]; then
             route_reason="$lp_file at/over budget ($lesson_cur_size + ${#text} chars > $lesson_budget) and lessonPatch.evicts was not supplied — a promotion at budget must NAME the entry it displaces"
           else
-            route_reason="$lp_file at/over budget ($lesson_cur_size + ${#text} chars > $lesson_budget) and lessonPatch.evicts (\"$lesson_evicts\") did not match exactly one existing entry — refusing to guess which rule to delete"
+            route_reason="$lp_file at/over budget ($lesson_cur_size + ${#text} chars > $lesson_budget) and lessonPatch.evicts (\"$lesson_evicts\") did not match exactly one paragraph or bullet (a heading is never evicted): refusing to guess which rule to delete"
           fi
         fi
       fi
@@ -394,34 +421,14 @@ if [[ "$landed" != "1" ]]; then
   exit 1
 fi
 
-# Commit + publish the routed lesson file(s) as their own commit (the resolve commit already
-# landed). Only the paths this routing staged, exactly like land-resolution.sh's commit — a bare
-# `git commit` would publish the whole index. CAS-with-retry push, same shape as land-resolution's:
-# a concurrent driver pushing its own bookkeep between our commit and push gets a rebase-retry,
-# not a lost lesson.
+# Commit + publish the routed lesson file(s) as their own commit, and nothing else that is staged. A
+# lesson redirected into a sub-repo was committed there and leaves nothing to publish here.
 if [[ ${#routed_files[@]} -gt 0 ]]; then
-  BK_LOCK="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
-  govern::lock_acquire "$BK_LOCK" 60 300 \
-    || govern::die "lesson-route #$N: bookkeep lock $BK_LOCK busy >60s ($(govern::lock_holder_desc "$BK_LOCK")); refusing to commit the lesson without it. Re-run once the holder finishes."
-  trap 'govern::lock_release "$BK_LOCK"' EXIT
-  ( cd "$commit_dir"
-    declare -a commit_paths=()
-    for rf in ${routed_files[@]+"${routed_files[@]}"}; do git add "$rf" && commit_paths+=("$rf"); done
-    if [[ ${#commit_paths[@]} -gt 0 ]]; then
-      git commit -q -m "docs(claude): resolve #$N lesson" -- "${commit_paths[@]}" || true
-    else
-      govern::log "lesson-route #$N: nothing was staged — skipping the lesson commit"
-    fi
-    if [[ "${GOVERN_NO_PUSH:-0}" != "1" ]] && git remote get-url origin >/dev/null 2>&1; then
-      pushed=0
-      for _attempt in 1 2 3 4 5; do
-        if git push origin HEAD:main >/dev/null 2>&1; then pushed=1; break; fi
-        govern::pull_rebase_autostash "$commit_dir" || break
-      done
-      if [[ "$pushed" != "1" ]]; then
-        govern::log "lesson-route #$N: push to origin/main failed after 5 rebase-retries — local main now ahead/diverged; reconcile ('git pull --rebase origin main && git push') before the next ticket."
-      fi
-    fi
-  )
-  echo "lesson routed #$N: sink=${target##*/}; +${#routed_files[@]} file(s) committed"
+  govern::publish_main "$commit_dir" "docs(claude): lesson from #$N" "${routed_files[@]}" || route_rc=$?
+  case "$route_rc" in
+    0) echo "lesson routed #$N: sink=${target##*/}; +${#routed_files[@]} file(s) committed" ;;
+    10) echo "lesson-route #$N: the lesson is committed on local main only, the push to origin/main failed. Reconcile ('git pull --rebase origin main && git push') before the next ticket; do not route it again." >&2 ;;
+    *) echo "lesson-route #$N: the lesson is written but NOT committed. Fix the cause above and commit, or restore, ${routed_files[*]}. Routing it again before that inserts it twice." >&2 ;;
+  esac
 fi
+exit "$route_rc"

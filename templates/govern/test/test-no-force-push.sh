@@ -9,20 +9,14 @@
 # governor. If a govern script ever force-pushed `main`, it would drop an already-pushed commit from
 # origin; a concurrent operator's routine `git pull --rebase origin main` then replays those superseded
 # commits as fresh duplicate SHAs. The defense is structural: the governor's only `main` push
-# (land-resolution.sh) is a plain `git push` (ff-only by git's default — a non-ff push is REJECTED,
+# (govern::publish_main, which every queue writer calls) is a plain `git push` (ff-only by git's default — a non-ff push is REJECTED,
 # never forced), and on rejection it rebases its OWN append-only commit and retries — it never
 # rewrites origin.
 #
 # This test LOCKS that invariant so a future edit that introduces a force-push to a shared branch
 # fails here. It proves: (1) no govern mechanism script force-pushes anything; (2) the bookkeep
-# main-push path uses a plain `git push origin HEAD:main` (no `+`/`--force`); (3) the rejection path
+# main-push path uses a plain `git push origin main:main` (no `+`/`--force`); (3) the rejection path
 # rebases the local commit + retries rather than forcing.
-#
-# Template-baseline deltas vs. the harness original: the single-driver template has only ONE
-# main-push path (land-resolution.sh) — there is no preflight-main.sh, and escalations-apply-answers.sh
-# commits locally and leaves the push to the operator (never pushes main itself), so those assertions
-# are intentionally absent here. The harness's operator-doctrine CLAUDE.md guidance is likewise
-# not part of the generic template baseline.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -52,18 +46,20 @@ assert_eq "$violations" "" "no govern mechanism script force-pushes (no --force 
 filter="$(grep -rnE 'filter-repo|filter-branch' "$SUITE_GOVERN_DIR"/*.sh "$GOVERN_LIB_DIR"/*.sh "$LIB_DIR"/*.sh 2>/dev/null || true)"
 assert_eq "$filter" "" "no govern script rewrites history with filter-repo / filter-branch"
 
-# ── 2. The single main-push path uses a plain ff-only `git push origin HEAD:main` ────────────────
-BOOKKEEP="$(cat "$SUITE_GOVERN_DIR/land-resolution.sh")"
+# ── 2. Every queue writer publishes through govern::publish_main, whose push is plain ff-only ────
+COMMON_CODE="$(sed 's/#.*$//' "$GOVERN_LIB_DIR/common.sh")"
+PUSH_MAIN="$(awk '/^govern::push_main\(\)/ { g = 1 } g { print } g && /^}/ { exit }' <<<"$COMMON_CODE")"
+assert_contains "$PUSH_MAIN" "push origin main:main" "push_main pushes main via plain ff-only 'git push origin main:main'"
+forced="$(grep -E 'push.*main:main' <<<"$PUSH_MAIN" | grep -E '\-\-force|\+main' || true)"
+assert_eq "$forced" "" "push_main: the main push carries no --force / +main"
+for w in land-resolution file-ticket ticket-set lesson-route externalize-low-tickets escalations-apply-answers; do
+  code="$(sed 's/#.*$//' "$SUITE_GOVERN_DIR/$w.sh")"
+  assert_contains "$code" "govern::publish_main" "$w publishes through publish_main"
+  assert_eq "$(grep -E 'push origin (HEAD|main):main' <<<"$code" || true)" "" "$w pushes main nowhere else"
+done
 
-assert_contains "$BOOKKEEP" "git push origin HEAD:main" "bookkeep pushes main via plain ff-only 'git push origin HEAD:main'"
-
-# It carries no force flag on that push (belt-and-suspenders over the scan above).
-forced="$(printf '%s\n' "$BOOKKEEP" | sed 's/#.*$//' | grep -E 'push.*HEAD:main' | grep -E '\-\-force|\+main' || true)"
-assert_eq "$forced" "" "bookkeep: the main push carries no --force / +main"
-
-# ── 3. On a REJECTED push the script reconciles its OWN commit (rebase-retry), never forces ──────
-# The bookkeep retry loop must rebase + retry, not force. Prove it pulls --rebase between push
-# attempts (so a lost race replays the local append-only commit onto origin, then re-pushes ff).
-assert_contains "$BOOKKEEP" "pull --rebase origin main" "bookkeep rejection path rebases the local commit (no force) and retries"
+# ── 3. On a REJECTED push the publisher reconciles its OWN commit (rebase-retry), never forces ───
+assert_contains "$PUSH_MAIN" "govern::pull_rebase_autostash" "a rejected push rebases the local commit (no force) and retries"
+assert_contains "$COMMON_CODE" "pull --rebase origin main" "...with a plain pull --rebase"
 
 assert_done

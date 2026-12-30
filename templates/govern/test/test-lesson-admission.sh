@@ -176,15 +176,58 @@ assert_not_contains "$claude_now" "continuation line that belongs to the bullet"
 assert_contains     "$claude_now" "KEEPER_BULLET"    "evict: the neighbouring bullet survives"
 assert_contains     "$claude_now" "KEEPER_SECTION"   "evict: unrelated sections survive"
 
-# 4d. AT budget WITH a matching .evicts (heading): the heading AND its body go, next heading survives.
+# 4d. AT budget WITH .evicts naming a heading: refused. A heading stands for its whole section, so the
+# lesson goes to the appendix and CLAUDE.md does not change by a byte.
 reset_ws yes
-run "$(rpt '{"evicts":"## INCUMBENT_SECTION"}')" GOVERN_LESSON_EVICT=1 GOVERN_LESSON_BUDGET_CHARS=10
-claude_now="$(cat "$T/CLAUDE.md")"
-assert_contains     "$claude_now" "$LESSON"                                "evict heading: lesson promoted"
-assert_not_contains "$claude_now" "INCUMBENT_SECTION"                      "evict heading: the named section heading is gone"
-assert_not_contains "$claude_now" "section body that must go with its heading" "evict heading: its body goes with it"
-assert_contains     "$claude_now" "KEEPER_SECTION"                         "evict heading: the following section survives"
-assert_contains     "$claude_now" "keeper body"                            "evict heading: the following body survives"
+before="$(cat "$T/CLAUDE.md")"
+for h in "## INCUMBENT_SECTION" "INCUMBENT_SECTION" "## Anti-patterns"; do
+  reset_ws yes
+  run "$(rpt "{\"evicts\":\"$h\"}")" GOVERN_LESSON_EVICT=1 GOVERN_LESSON_BUDGET_CHARS=10
+  assert_eq       "$(cat "$T/CLAUDE.md")" "$before"          "evict heading '$h': CLAUDE.md is unchanged"
+  assert_contains "$(cat "$T/CLAUDE-APPENDIX.md")" "$LESSON" "evict heading '$h': the lesson goes to the appendix"
+done
+
+# 4g. The entry goes whole: lines wrapped flush left, and everything nested under a bullet. A name may
+# span the wrap, and a name found in a nested bullet takes that bullet alone.
+WRAPPED='# <workspace>
+
+## Rules
+
+1. **First rule.** It wraps
+flush left onto WRAP_TAIL here.
+2. **Second rule** stays.
+   - NESTED_ONE goes alone
+     with its wrap
+   - NESTED_TWO stays
+
+A paragraph rule that
+wraps over PARA_TAIL lines.
+
+| TABLE_ROW | a |
+
+Last paragraph.'
+evict() { # <evicts> -> CLAUDE.md afterwards, without the lesson
+  reset_ws yes; printf '%s\n' "$WRAPPED" > "$T/CLAUDE.md"
+  ( cd "$T" && git add -A && git commit -q -m wrapped >/dev/null 2>&1 || true )
+  run "$(jq -cn --arg e "$1" '{evicts:$e}' | { read -r x; rpt "$x"; })" GOVERN_LESSON_BUDGET_CHARS=10
+  now="$(grep -vF "$LESSON" "$T/CLAUDE.md")"
+}
+evict "It wraps flush left onto WRAP_TAIL"
+assert_not_contains "$now" "First rule"   "evict across a wrap: the first line goes"
+assert_not_contains "$now" "WRAP_TAIL"    "evict across a wrap: the flush-left wrapped line goes too"
+assert_contains     "$now" "Second rule"  "evict across a wrap: the next bullet stays"
+evict "NESTED_ONE"
+assert_not_contains "$now" "with its wrap" "evict a nested bullet: it goes with its wrapped line"
+assert_contains     "$now" "Second rule"   "evict a nested bullet: its parent stays"
+assert_contains     "$now" "NESTED_TWO"    "evict a nested bullet: its sibling stays"
+evict "Second rule"
+assert_not_contains "$now" "NESTED_"       "evict a bullet: what is nested under it goes with it"
+assert_contains     "$now" "A paragraph rule" "evict a bullet: the paragraph after it stays"
+evict "PARA_TAIL"
+assert_not_contains "$now" "A paragraph rule" "evict a paragraph: every wrapped line goes"
+assert_contains     "$now" "Last paragraph"   "evict a paragraph: the next one stays"
+evict "TABLE_ROW"
+assert_eq "$(cat "$T/CLAUDE.md")" "$WRAPPED" "evict a table row: refused, nothing changes"
 
 # 4e. .evicts naming something absent -> refusal (demote), never a silent no-op promotion.
 reset_ws yes
@@ -266,4 +309,20 @@ run "$(rpt '{}')" GOVERN_LESSON_SINK=appendix GOVERN_LESSON_BUDGET_CHARS=10
 assert_contains "$(cat "$T/CLAUDE-APPENDIX.md")" "$LESSON" "sink demotion into an over-budget appendix: still lands (never lost)"
 
 rm -f /tmp/bk-log.$$
+# ── 9. off main, and when git refuses the commit ─────────────────────────────────────────────────
+reset_ws yes
+( cd "$T" && git checkout -q -b feature )
+rc=0; rpt '{}' | GOVERN_NO_PUSH=1 bash "$BK" 9 >/dev/null 2>&1 || rc=$?
+assert_eq "$rc" "18" "on a branch: exit 18"
+assert_not_contains "$(cat "$T/CLAUDE.md")" "$LESSON" "on a branch: nothing is written"
+( cd "$T" && git checkout -q main )
+reset_ws yes
+mkdir -p "$T/.git/hooks"; git -C "$T" config core.hooksPath "$T/.git/hooks"
+printf '#!/bin/sh\nexit 1\n' > "$T/.git/hooks/pre-commit"; chmod +x "$T/.git/hooks/pre-commit"
+rc=0; out="$(rpt '{}' | GOVERN_NO_PUSH=1 bash "$BK" 9 2>&1)" || rc=$?
+assert_eq "$rc" "19" "a failing pre-commit hook: exit 19"
+assert_contains "$out" "NOT committed" "...saying so"
+assert_not_contains "$out" "lesson routed" "...and no success line"
+rm "$T/.git/hooks/pre-commit"
+
 assert_done

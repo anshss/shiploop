@@ -18,7 +18,8 @@
 #   - diverged (ahead AND behind)  → git pull --rebase  (replay local meta commits) + git push
 #
 # Exit 0 when main == origin/main afterwards, OR when reconcile does not apply (no origin remote,
-# not on main, fetch failed offline, GOVERN_NO_PUSH=1) — the run proceeds. Exit 2 ONLY when main
+# fetch failed offline, GOVERN_NO_PUSH=1): the run proceeds. Exit 18 when the checkout is on another
+# branch or detached: nothing was reconciled, and stderr names the HEAD. Exit 2 ONLY when main
 # truly diverged and the rebase/push could NOT reconcile it (rebase conflict / rejected push):
 # the caller then STOPS with one clear message instead of silently cascading.
 #
@@ -31,8 +32,9 @@ d="${1:?meta-checkout dir required}"
 [[ "${GOVERN_NO_PUSH:-0}" != "1" ]] || { govern::log "preflight: GOVERN_NO_PUSH=1 — skipping main reconcile"; exit 0; }
 git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || { govern::log "preflight: $d is not a git repo — skipping reconcile"; exit 0; }
 git -C "$d" remote get-url origin >/dev/null 2>&1 || { govern::log "preflight: no origin remote — skipping reconcile (local-only repo, e.g. tests)"; exit 0; }
-br="$(git -C "$d" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
-[[ "$br" == "main" ]] || { govern::log "preflight: meta checkout on '$br' (not main) — skipping reconcile"; exit 0; }
+# On any other HEAD the reconcile below would rebase and publish that branch's work as main.
+pf_rc=0; govern::publish_guard "$d" || pf_rc=$?
+[[ "$pf_rc" -eq 0 ]] || exit "$pf_rc"
 git -C "$d" fetch --quiet origin main 2>/dev/null || { govern::log "preflight: fetch origin main failed (offline?) — skipping reconcile"; exit 0; }
 
 # left-right of a symmetric diff: left = commits on origin/main not local (behind), right = local
