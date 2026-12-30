@@ -404,10 +404,12 @@ rt_archive_path() { # <ticket> -> a reports/<ticket>.<epoch>.json that does not 
   while [[ -e "$GOVERNOR_DIR/reports/$1.$e.json" ]]; do e=$((e + 1)); done
   printf '%s' "$GOVERNOR_DIR/reports/$1.$e.json"
 }
-rt_archive_report() { # <ticket> <copy already booked, or "">
+RT_ARCHIVED=""
+rt_archive_report() { # <ticket> <copy already booked, or ""> -> RT_ARCHIVED: where the report is now
   local src="$GOVERNOR_DIR/reports/$1.json" dst="$2"
   mkdir -p "$GOVERNOR_DIR/reports" 2>/dev/null || true
   [[ -n "$dst" ]] || dst="$(rt_archive_path "$1")"
+  RT_ARCHIVED="$dst"
   if rt_same_report "$src"; then
     mv -f "$src" "$dst" 2>/dev/null || true
     return 0
@@ -422,9 +424,11 @@ rt_archive_report() { # <ticket> <copy already booked, or "">
   return 0
 }
 # One row per ticket the report names, each with its own status, and one for <N> when the report does
-# not name it. A member the worker calls resolved gets no row: a `resolved` row means landed.
+# not name it. A member the worker calls resolved gets no row: a `resolved` row means landed, and any
+# other would touch its failure streak. It is named with its PRs and the command that lands it alone.
 rt_book_unresolved() {
-  local rows t st copy
+  local rows t st copy prs
+  prs="$(govern::report_prs - <<<"$report" 2>/dev/null | jq -rs 'map(if (.url // "") != "" then .url else "\(.repo // "?")#\(.number)" end) | join(", ")' 2>/dev/null || true)"
   rows="$(jq -r --argjson n "$N" --arg top "$status" '
     (if type == "object" then .tickets else null end) as $t
     | [ $t | arrays | .[] | objects | select(.ticket | tostring | test("^[0-9]+$"))
@@ -438,7 +442,9 @@ rt_book_unresolved() {
     copy="$(rt_booked_copy "$t")"
     RT_HISTORY_FAILED=0
     if [[ "$st" == "resolved" ]]; then
-      echo "resolve-ticket #$N: #$t is reported resolved inside a report that is '$status': not landed, no history row" >&2
+      rt_archive_report "$t" "$copy"
+      echo "resolve-ticket #$N: #$t is reported resolved inside a report that is '$status': NOT landed, no history row. PRs: ${prs:-none named}. Report: $RT_ARCHIVED. To land #$t alone: jq '.status = \"resolved\" | del(.tickets)' '$RT_ARCHIVED' | npm run govern:resolve -- $t" >&2
+      continue
     elif [[ -n "$copy" ]]; then
       echo "resolve-ticket #$N: this report is already on the ledger for #$t ($copy)" >&2
     else

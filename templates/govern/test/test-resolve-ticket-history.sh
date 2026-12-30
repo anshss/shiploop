@@ -131,13 +131,20 @@ assert_eq "$(rows "$T" .status) $(archived "$T" 1)" '"failed" 1' "5. a report on
 rm -rf "$T"
 
 setup_case; T="$CASE_T"; mkdir -p "$T/governor/reports"; dispatched "$T" 1 2 3 4
-G='{"status":"parked","tickets":[{"ticket":1,"status":"failed"},{"ticket":2,"status":"parked"},{"ticket":3,"status":"resolved"},{"ticket":4}]}'
+G='{"status":"parked","tickets":[{"ticket":1,"status":"failed"},{"ticket":2,"status":"parked"},{"ticket":3,"status":"resolved"},{"ticket":4}],"prs":[{"repo":"alpha","number":7,"url":"http://pr/7"}]}'
 for n in 1 2 3 4; do printf '%s' "$G" > "$T/governor/reports/$n.json"; done
 out="$(rt "$T" 1)"
 assert_eq "$(rows "$T" '[.ticket, .status]')" '[1,"failed"] [2,"parked"] [4,"parked"]' "6. one row per member with its own status, the report's when it has none"
 assert_contains "$out" "#3 is reported resolved" "6. the member that did not land is named"
+assert_contains "$out" "NOT landed, no history row. PRs: http://pr/7. Report: $(ls "$T"/governor/reports/3.[0-9]*.json)." "6. ...with its PR and where its report is"
 rt "$T" 2 >/dev/null
 assert_eq "$(rows "$T" .ticket | wc -w | tr -d ' ')" "3" "6. a second member's copy of the report adds no row"
+printf '# Tickets\n\n## #3 — a member\n\nDone when: it lands.\n' > "$T/queue/tickets.md"; git -C "$T" commit -qam member
+printf '#!/usr/bin/env bash\nexit 1\n' > "$T/stubbin/gh"; chmod +x "$T/stubbin/gh"
+land="$(sed -n 's/.*To land #3 alone: \(.*\) | npm run govern:resolve -- 3$/\1/p' <<<"$out")"
+out="$(PATH="$T/stubbin:$PATH" rt "$T" 3 "$(eval "$land")")"; rc=$?
+assert_eq "$rc" "0" "6. the printed command lands that member"
+assert_eq "$(rows "$T" '[.ticket, .status]')" '[1,"failed"] [2,"parked"] [4,"parked"] [3,"resolved"]' "6. ...and adds exactly one row, resolved, for it alone"
 rm -rf "$T"
 
 agent() { # <root> <ticket> <id> <ts> <tokens>
