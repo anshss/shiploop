@@ -144,27 +144,29 @@ Your FINAL message is ONLY one JSON object, no prose, no code fence (`govern:shi
   "status": "resolved | parked | failed",
   "prs": [{"repo":"<sub-repo>","number":123,"url":"https://..."}],
   "rootScope": {"worktree":"<registry name>","commits":["<sha>"]},
-  "lessonPatch": {"file":"CLAUDE.md","anchor":"## <existing heading>","text":"the RULE, <=3 lines","alwaysOn":false,"frequency":"...","reversibility":"...","rung":"guard|lint|appendix|always-on","evicts":"<line displaced>"},
+  "lessonPatch": {"file":"CLAUDE.md","anchor":"## <existing heading>","text":"the RULE, <=3 lines","alwaysOn":false,"frequency":"...","reversibility":"...","rung":"guard|lint|appendix|always-on","evicts":"<paragraph or bullet displaced>"},
   "newTickets": [{"title":"short title","severity":"High|Medium|Low","body":"Where/Observed/Fix/Done when"}],
   "tickets": [{"ticket":41,"status":"resolved|parked|failed","note":"string"}],
   "migration": {"needed":true,"destructive":false,"name":"20260610_add_x","note":"ADD COLUMN x nullable"},
   "validation": {"ranLiveTest":true,"evidence":"table in PR","gatePassed":true,"measured":"+2.1%, n=140","validatedShas":{"backend":"e4f5a6b"},"environment":"prod"},
-  "doneWhen": [{"clause":"<Done-when clause>","verdict":"met | not met | not applicable","evidence":"<file:line, test or PR pointer>"}],
+  "doneWhen": [{"ticket":null,"clause":"<Done-when clause>","verdict":"met | not met | not applicable","evidence":"<file:line, test or PR pointer>"}],
   "mainCheckout": ["<gitignored path edited in the main checkout>"],
   "escalation": {"title":"<=10-word slug","reason":"string","question":"string","options":["A","B"]}
 }
 
-- `prs`: every PR opened, one entry per repo. `doneWhen`: one entry per clause, judged against what you
-  delivered; resolve prints it beside the ticket's clauses and refuses nothing, so an honest `not met`
-  costs less than a false `met`. `mainCheckout`: section 2's exception.
+- `prs`: every PR opened, one entry per repo. `mainCheckout`: section 2's exception.
+- `doneWhen`: one entry per clause, judged against what you delivered. A `not met` clause blocks nothing:
+  the PR lands and the ticket stays open with only that clause; a false `met` loses it. Work the advisor
+  does after merging (cutting a release) is `not applicable`. `ticket` (optional): the group member the
+  clause belongs to, else the primary.
 - `tickets`: group dispatch only (a ticket absent here is never landed); `null` for a single ticket.
   `rootScope.commits`: oldest first, the driver cherry-picks them; `null` if no root path was touched.
 - `lessonPatch`: a root-level durable lesson only (sub-repo lessons go in your PR); `null` unless settled,
   not already recorded, and load-bearing for sessions that never touch it. Default `rung` is `appendix`;
-  `always-on` needs `alwaysOn:true`, `frequency`, `reversibility`, `evicts` (it costs every session
-  roughly 270 to 450 tokens). Write dated, sourced observations, not recommendations.
-- `migration`: set for a prod schema change, created in your PR; resolve refuses `needed:true` until the
-  advisor applies it by hand. `destructive:false` is additive (nullable or defaulted column, table,
+  `always-on` needs `alwaysOn:true`, `frequency`, `reversibility`, `evicts` (one whole paragraph or
+  bullet, never a heading). Write dated, sourced observations, not recommendations.
+- `migration`: set for a prod schema change, created in your PR; resolve refuses `needed:true`
+  before any merge until the advisor applies it and passes `--migration-applied`. `destructive:false` is additive (nullable or defaulted column, table,
   index); anything else, **and any doubt, is `destructive:true`**.
 - `validation`: validation tickets only; `gatePassed:false` is a measured negative (parked for the
   operator's call); `validatedShas` maps sub-repo to the `git rev-parse HEAD` validated, reachable from

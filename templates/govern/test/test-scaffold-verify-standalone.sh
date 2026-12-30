@@ -65,13 +65,12 @@ assert_eq "$rc" "0" "2. --diff-only standalone against fresh scaffold → in-syn
 assert_eq "$rc" "0" "3. --verify from inside the workspace (no --workspace-dir) exits 0"
 
 # ── 4. --component X --verify still writes (read-only mode NOT entered) ───
-# component workspace-sh needs --org, so with --component set the writer
-# path stays active. Without --org we still expect the old "org is required"
-# error — the fix must NOT swallow that path.
+# component workspace-sh needs --repos, so with --component set the writer path stays active and
+# leaving --repos out is still an error. (--org may be left out: a repo with no remote has none.)
 out="$(bash "$SCAFFOLD" --workspace-dir "$W" --templates "$TEMPLATES" \
         --component workspace-sh --verify 2>&1)"; rc=$?
-assert_eq "$rc" "1" "4. --component workspace-sh --verify without --org → still fails"
-assert_contains "$out" "org is required" "4. explicit --component keeps the writer path"
+assert_eq "$rc" "1" "4. --component workspace-sh --verify without --repos → still fails"
+assert_contains "$out" "--repos required" "4. explicit --component keeps the writer path"
 
 # ── 5. Broken workspace.sh → --verify surfaces the parse error ────────────
 cp "$W/scripts/lib/workspace.sh" "$W/scripts/lib/workspace.sh.bak"

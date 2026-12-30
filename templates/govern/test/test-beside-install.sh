@@ -7,9 +7,10 @@
 #   2. The install: <parent>/<name>-workspace holds the scaffold, <name> in it is a symlink to the
 #      repo, gitignored and untracked; the repo's HEAD, branch, status, log and .git directory are
 #      unchanged; the pointer in the repo's .git names the workspace.
-#   2b. Claude Code resolves symlinks before its working-directory check, so .claude/settings.json
-#      grants the repo's physical path in permissions.additionalDirectories; settings-merge adds it
-#      back when missing and never removes or reorders an operator's entries.
+#   2b. Claude Code resolves symlinks before its working-directory check, so the untracked
+#      .claude/settings.local.json grants the repo's physical path in permissions.additionalDirectories;
+#      settings-merge moves it there from settings.json, adds it back when missing, and never removes
+#      or reorders an operator's entries.
 #   3. `npm test` at the workspace root runs the repo's tests (test:<repo>, and test with one repo).
 #   4. An operator's test key is never overwritten: not by a fresh scaffold over an existing
 #      package.json, not by the merge tier.
@@ -23,9 +24,13 @@
 #   8. A failure after scaffold rolls back: the workspace folder and pointer are gone, the repo is
 #      unchanged. A non-empty workspace folder is a collision (exit 4), nothing written.
 #   9. setup's finalization block installs both sub-repo hooks when the Bash tool's shell is zsh
-#      (and under bash).
+#      (and under bash); with `git config shiploop.hooks false` in the repo it installs neither, and a
+#      new worktree and doctor respect that too. Its install block commits the root lockfile the install
+#      made, and only that; a pnpm root commits none.
 #  10. Wrapping is still an explicit choice that works: wrap.sh without --beside moves the repo into
 #      its subfolder and gitignores it, and its settings grant no sub-repo directory (it is real).
+#  11. A repo with no remote and no port installs: empty org, no port; doctor notes that a worker cannot
+#      open a PR yet and does not fail on it. --autonomy and --project-file reach the workspace.
 # Asserts on the hub's wrap.sh, scaffold.sh and commands/setup.md, so it runs from a hub checkout.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -88,17 +93,23 @@ assert_eq "$(cat "$R/.git/shiploop-workspace" 2>/dev/null)" "$WS" "2. the pointe
 assert_eq "$(git -C "$R" remote get-url origin)" "$T/origin-app.git" "2. the repo's origin is untouched"
 
 # ── 2b. the working-directory grant for the linked repo ──────────────────────────────────────
-SET="$WS/.claude/settings.json"; cp "$SET" "$T/settings.orig"
-assert_eq "$(jq -c '.permissions.additionalDirectories' "$SET")" "[\"$R\"]" "2b. the fresh settings grant the repo's physical path"
+SET="$WS/.claude/settings.local.json"; cp "$SET" "$T/settings.orig"
+TSET="$WS/.claude/settings.json"; cp "$TSET" "$T/settings.tracked"
+assert_eq "$(jq -c '.permissions.additionalDirectories' "$SET")" "[\"$R\"]" "2b. the fresh local settings grant the repo's physical path"
+assert_not_contains "$(cat "$TSET")" "$T" "2b. the tracked settings.json holds no path of this machine"
+assert_eq "$(git -C "$WS" ls-files -- .claude/settings.local.json)" "" "2b. the local settings file is not tracked"
 jq '.permissions.additionalDirectories = ["/operator/one", "/operator/two"]' "$SET" > "$T/s.json" && mv "$T/s.json" "$SET"
+jq --arg r "$R" '.permissions.additionalDirectories = [$r, "/operator/three"]' "$TSET" > "$T/s.json" && mv "$T/s.json" "$TSET"
 bash "$HUB/scaffold.sh" --workspace-dir "$WS" --templates "$HUB/templates" --component settings-merge --yes >"$T/smerge.log" 2>&1
 assert_eq "$?" "0" "2b. settings-merge exits 0"
 assert_eq "$(jq -c '.permissions.additionalDirectories' "$SET")" "[\"/operator/one\",\"/operator/two\",\"$R\"]" \
   "2b. settings-merge adds the missing grant after the operator's entries, in their order"
+assert_eq "$(jq -c '.permissions.additionalDirectories' "$TSET")" '["/operator/three"]' \
+  "2b. ... and takes the linked repo's grant, and nothing else, out of the tracked file"
 bash "$HUB/scaffold.sh" --workspace-dir "$WS" --templates "$HUB/templates" --component settings-merge --yes >"$T/smerge2.log" 2>&1
 assert_eq "$(jq -c '.permissions.additionalDirectories' "$SET")" "[\"/operator/one\",\"/operator/two\",\"$R\"]" \
   "2b. a second settings-merge changes nothing"
-cp "$T/settings.orig" "$SET"
+cp "$T/settings.orig" "$SET"; cp "$T/settings.tracked" "$TSET"
 
 # ── 3. npm test at the root ──────────────────────────────────────────────────────────────────
 assert_eq "$(jq -r '.scripts["test:app"]' "$WS/package.json")" "cd app && npm test" "3. test:app runs the repo's detected test command"
@@ -242,6 +253,35 @@ for sh in zsh bash; do
   assert_eq "$(hooks_of "$R")" "attribution pre-commit" "9. under $sh it installs both sub-repo hooks into the repo"
 done
 
+rm -f "$R/.git/hooks/prepare-commit-msg" "$R/.git/hooks/pre-commit"
+git -C "$R" config shiploop.hooks false
+( cd "$WS" && PLUGIN_ROOT="$HUB" bash -c "$block" ) >"$T/final-off.log" 2>&1
+assert_eq "$?" "0" "9. with shiploop.hooks false the block still exits 0"
+assert_eq "$(hooks_of "$R")" "no-attribution no-pre-commit" "9. ... and installs neither hook"
+run_ws "$WS" worktree/new.sh hooks-off >"$T/wt-off.log" 2>&1
+assert_eq "$?" "0" "9. a new worktree is created with the hooks off"
+assert_eq "$(hooks_of "$R")" "no-attribution no-pre-commit" "9. ... and installs neither hook"
+assert_not_contains "$(run_ws "$WS" doctor.sh 2>&1)" "attribution hook missing" "9. doctor does not ask for hooks the owner turned off"
+git -C "$R" config --unset shiploop.hooks
+assert_contains "$(run_ws "$WS" doctor.sh 2>&1)" "attribution hook missing" "9. control: without the setting doctor reports the missing hook"
+
+iblock="$(awk '/^PM="\$ROOT_PM" bash -c '\''$/ {f=1} f {print} f && /^'\''$/ {exit}' "$HUB/commands/setup.md")"
+assert_contains "$iblock" "root lockfile" "9. setup.md carries the install block"
+mkdir -p "$T/pmbin"
+for pm in npm pnpm; do
+  lock=package-lock.json; [ "$pm" = pnpm ] && lock=pnpm-lock.yaml
+  printf '#!/bin/sh\n[ "$1" = install ] && echo made > %s\nexit 0\n' "$lock" > "$T/pmbin/$pm"; chmod +x "$T/pmbin/$pm"
+done
+echo note > "$WS/operator-note.txt"
+( cd "$WS" && PATH="$T/pmbin:$PATH" ROOT_PM=npm bash -c "$iblock" ) >"$T/inst.log" 2>&1
+assert_eq "$?" "0" "9. the install block exits 0"
+assert_eq "$(git -C "$WS" show --name-only --format= HEAD)" "package-lock.json" "9. it commits the root lockfile, and only that"
+heads="$(git -C "$WS" rev-parse HEAD)"
+( cd "$WS" && PATH="$T/pmbin:$PATH" ROOT_PM=npm bash -c "$iblock" ) >"$T/inst2.log" 2>&1
+( cd "$WS" && PATH="$T/pmbin:$PATH" ROOT_PM=pnpm bash -c "$iblock" ) >"$T/inst3.log" 2>&1
+assert_eq "$(git -C "$WS" rev-parse HEAD)" "$heads" "9. an unchanged lockfile, or a pnpm root, makes no commit"
+rm -f "$WS/operator-note.txt" "$WS/pnpm-lock.yaml"
+
 # ── 6 (end). a stale pointer is silent ───────────────────────────────────────────────────────
 mv "$WS" "$WS.moved"
 assert_eq "$(hook "$R" hooks/learnings-digest.sh)" "" "6. a pointer naming a workspace that is gone stays silent"
@@ -255,10 +295,27 @@ assert_eq "$rc" "0" "10. wrap.sh without --beside exits 0"
 [ -d "$W/wrapme/.git" ] && [ ! -L "$W/wrapme" ]; assert_eq "$?" "0" "10. the repo moved into its subfolder with its .git"
 git -C "$W" check-ignore -q wrapme; assert_eq "$?" "0" "10. the wrapped subfolder is gitignored"
 [ ! -e "$W/.git/shiploop-workspace" ] && [ ! -e "$W/wrapme/.git/shiploop-workspace" ]; assert_eq "$?" "0" "10. wrap writes no beside pointer"
-assert_eq "$(jq -c '.permissions.additionalDirectories // []' "$W/.claude/settings.json")" "[]" \
+assert_eq "$(jq -c '.permissions.additionalDirectories // []' "$W/.claude/settings.local.json")" "[]" \
   "10. the wrapped (real directory) sub-repo gets no directory grant"
 bash "$HUB/scaffold.sh" --workspace-dir "$W" --templates "$HUB/templates" --component settings-merge --yes >"$T/wmerge.log" 2>&1
-assert_eq "$(jq -c '.permissions.additionalDirectories // []' "$W/.claude/settings.json")" "[]" \
+assert_eq "$(jq -c '.permissions.additionalDirectories // []' "$W/.claude/settings.local.json")" "[]" \
   "10. settings-merge adds none to the wrap layout either"
+
+# ── 11. a repo with no remote and no port ────────────────────────────────────────────────────
+N="$T/noremote/tool"; mkdir -p "$N"
+( cd "$N" && git init -q -b main && echo hi > README.md && git add -A && git commit -qm init ) >/dev/null 2>&1
+printf -- '- Only the owner uses this: fix forward. (from README.md)\n' > "$T/project.txt"
+( cd "$N" && bash "$WRAP" --beside --workspace-dir "$N" --name tool --pm npm --org "" --repos "tool::" \
+    --merge-allowlist "" --autonomy observe --project-file "$T/project.txt" --yes ) >"$T/noremote.log" 2>&1
+assert_eq "$?" "0" "11. a repo with no remote and no port installs"
+NW="$T/noremote/tool-workspace"
+assert_eq "$(bash -c '. "$1/scripts/lib/workspace.sh"; printf "%s|%s|%s" "$GITHUB_ORG" "${REPO_PORTS[0]}" "$GOVERN_AUTONOMY"' _ "$NW")" "||observe" \
+  "11. the org and port are empty, and --autonomy reached workspace.sh"
+assert_contains "$(cat "$NW/CLAUDE.md")" "Only the owner uses this: fix forward." "11. --project-file reached CLAUDE.md"
+assert_eq "$(git -C "$NW" status --porcelain)" "" "11. ... inside the initial commit"
+dout="$(run_ws "$NW" doctor.sh 2>&1)"
+assert_contains "$dout" "a worker cannot open a PR until the repo has a remote" "11. doctor notes what the missing remote means"
+assert_not_contains "$dout" "'GITHUB_ORG' is empty" "11. ... and does not fail on it"
+assert_contains "$dout" "autonomy: observe" "11. doctor prints the rung"
 
 assert_done

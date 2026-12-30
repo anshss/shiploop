@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Merge a PR IF its repo is auto-mergeable AND CI is green (or VERIFIED checkless). Usage:
-# merge-pr.sh <repo> <pr> [<ticket>]. With a ticket, its dispatch record (worktree/lib/registry.sh)
-# supplies the expected base and the worker's branch head. Exit codes:
+# merge-pr.sh <repo> <pr> [<ticket>] [--check]. With a ticket, its dispatch record (worktree/lib/registry.sh)
+# supplies the expected base and the worker's branch head. With --check (always the last argument) it
+# runs every gate below and merges nothing: 0 means the PR may merge or is already merged, and every
+# refusal keeps its code. Exit codes:
 #   0 — merged (or already MERGED: an idempotent re-run books as success, logged;
 #       or, under GOVERN_ECHO=1, would-merge printed).
 #   2: refused, human-merge repo (not on the allowlist; a different account merges).
@@ -24,15 +26,29 @@
 #       steps and left no log, e.g. billing or a spending limit). Not a code failure.
 # Exit 4 also covers a base or head that cannot be read back from GitHub: unverifiable never merges.
 # GOVERN_ECHO=1 prints instead of running. GOVERN_SKIP_CI=1 skips the green check — pass it
-# from a caller (resolve-ticket.sh) that JUST confirmed green itself, to avoid a redundant CI poll.
+# from a caller (resolve-ticket.sh) that JUST confirmed green with --check, to avoid a second CI poll.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 source "$DIR/lib/common.sh"
 
 REPO="${1:?repo required}"; PR="${2:?pr number required}"; TICKET="${3:-}"
+CHECK=0
+if [[ "${!#}" == "--check" ]]; then
+  CHECK=1
+  [[ "$TICKET" != "--check" ]] || TICKET=""
+fi
 
-# Trust-ladder gate (GOVERN_AUTONOMY) — the OUTERMOST, fail-closed check. Only `auto` (or an
+# Already MERGED: success, whoever merged it and whatever this repo's merge mode. A resolve re-run must
+# book the resolution, not die at `gh pr merge` or report a merged PR as left open. A failed lookup
+# reads as "not known merged", and every gate below stays fail-closed.
+_state="$(govern::pr_state "$REPO" "$PR" 2>/dev/null || true)"
+if [[ "$_state" == "MERGED" ]]; then
+  govern::log "$REPO#$PR is already merged: nothing to merge (idempotent re-run)."
+  exit 0
+fi
+
+# Trust-ladder gate (GOVERN_AUTONOMY): the first gate on an unmerged PR, fail-closed. Only `auto` (or an
 # absent/empty knob, for a workspace.sh predating the ladder — backward compat) lets the governor
 # merge. observe/pr-only open PRs but NEVER merge; a human flips GOVERN_AUTONOMY=auto in
 # scripts/lib/workspace.sh as trust builds. Exit 6 = refused-by-autonomy (distinct from the CI/guard
@@ -45,16 +61,6 @@ fi
 if ! govern::is_merge_repo "$REPO"; then
   govern::log "refusing to merge $REPO#$PR: human-merge repo, PR-only (other account merges)."
   exit 2
-fi
-
-# Already-MERGED → success (idempotent re-run): a resolve re-run on a PR that merged on an
-# earlier attempt must BOOK the resolution, not die at `gh pr merge` ("PR is already merged")
-# and strand the ticket queued with its merge already spent. A lookup failure here degrades to
-# the empty string, i.e. "not known merged" — the CI/guard gates below stay fail-closed.
-_state="$(govern::pr_state "$REPO" "$PR" 2>/dev/null || true)"
-if [[ "$_state" == "MERGED" ]]; then
-  govern::log "$REPO#$PR is already merged — nothing to merge (idempotent re-run)."
-  exit 0
 fi
 
 if [[ "${GOVERN_SKIP_CI:-0}" != "1" ]]; then
@@ -124,6 +130,11 @@ if [[ -n "$_want_head" ]]; then
   esac
 elif [[ -n "$TICKET" ]]; then
   govern::log "$REPO#$PR: no worker checkout of $REPO on record for #$TICKET; the PR head is not compared against a worktree."
+fi
+
+if [[ "$CHECK" == "1" ]]; then
+  govern::log "$REPO#$PR passed every merge gate (check only, not merged)."
+  exit 0
 fi
 
 # --subject is REQUIRED here, not cosmetic: GitHub's squash-merge of a SINGLE-COMMIT PR defaults

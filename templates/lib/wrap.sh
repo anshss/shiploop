@@ -44,7 +44,7 @@
 # invocation, final verify); skips the git-repo-specific preflight and verify_move, which
 # assert things about a repo that does not exist yet.
 #
-#   wrap.sh --greenfield --name <N> --org <ORG> [--move "<e1> <e2> …"] [--preflight] [--yes]
+#   wrap.sh --greenfield --name <N> [--org <ORG>] [--move "<e1> <e2> …"] [--preflight] [--yes]
 #
 # Order: write undo -> move ONLY --move entries into staging, rename staging to <N> (empty
 # --move = just an empty <N>) -> git init -q in <N> -> if <N> has no non-.git content, write
@@ -59,7 +59,7 @@
 # The default for an existing repo: nothing in the repo moves. The workspace is a new sibling
 # folder holding the usual layout, with the repo linked in as its one sub-repo:
 #
-#   wrap.sh --beside --name <N> [--beside-dir <path>] --org <ORG> --repos <spec> [--preflight] [--yes]
+#   wrap.sh --beside --name <N> [--beside-dir <path>] [--org <ORG>] --repos <spec> [--preflight] [--yes]
 #
 # <path> defaults to <repo's parent>/<N>-workspace. Order: preflight (repo root with a .git
 # directory; <path> absent or empty, outside the repo; a pointer already naming a live workspace
@@ -98,6 +98,9 @@ PM="npm"
 ORG=""
 REPOS_SPEC=""
 MERGE_ALLOWLIST=""
+AUTONOMY=""            # --autonomy, passed to scaffold.sh (its default: pr-only)
+PROJECT_FILE=""        # --project-file, passed to scaffold.sh (the "This project" text)
+CLAUDE_SECTION=1       # 0 = --no-claude-section, passed to scaffold.sh
 WORKTREE_BASE=""
 SCAFFOLD=""
 PROFILE=""             # --profile thin|full, passed to scaffold.sh (its default: thin for a new workspace)
@@ -129,6 +132,9 @@ while [ "$#" -gt 0 ]; do
     --merge-allowlist)   MERGE_ALLOWLIST="$2"; shift 2 ;;
     --worktree-base)     WORKTREE_BASE="$2"; shift 2 ;;
     --profile)           PROFILE="$2"; shift 2 ;;
+    --autonomy)          AUTONOMY="$2"; shift 2 ;;
+    --project-file)      PROJECT_FILE="$2"; shift 2 ;;
+    --no-claude-section) CLAUDE_SECTION=0; shift ;;
     --scaffold)          SCAFFOLD="$2"; shift 2 ;;
     --templates)         TEMPLATES_DIR="$2"; shift 2 ;;
     --keep-undo)         KEEP_UNDO=1; shift ;;
@@ -148,6 +154,13 @@ while [ "$#" -gt 0 ]; do
     *) printf 'wrap.sh: unknown arg: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
+
+# scaffold.sh runs after the move, so a bad value is caught here, before anything is touched.
+case "$AUTONOMY" in ""|observe|pr-only|auto) ;; *) printf 'wrap.sh: --autonomy must be observe|pr-only|auto (got: %s)\n' "$AUTONOMY" >&2; exit 2 ;; esac
+if [ -n "$PROJECT_FILE" ]; then
+  case "$PROJECT_FILE" in /*) ;; *) PROJECT_FILE="$PWD/$PROJECT_FILE" ;; esac
+  [ -f "$PROJECT_FILE" ] || { printf 'wrap.sh: --project-file does not exist: %s\n' "$PROJECT_FILE" >&2; exit 2; }
+fi
 
 # Resolve workspace dir (the repo root to wrap). pwd -P (physical path) so it matches
 # git's `rev-parse --show-toplevel`, which resolves symlinks (e.g. macOS /var ->
@@ -184,7 +197,7 @@ fi
 
 [ -n "$NAME" ] || { printf 'wrap.sh: --name <subfolder> is required\n' >&2; exit 2; }
 if [ "$PREFLIGHT_ONLY" -eq 0 ]; then
-  [ -n "$ORG" ] || { printf 'wrap.sh: --org is required (forwarded to scaffold)\n' >&2; exit 2; }
+  # --org may be empty: a repo with no remote has none.
   # Greenfield computes REPOS_SPEC itself from detect-inputs.sh AFTER the move (a
   # package.json that just moved in is invisible before then) — not a caller input.
   if [ "$GREENFIELD" -eq 0 ]; then
@@ -706,6 +719,9 @@ do_beside() {
   [ -n "$WORKTREE_BASE" ] && sc_args+=(--worktree-base "$WORKTREE_BASE")
   [ -n "$TEMPLATES_DIR" ] && sc_args+=(--templates "$TEMPLATES_DIR")
   [ -n "$PROFILE" ] && sc_args+=(--profile "$PROFILE")
+  [ -n "$AUTONOMY" ] && sc_args+=(--autonomy "$AUTONOMY")
+  [ -n "$PROJECT_FILE" ] && sc_args+=(--project-file "$PROJECT_FILE")
+  [ "$CLAUDE_SECTION" -eq 0 ] && sc_args+=(--no-claude-section)
   bash "$SCAFFOLD" "${sc_args[@]}" || abort "scaffold.sh failed"
   [ "${WRAP_TEST_FAIL_AT:-}" = "beside-scaffolded" ] && abort "test-injected failure after scaffold"
 
@@ -968,6 +984,9 @@ run_scaffold() {
   [ -n "$WORKTREE_BASE" ] && sc_args+=(--worktree-base "$WORKTREE_BASE")
   [ -n "$TEMPLATES_DIR" ] && sc_args+=(--templates "$TEMPLATES_DIR")
   [ -n "$PROFILE" ] && sc_args+=(--profile "$PROFILE")
+  [ -n "$AUTONOMY" ] && sc_args+=(--autonomy "$AUTONOMY")
+  [ -n "$PROJECT_FILE" ] && sc_args+=(--project-file "$PROJECT_FILE")
+  [ "$CLAUDE_SECTION" -eq 0 ] && sc_args+=(--no-claude-section)
   bash "$SCAFFOLD" "${sc_args[@]}" || abort "scaffold.sh failed — rolling back"
 
   # Reconcile: append any top-level scaffold output not already predicted.

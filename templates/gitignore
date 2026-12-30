@@ -35,6 +35,8 @@ governor/.repo-visibility
 governor/.post-merge-cache/
 # per-ticket worktree stamps the dispatch writes and resolve reads: runtime state, never source.
 governor/dispatch-worktrees/
+# Claude Code settings of this machine only: the worktree base and linked-repo paths are absolute.
+.claude/settings.local.json
 # failures of the plugin's hooks on this machine: runtime state, never source.
 governor/hook-errors.log
 # which tickets were picked for work, one JSON object per line: per-machine runtime state, never source.
