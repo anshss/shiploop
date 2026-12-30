@@ -9,10 +9,11 @@
 # Usage:  printf '%s' "$report" | resolve-ticket.sh <N> [--no-merge] [--migration-applied] [--accept-unmet]
 #         resolve-ticket.sh <N> [flags]            (no stdin: reads governor/reports/<N>.json)
 #   <N>          the ticket number.
-#   --no-merge   skip the CI-await + merge steps for a PR the OPERATOR already merged (or
-#                deliberately left open) by hand — go straight to landing.
+#   --no-merge   skip the PR gates and the merge for a PR the OPERATOR already merged (or
+#                deliberately left open) by hand. The other checks of step 5 still run, except 12 and
+#                13: the landing makes the first itself, and the second is about the merge set.
 #   --migration-applied   the prod migration the report needs has been applied by hand (step 5).
-#   --accept-unmet        sets ACCEPT_UNMET=1 for the landing step.
+#   --accept-unmet        close the ticket even with unmet Done-when clauses (step 7).
 #                Both combine with --no-merge.
 #   stdin        optional when governor/reports/<N>.json exists (stdin wins when given). A stdin that
 #                sends nothing for GOVERN_RESOLVE_STDIN_WAIT_S seconds (default 10) counts as not given.
@@ -32,19 +33,21 @@
 #                an integer no configured repo has open) is a HARD REFUSAL before any bookkeeping —
 #                never treated as "no PR". `.prs[]` entries follow the same OBJECT shape.
 #
-# What it does, in order:
+# What it does, in order (an exit code is explained at the step that owns it; 1 is a usage error, an
+# unreadable report or the kill switch):
 #   1. A report whose status is not "resolved" lands nothing and exits 2: read the worker's output
 #      directly. Its outcome (`failed` or `parked`) is written to ticket-history.jsonl first, one row
 #      per ticket a group report names, and the saved report moves to reports/<N>.<epoch>.json.
 #   2. Normalize `.pr` into {repo,number,url}, or REFUSE: a `.pr` that is present but not
 #      one of the accepted shapes (see the stdin contract above) must never fall through to the
 #      "no PR" path — that silent fall-through once deleted a queue block while the PR sat open,
-#      unmerged. This runs BEFORE any bookkeeping, so a refusal here leaves tickets.md untouched.
+#      unmerged. This runs BEFORE any bookkeeping, so a refusal here (exit 9) leaves tickets.md
+#      untouched.
 #   3. PR-hygiene backstop: strip a leaked internal #N reference from the PR's title/body, and warn
 #      if a Claude spec/plan artifact leaked into the diff. Scoped to the single reported .pr (not
 #      every PR a multi-repo ticket opened).
 #   4. The validation-evidence gate (no live-test evidence / gate measured a negative):
-#      refuse to land, explain which of the two rules tripped, exit non-zero. A refusal here is a
+#      refuse to land, explain which of the two rules tripped, exit 3. A refusal here is a
 #      product-judgment call the worker must never make for itself.
 #   5. Every check that can refuse, before the first merge. Exit codes, in this order:
 #        14  the report's tickets[] is not a list of {ticket:<number>,status:<string>,note?} objects
@@ -52,8 +55,7 @@
 #        18  the main checkout is not on the branch main. Checked with --no-merge too: the landing
 #            commits there and pushes main.
 #        12  queue/tickets.md has uncommitted changes this run did not make
-#            (GOVERN_QUEUE_FOREIGN_GUARD=0 disables it). A refusal AFTER a merge ("PR merged; queue
-#            not booked") also exits 12: clear the file and re-run with --no-merge to book it.
+#            (GOVERN_QUEUE_FOREIGN_GUARD=0 disables it).
 #        13  the report NAMES a PR that never reached the merge set, typically a .repo that names no
 #            configured repo. Not 12, so a caller can tell the two apart.
 #        11  no real work: the report names no PR, none is open on the ticket's branch, none merged
@@ -65,8 +67,8 @@
 #        10  a rootScope commit cannot be picked: not a git repo, uncommitted changes to tracked
 #            files, no such commit, or it reaches into a sub-repo. Commits already on main (the same
 #            commit or the same patch) are counted as landed.
-#        5   a PR failed its gates; 3 when GitHub refused its CI jobs for an account reason, which
-#            PARKS the ticket naming that. The gates are merge-pr.sh <repo> <pr> <N> --check, run for
+#        5   a PR failed its gates; 3, as in step 4, when GitHub refused its CI jobs for an account
+#            reason, which PARKS the ticket naming that. The gates are merge-pr.sh <repo> <pr> <N> --check, run for
 #            every PR (it awaits CI through await-ci.sh):
 #              0 mergeable or already merged · 2 human-merge/PR-only · 3 CI red/pending · 4 CI or PR
 #              state unverifiable · 5 external-PR-blocked · 6 left-open (GOVERN_AUTONOMY
@@ -81,31 +83,37 @@
 #      merged. Then rootScope commits are cherry-picked onto local main and pushed; a conflict rolls
 #      main back and exits 10, naming the PRs that already merged. Every refusal here leaves the ticket
 #      queued, and a re-run is safe: what is already on main is counted, not merged again.
-#   7. Only once every PR is merged (or --no-merge) and the migration step (if any) succeeded:
-#      pipe the report into land-resolution.sh <N> — the actual tickets.md edit + commit + push.
-#      A non-empty report `.tickets` array lands PER TICKET (see the loop below). Two shapes refuse
-#      BEFORE any bookkeeping rather than land nothing while claiming success:
-#        exit 14: the array is non-empty but yields no parseable {ticket,status} entries and is
-#                 not a bare-number echo of this ticket (["junk"], [{}]), a shape the loop would
-#                 silently zero-iterate. The 6e pre-flight refuses the same shapes BEFORE any
-#                 merge; this check is the defense-in-depth backstop at landing time.
-#        exit 15: booked nothing: no land-resolution call succeeded (every group member
-#                 parked/failed), so no "resolved" history row and no "landed" print.
-#        exit 16: the resolve commit is on local main but land-resolution.sh could not push it to
-#                 origin/main (its exit 10): origin still shows the ticket open until reconciled.
-#      After the landing succeeds (step 7), the report's ROOT-level lessonPatch is applied by the
+#   7. Only once nothing above refused: pipe the report into land-resolution.sh <N>, the actual
+#      tickets.md edit + commit + push. A non-empty report `.tickets` array lands PER TICKET;
+#      the first member that lands carries newTickets, and when none lands they are filed on their own.
+#      A Done-when clause the report grades "not met" keeps the ticket in the queue with only the
+#      unmet clauses (land-resolution.sh --keep-unmet, "unmet":<count> on the history row);
+#      --accept-unmet deletes the block regardless. Exit codes, all after any merge:
+#        12 and 18  as in step 5, met here because the checkout changed since, or because --no-merge
+#            skipped 12 there. Nothing was edited.
+#        8   land-resolution.sh failed for a reason with no code of its own here.
+#        15  booked nothing: every group member was parked/failed, so no "resolved" history row and
+#            no "landed" print.
+#        16  the resolve commit is on local main but land-resolution.sh could not push it to
+#            origin/main (its exit 10): origin still shows the ticket open until reconciled.
+#        19  the bookkeeping commit failed; the edit is still in the tickets file.
+#      After the landing succeeds, the report's ROOT-level lessonPatch is applied by the
 #      split-off lesson-route.sh, which commits the lesson as its own commit. A routing failure
 #      (e.g. an at-budget appendix refusal) is PRINTED to the caller — loud, at resolve's own
 #      output level, never buried in a bookkeep log line — but does not fail the resolve: the
-#      landing already happened, so the ticket stays booked and the lesson is re-applied by hand
-#      or on a --no-merge re-run.
+#      landing already happened, so the ticket stays booked, and the line says whether the lesson
+#      reached its file (its exits 10 and 19: never apply it again) or not (18, and any other code).
+#      Each ticket's outcome goes into ticket-history.jsonl under its own number as it is booked, in
+#      the {ticket,run,status,ts} shape every reader expects.
 #   8. Worker-boundary cleanup that belongs wherever a worker's resolution actually lands: tear down
-#      the ticket's worktree (its dispatch record, else the report's rootScope.worktree). A worktree
-#      with a live process inside is KEPT and the process named; `worktree:rm --sweep` takes it
-#      once it is idle. The report's PRs are copied into the record first, so a kept worktree's
-#      record still says which PRs merged.
-#   9. Record the outcome into ticket-history.jsonl, in the
-#      {ticket,run,status,ts} shape every reader expects.
+#      the ticket's worktree (its dispatch record, else the report's rootScope.worktree) with
+#      `rm.sh --landed`, which never discards work: a worktree holding anything unshipped is KEPT and
+#      what it holds is printed. Also kept: one holding a root commit the report never
+#      named, one with a live process inside (the process is named; `worktree:rm --sweep` takes it once
+#      it is idle), and a group's while any member did not land.
+#      The report's PRs are copied into the record first, so a kept worktree's record still says which
+#      PRs merged. The report and agent records of the tickets that landed are removed; one
+#      that stays open with unmet clauses keeps its reports as reports/<N>.<epoch>.json.
 #
 # Kill switch: GOVERN_RESOLVE_TICKET=0 refuses to run at all (exit 1) — there is no sensible
 # "quiet no-op" for the one script that lands a resolution; a silent skip here would look like a
@@ -879,17 +887,17 @@ fi
 #    named group) lands PER TICKET instead of once: loop the array, and for each entry
 #    read govern::batch_ticket_status (fail-closed: "" for a missing entry, an empty array, an
 #    absent array, unparseable JSON, or an entry with no status). A "resolved" entry lands via
-#    land-resolution.sh for THAT ticket number; "parked"/"failed" record the outcome in ticket
-#    history and leave the queue block in place; anything else (including a ticket the array never
-#    names) is left untouched too, never a guess at what the worker meant. `newTickets`/
-#    `lessonPatch` are group-wide findings the worker states once, so only the PRIMARY ticket's
-#    (the $N this script was invoked with) landing call carries them through; every other group
-#    member's call gets them stripped so a filed ticket or a promoted lesson is never applied twice
-#    for one worker run.
+#    land-resolution.sh for THAT ticket number; "parked"/"failed" record the outcome in that
+#    ticket's own history and leave its queue block in place; anything else (including a ticket the
+#    array never names) is left untouched too, never a guess at what the worker meant. `newTickets`/
+#    `lessonPatch` are group-wide findings the worker states once, so only the FIRST member that lands
+#    carries them; every later member's call gets them stripped, so a filed ticket or a promoted
+#    lesson is never applied twice for one worker run. The first that lands, not the primary: a parked
+#    primary would otherwise take the findings down with it.
 #
-#    An EMPTY or absent `.tickets` array is the single-ticket path and lands exactly as it always
-#    has: a worker that never named a group must not have to remember to omit the field. ─────────
-# The ticket's worktree still exists at landing time (step 6 tears it down), and cited evidence files
+#    An EMPTY or absent `.tickets` array is the single-ticket path: a worker that never named a group
+#    must not have to remember to omit the field. ─────────
+# The ticket's worktree still exists at landing time (the teardown further down removes it), and cited evidence files
 # live in it untracked. Hand its path to land-resolution.sh so the validation record copies them into
 # the tracked sink first. No worktree found (already removed, a --no-merge re-run): nothing is passed.
 # rt_ticket_worktree: the ticket's worktree as "name<TAB>path": its dispatch record first, else the
@@ -909,80 +917,120 @@ if [[ -z "${GOVERN_EVIDENCE_ROOT:-}" ]]; then
   _ev_path="$(rt_ticket_worktree | cut -f2)"
   [[ -z "$_ev_path" ]] || export GOVERN_EVIDENCE_ROOT="$_ev_path"
 fi
-_group_tickets_n="$(jq -r '(.tickets // []) | length' <<<"$report" 2>/dev/null || echo 0)"
-LAND_SUCCEEDED=0
-_is_group=0
-if [[ "${_group_tickets_n:-0}" -gt 0 ]]; then
-  # A `.tickets` entry that is a BARE NUMBER (`"tickets":[115]`, the shape a worker emits for a
-  # single-member batch) makes the `.tickets[].ticket` walk below error ("Cannot index number with
-  # ..."); the error is swallowed, the loop runs zero times, and the tail books "landed" and
-  # "resolved" while land-resolution.sh never runs. Classify the shape BEFORE any landing: every
-  # entry a bare number equal to THIS ticket N -> the single-ticket path; any other non-parseable
-  # shape -> refuse, the same before-bookkeeping contract every other refusal here honors.
-  _group_parseable_n="$(jq -r '[.tickets[] | select(type == "object" and (.ticket != null))] | length' <<<"$report" 2>/dev/null || echo 0)"
-  _group_bare_n="$(jq -r --argjson n "$N" '[.tickets[] | select(type == "number" and . == $n)] | length' <<<"$report" 2>/dev/null || echo 0)"
-  if [[ "${_group_parseable_n:-0}" -gt 0 ]]; then
-    _is_group=1
-  elif [[ "${_group_bare_n:-0}" -eq "${_group_tickets_n:-0}" ]]; then
-    _is_group=0  # every entry is a bare number equal to N: a one-member batch, land it singly
-  else
-    # cut (never exits early) not head: a byte-bounded slice must drain the producer, or a large
-    # report can SIGPIPE the jq under pipefail.
-    echo "resolve-ticket #$N: the report's tickets array is non-empty but yields no parseable {ticket,status} entries (shape: $(printf '%s' "$report" | jq -c '.tickets' 2>/dev/null | cut -c1-200)); refusing BEFORE any bookkeeping: no landing, no history row, the queue block stays. Fix the report's tickets array (each entry an object {ticket,status}) and re-run." >&2
-    exit 14
+
+# The history note names EVERY PR with its disposition (merged / human-merge-left-open /
+# autonomy-left-open), so nothing a multi-repo ticket opened is silently dropped from the row.
+_rnote="${PR_DISPOSITIONS:-}"
+_rnote="${_rnote# }"
+[[ -n "$_rnote" ]] || _rnote="$(printf '%s\n' "$pr_lines" | awk -F'\t' 'NF>=2{printf "%s%s#%s",sep,$1,$2; sep=", "}')"
+[[ -n "$_rnote" ]] || _rnote="$(govern::report_prs - <<<"$report" | jq -rs '.[0].url // ""' 2>/dev/null || true)"
+
+LANDED=""   # the ticket numbers booked by this run, space separated
+KEPT_OPEN="" # those of them that stay in the queue with unmet clauses
+
+# Run land-resolution.sh and turn its exit code into this script's. Returns only on success.
+rt_land_call() { # <who, for messages> <report body> <land-resolution args>...
+  local who="$1" body="$2" rc=0 again
+  shift 2
+  printf '%s' "$body" | "$DIR/land-resolution.sh" "$@" || rc=$?
+  [[ "$rc" -ne 0 ]] || return 0
+  again="re-run resolve-ticket.sh $N --no-merge with the same report and flags"
+  [[ -z "$LANDED" ]] || again="$again (already booked in this run, with the report's newTickets: ${LANDED}; take both out of the report first)"
+  case "$rc" in
+    10) echo "resolve-ticket #$N: $who is committed on local main, but its push to origin/main failed: origin does not show it yet. Reconcile ('git pull --rebase origin main && git push') before the next ticket." >&2
+        exit 16 ;;
+    12) echo "resolve-ticket #$N: PR merged; queue not booked: the tickets file has uncommitted changes this run did not make. Clean it, then $again." >&2
+        exit 12 ;;
+    18) echo "resolve-ticket #$N: $who NOT booked: the main checkout is not on main (named above). Any PR merged above stays merged. Switch it to main, then $again." >&2
+        exit 18 ;;
+    19) echo "resolve-ticket #$N: $who NOT booked: the commit failed (git's reason is above) and the edit is still in the tickets file. Fix the cause and restore that file, then $again." >&2
+        exit 19 ;;
+    *)  echo "resolve-ticket #$N: land-resolution.sh failed (exit $rc) for $who, NOT booked. Check the error above, then $again." >&2
+        exit 8 ;;
+  esac
+}
+
+# Land one ticket and write its history row. The call gets only the doneWhen clauses that belong to
+# this ticket (a clause's own `ticket`, else the primary), each stamped with its number, so nothing
+# downstream has to know which member was the primary. A clause graded "not met" keeps the block, cut
+# down to what is unmet, unless --accept-unmet closes the ticket anyway.
+rt_land_ticket() { # <ticket> <who, for messages>
+  local t="$1" who="$2" body unmet carry=true flags=()
+  [[ -z "$LANDED" ]] || carry=false
+  body="$(jq -c --arg p "$N" --argjson t "$t" --argjson carry "$carry" '
+    (if $carry then . else .newTickets = [] | .lessonPatch = null end)
+    | if (.doneWhen | type) == "array" then
+        .doneWhen |= map(select(type == "object" and ((.ticket // $p) | tostring | ltrimstr("#")) == ($t | tostring))
+                         | .ticket = $t)
+      else . end' <<<"$report")" || {
+    echo "resolve-ticket #$N: could not prepare the report for $who, NOT booked." >&2
+    exit 8
+  }
+  # Read as land-resolution.sh reads it (any case and spacing): a grade it would keep the block for
+  # must never be missed here, or the flag is not passed and the block is deleted.
+  unmet="$(jq '[(.doneWhen // []) | arrays | .[]
+    | select(.verdict | tostring | gsub("[[:space:]]+"; " ") | sub("^ "; "") | sub(" $"; "") | ascii_downcase == "not met")]
+    | length' <<<"$body")" || {
+    echo "resolve-ticket #$N: could not read the doneWhen verdicts for $who, NOT booked." >&2
+    exit 8
+  }
+  if [[ "$unmet" -gt 0 && "$ACCEPT_UNMET" -eq 0 ]]; then
+    flags=(--keep-unmet)
+    RT_HISTORY_EXTRA="{\"unmet\":$unmet}"
   fi
+  rt_land_call "$who" "$body" "$t" ${flags[@]+"${flags[@]}"}
+  if [[ "${#flags[@]}" -gt 0 ]]; then
+    echo "resolve-ticket #$N: #$t stays in the queue with only its $unmet unmet Done-when clause(s); --accept-unmet closes a ticket regardless." >&2
+    KEPT_OPEN="${KEPT_OPEN:+$KEPT_OPEN }$t"
+  fi
+  LANDED="${LANDED:+$LANDED }$t"
+  rt_record_history resolved "$_rnote" "$t"
+  RT_HISTORY_EXTRA='{}'
+  return 0
+}
+
+# The pre-flight already refused every array that is not made of {ticket,status} objects and bare
+# numbers equal to this ticket. Bare numbers alone are a one-member batch and land singly; beside
+# objects, a bare number is this ticket reported resolved.
+_is_group=0
+if [[ "$(jq -r '[(.tickets // [])[] | objects] | length > 0' <<<"$report" 2>/dev/null || echo false)" == "true" ]]; then
+  _is_group=1
+  report="$(jq -c '.tickets |= map(if type == "number" then {ticket: ., status: "resolved"} else . end)' <<<"$report")"
 fi
 
 if [[ "$_is_group" -eq 1 ]]; then
-  _group_stripped_report="$(jq -c '.newTickets = [] | .lessonPatch = null' <<<"$report" 2>/dev/null || echo "$report")"
   while IFS= read -r _gt; do
     [[ "$_gt" =~ ^[0-9]+$ ]] || continue
     _gstatus="$(govern::batch_ticket_status "$report" "$_gt")"
     _gnote="$(govern::batch_ticket_note "$report" "$_gt")"
     case "$_gstatus" in
       resolved)
-        _lreport="$_group_stripped_report"
-        [[ "$_gt" == "$N" ]] && _lreport="$report"
-        _gland_rc=0
-        printf '%s' "$_lreport" | "$DIR/land-resolution.sh" "$_gt" || _gland_rc=$?
-        if [[ "$_gland_rc" -eq 10 ]]; then
-          echo "resolve-ticket #$N: group member #$_gt's resolve commit is on local main but its push to origin/main failed. Reconcile ('git pull --rebase origin main && git push') before the next ticket." >&2
-          exit 16
-        elif [[ "$_gland_rc" -ne 0 ]]; then
-          echo "resolve-ticket #$N: land-resolution.sh failed for group member #$_gt, ticket NOT bookkept. Check the error above and retry." >&2
-          exit 8
-        fi
-        LAND_SUCCEEDED=1
+        rt_land_ticket "$_gt" "group member #$_gt"
         ;;
       parked|failed)
         echo "resolve-ticket #$N: group member #$_gt reported '$_gstatus', left in the queue" >&2
-        rt_record_history "$_gstatus" "${_gnote:-group landing: reported $_gstatus, not resolved}"
+        rt_record_history "$_gstatus" "${_gnote:-group landing: reported $_gstatus, not resolved}" "$_gt"
         ;;
       *)
         echo "resolve-ticket #$N: group member #$_gt has no explicit 'resolved' entry in the report's tickets array, left in the queue" >&2
         ;;
     esac
   done < <(jq -r '.tickets[].ticket // empty' <<<"$report" 2>/dev/null || true)
-else
-  _land_rc=0
-  printf '%s' "$report" | "$DIR/land-resolution.sh" "$N" || _land_rc=$?
-  if [[ "$_land_rc" -eq 12 ]]; then
-    echo "resolve-ticket #$N: PR merged; queue not booked: the tickets file gained uncommitted changes after the pre-flight. Clean it, then re-run resolve-ticket.sh $N --no-merge with the same report." >&2
-    exit 12
-  elif [[ "$_land_rc" -eq 10 ]]; then
-    echo "resolve-ticket #$N: PR merged and the resolve commit is on local main, but its push to origin/main failed: origin still shows the ticket open. Reconcile ('git pull --rebase origin main && git push') before the next ticket." >&2
-    exit 16
-  elif [[ "$_land_rc" -ne 0 ]]; then
-    echo "resolve-ticket #$N: land-resolution.sh failed, ticket NOT bookkept. Check the error above and retry." >&2
-    exit 8
+  # No member landed, so none carried the group's findings: file them on their own.
+  # A newTickets of the wrong shape counts too, so land-resolution.sh refuses it out loud.
+  _new_n="$(jq -r '(.newTickets // []) | if type == "array" then length else 1 end' <<<"$report" 2>/dev/null || true)"
+  if [[ -z "$LANDED" && "${_new_n:-0}" -gt 0 ]]; then
+    rt_land_call "the report's newTickets" "$report" "$N" --new-tickets-only
+    echo "resolve-ticket #$N: no group member landed; the report's $_new_n new ticket(s) were filed on their own. Take them out of the report before any re-run." >&2
   fi
-  LAND_SUCCEEDED=1
+else
+  rt_land_ticket "$N" "ticket #$N"
 fi
 
 # ── 5b. Root-level lesson routing, via the split-off lesson-route.sh (called AFTER the landing:
 #    the resolve commit is already in, so a lesson failure can never cost the booking, but it MUST
-#    be visible where the advisor reads, not only in a log line). Group reports carry lessonPatch
-#    once (the primary ticket's landing call), so this runs exactly once per resolve, keyed on $N. ──
+#    be visible where the advisor reads, not only in a log line). It reads the whole report, so it
+#    runs exactly once per resolve, keyed on $N, whichever group members landed. ──
 #    The lesson pipeline is an install component (SHIPLOOP_LESSONS, off in a thin install): switched
 #    off, the lesson is printed for the advisor instead of written into CLAUDE.md.
 if [[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" == "true" ]] && [[ "${SHIPLOOP_LESSONS:-1}" == "0" ]]; then
@@ -990,16 +1038,25 @@ if [[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" =
   jq -r '.lessonPatch | if type == "object" then "  \(.file // "CLAUDE.md") \(.anchor // ""): \(.text // "")" else "  \(tostring)" end' <<<"$report" >&2 2>/dev/null || true
 elif [[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" == "true" ]]; then
   _lesson_title="$(govern::ticket_title "$N" "$TICKETS_FILE")"
-  if ! printf '%s' "$report" | "$DIR/lesson-route.sh" "$N" ${_lesson_title:+--title "$_lesson_title"}; then
-    echo "resolve-ticket #$N: LESSON ROUTING FAILED (nothing landed; the queue block and booking are unaffected). The refusal is printed above: fix the report's lessonPatch and re-run resolve with --no-merge, or apply the lesson by hand." >&2
-  fi
+  # What to do next depends on whether the lesson reached its file: applying it again on top of an edit
+  # or a commit that is already there would write it twice. The ticket stays booked in every case.
+  _lesson_rc=0
+  printf '%s' "$report" | "$DIR/lesson-route.sh" "$N" ${_lesson_title:+--title "$_lesson_title"} || _lesson_rc=$?
+  case "$_lesson_rc" in
+    0) ;;
+    10) echo "resolve-ticket #$N: LESSON NOT PUSHED: it is committed on local main, but the push to origin/main failed. The ticket is booked. Reconcile ('git pull --rebase origin main && git push'); do not apply the lesson again." >&2 ;;
+    18) echo "resolve-ticket #$N: LESSON NOT WRITTEN: the main checkout is not on main (named above). The ticket is booked. Switch it to main, then re-run only this step, from the workspace root, with the JSON below on stdin: bash scripts/lib/hub-resolve.sh --run govern/lesson-route.sh $N" >&2
+        jq -c '{lessonPatch}' <<<"$report" >&2 || true ;;
+    19) echo "resolve-ticket #$N: LESSON NOT COMMITTED: it is written in its file, but the commit failed (git's reason is above). The ticket is booked. Fix the cause, then commit that edit or restore the file; do not apply the lesson again on top of it." >&2 ;;
+    *) echo "resolve-ticket #$N: LESSON ROUTING FAILED (nothing landed; the queue block and booking are unaffected). The refusal is printed above: fix the report's lessonPatch and re-run resolve with --no-merge, or apply the lesson by hand." >&2 ;;
+  esac
 fi
 
 # ── 6. Worker-boundary cleanup that belongs wherever a resolution lands: worktree teardown. ──
 if [[ -z "${GOVERN_WORKTREE_CMD:-}" ]]; then
   # Which worktree: the ticket's dispatch record, else the report's rootScope.worktree (the ONLY
   # signal a root-scope-only ticket with no packet carries). A non-destructive lookup first, so the
-  # worktree can be inspected before rm.sh --force ever runs.
+  # worktree can be inspected before rm.sh ever runs.
   _wt_name=""; _wt_path=""
   IFS=$'\t' read -r _wt_name _wt_path < <(rt_ticket_worktree) || true
 
@@ -1015,10 +1072,10 @@ if [[ -z "${GOVERN_WORKTREE_CMD:-}" ]]; then
     fi
 
     # Safety net: a worker that forgot to report root-scope commits must not lose them silently to
-    # the teardown below. Compare the worktree's commits ahead of local main against what
-    # rootScope.commits named; leave the worktree INTACT (never --force it) if anything is
-    # unaccounted for — the ticket's own resolution already landed above, this only protects
-    # whatever ELSE is sitting on that worktree's detached HEAD.
+    # the teardown below, and rm.sh --landed leaves root commits to its caller. Compare the
+    # worktree's commits ahead of local main against what rootScope.commits named; leave the worktree
+    # INTACT if anything is unaccounted for: the ticket's own resolution already landed above, this
+    # only protects whatever ELSE is sitting on that worktree's detached HEAD.
     declare -a _wt_reported=()
     while IFS= read -r _wt_c; do [[ -n "$_wt_c" ]] && _wt_reported+=("$_wt_c"); done \
       < <(jq -r '.rootScope.commits[]?' <<<"$report" 2>/dev/null || true)
@@ -1038,44 +1095,70 @@ if [[ -z "${GOVERN_WORKTREE_CMD:-}" ]]; then
     # directory, and whatever it was doing, the moment rm.sh removes it. Keep the worktree instead and
     # name the process; worktree:rm --sweep removes it once nothing runs there.
     _wt_busy="$(govern::worktree_busy "$_wt_path" 2>/dev/null || true)"
+    # A group shares one worktree, and a member that did not land still needs it: its notes and
+    # half-done work are there for the retry. That is every member the report names, and every open
+    # ticket whose dispatch record points here though the report never mentions it.
+    _wt_open=""
+    if [[ "$_is_group" -eq 1 ]]; then
+      while IFS= read -r _wt_t; do
+        [[ "$_wt_t" =~ ^[0-9]+$ ]] || continue
+        case " $LANDED $_wt_open " in *" $_wt_t "*) continue ;; esac
+        _wt_open="${_wt_open:+$_wt_open }$_wt_t"
+      done < <(jq -r '.tickets[].ticket // empty' <<<"$report" 2>/dev/null || true
+               for _wt_t in $(govern::worktree_tickets "$_wt_name" 2>/dev/null || true); do
+                 if govern::ticket_exists "$_wt_t" "$TICKETS_FILE"; then echo "$_wt_t"; fi
+               done)
+    fi
     if [[ -n "$_wt_unreported" ]]; then
       echo "resolve-ticket #$N: worktree '$_wt_name' has commit(s) not reachable from local main and not named in rootScope.commits ($_wt_unreported) — refusing to tear it down. Recover them by hand from $_wt_path, then run 'npm run worktree:rm -- $_wt_name --force' yourself once they're safe." >&2
     elif [[ -n "$_wt_busy" ]]; then
       echo "resolve-ticket #$N: worktree '$_wt_name' kept: a process is running inside $_wt_path ($(printf '%s' "$_wt_busy" | awk '{printf "%spid %s (%s)", sep, $1, $2; sep=", "}')). The ticket is landed; 'npm run worktree:rm -- --sweep' removes the worktree once it is idle." >&2
-    else
-      ( cd "$WS_ROOT" && bash "$GOVERN_MECH_DIR/worktree/rm.sh" "$_wt_name" --force >/dev/null 2>&1 ) \
-        || echo "resolve-ticket #$N: worktree:rm $_wt_name failed — clean up manually" >&2
+    elif [[ -n "$_wt_open" ]]; then
+      echo "resolve-ticket #$N: worktree '$_wt_name' kept at $_wt_path: group member(s) $_wt_open did not land and their work and notes are there. Remove it with 'npm run worktree:rm -- $_wt_name' once they are done." >&2
+    elif ! ( cd "$WS_ROOT" && bash "$GOVERN_MECH_DIR/worktree/rm.sh" --landed "$_wt_name" </dev/null >&2 ); then
+      # rm.sh has just printed every reason. The booking stands either way.
+      echo "resolve-ticket #$N: worktree '$_wt_name' kept at $_wt_path: it holds what is listed above, which never shipped. The landing itself is done. Ship or save that work, then run 'npm run worktree:rm -- $_wt_name'." >&2
     fi
   fi
 fi
 
-# ── 7. Record the outcome into the cross-run history ──────────────────────────────────────────
-# Only a resolve whose landing actually happened records "resolved" and prints "landed": a group
-# report whose every member is parked/failed (or unparseable) books nothing, and booking a resolve
-# that landed nothing is exactly the silent failure this script exists to refuse. "booked nothing"
-# exits non-zero so the caller knows the queue blocks named in the per-member lines above are live.
-if [[ "$LAND_SUCCEEDED" -ne 1 ]]; then
-  echo "resolve-ticket #$N: booked nothing: no land-resolution call succeeded on this report (every group member parked/failed, or none parseable). NOT recording 'resolved'." >&2
+# ── 7. Refuse to claim a landing that did not happen ──────────────────────────────────────────
+# Each landed ticket wrote its own "resolved" history row when it was booked. A group report whose
+# every member is parked/failed booked nothing, and printing "landed" for it is exactly the silent
+# failure this script exists to refuse: exit non-zero so the caller knows the queue blocks named in
+# the per-member lines above are live.
+if [[ -z "$LANDED" ]]; then
+  echo "resolve-ticket #$N: booked nothing: no group member on this report was resolved. NOT recording 'resolved'." >&2
   exit 15
 fi
-# Record EVERY PR with its disposition (merged / human-merge-left-open / autonomy-left-open) so
-# nothing a multi-repo ticket opened is silently dropped from the history row.
-_rnote="${PR_DISPOSITIONS:-}"
-_rnote="${_rnote# }"
-[[ -n "$_rnote" ]] || _rnote="$(printf '%s\n' "$pr_lines" | awk -F'\t' 'NF>=2{printf "%s%s#%s",sep,$1,$2; sep=", "}')"
-[[ -n "$_rnote" ]] || _rnote="$(govern::report_prs - <<<"$report" | jq -rs '.[0].url // ""' 2>/dev/null || true)"
-rt_record_history resolved "$_rnote"
 
 # ── 5c. Post-landing state cleanup: the per-ticket runtime records this resolve just consumed.
 #    Everything here is gitignored, per-machine state whose owning ticket has now LANDED, so it
 #    is dead weight the moment the booking commits — and it never was: reports/<N>.json and
 #    agents/<N>/ piled up per ticket forever. Best-effort and silent about absence: a --no-merge
-#    re-run, or a workspace that never captured a report, simply has nothing to remove. ─────────
+#    re-run, or a workspace that never captured a report, simply has nothing to remove.
+#    An unresolved attempt's report is saved as reports/<N>.<epoch>.json, and those go too once the
+#    ticket closes. A ticket kept open by unmet clauses gets another attempt, and these files are the
+#    only place the earlier ones say what went wrong, so they stay; the report just landed joins them,
+#    because the queue block keeps the unmet clauses but not the evidence given for them. It must not
+#    stay as reports/<N>.json, which the next resolve would read as a new report. ─────────
 rt_state_cleanup() { # <ticket-number>...
-  local t aid f
+  local t aid f e
   for t in "$@"; do
     [[ "$t" =~ ^[0-9]+$ ]] || continue
-    rm -f "$GOVERNOR_DIR/reports/$t.json" 2>/dev/null || true
+    if [[ " $KEPT_OPEN " == *" $t "* ]]; then
+      if [[ -f "$GOVERNOR_DIR/reports/$t.json" ]]; then
+        e="$(date +%s)"
+        while [[ -e "$GOVERNOR_DIR/reports/$t.$e.json" ]]; do e=$((e + 1)); done
+        mv -f "$GOVERNOR_DIR/reports/$t.json" "$GOVERNOR_DIR/reports/$t.$e.json" 2>/dev/null || true
+      fi
+    else
+      rm -f "$GOVERNOR_DIR/reports/$t.json" 2>/dev/null || true
+      for f in "$GOVERNOR_DIR/reports/$t".*.json; do
+        e="${f#"$GOVERNOR_DIR/reports/$t."}"; e="${e%.json}"
+        if [[ "$e" =~ ^[0-9]+$ ]]; then rm -f "$f" 2>/dev/null || true; fi
+      done
+    fi
     if [[ -d "$GOVERNOR_DIR/agents/$t" ]]; then
       # The ticket's background-task ledger entries are keyed by the agent ids that ran it
       # (governor/agents/<t>/<agent-id>.json); their wait guards are done once the ticket lands.
@@ -1089,17 +1172,17 @@ rt_state_cleanup() { # <ticket-number>...
   done
   return 0
 }
-if [[ "$_is_group" -eq 1 ]]; then
-  rt_state_cleanup $N $(jq -r '[.tickets[] | select(type == "object" and .status == "resolved") | .ticket] | join(" ")' <<<"$report" 2>/dev/null || true)
-else
-  rt_state_cleanup "$N"
-fi
+# Only what landed: a parked member's report and agent records are what its retry reads.
+# shellcheck disable=SC2086  # a space-separated list of ticket numbers
+rt_state_cleanup $LANDED
 
-echo "resolve-ticket #$N: landed${_rnote:+ — PRs: $_rnote}" >&2
+_rlanded=""
+[[ "$_is_group" -eq 0 ]] || _rlanded=" #${LANDED// / #}"
+echo "resolve-ticket #$N: landed$_rlanded${_rnote:+, PRs: $_rnote}" >&2
 # One fact line on what the ticket cost, read from the history row just written; nothing prints
 # when the row has no elapsed time or the spend component is off.
 if [[ "${SHIPLOOP_SPEND_AWARENESS:-1}" != "0" ]] && declare -F govern::spend_ticket_line >/dev/null 2>&1; then
-  _spend_line="$(govern::spend_ticket_line "$N" 2>/dev/null || true)"
+  _spend_line="$(govern::spend_ticket_line "${LANDED%% *}" 2>/dev/null || true)"
   [[ -z "$_spend_line" ]] || echo "$_spend_line" >&2
 fi
 exit 0
