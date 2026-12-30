@@ -11,6 +11,9 @@
 #      session began) and --ticket print the one fact each;
 #   5. an empty history prints only the session figures and no ratio inputs; --json is one object;
 #   6. no judgment word appears.
+#   8. rows with a mode: direct work reads "time on the session" and adds no worker minutes, a row
+#      whose worker is counted on another ticket adds none either, a retry's figures add to the failed
+#      attempt's, and CI wait prints without an elapsed time while the share does not.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -115,6 +118,23 @@ assert_contains "$out" "sessions (transcripts): 1, 1h open, 1,350 tokens" "5. an
 assert_contains "$out" "no resolved ticket" "5. an empty history has no retry inputs"
 assert_contains "$out" "no ticket with both its PR times and elapsed time" "5. an empty history has no CI wait inputs"
 assert_eq "$(printf '%s\n' "$out" | grep -ciE 'too much|over budget|excessive|warning|high spend')" "0" "6. no judgment word is printed"
+# ── 8. rows with a mode ──
+mrow() { row "$1" 1 "$2" "$3" "$4" "$5" alpha | jq -c --arg m "$6" --argjson so "$7" '.mode = $m | .spendOf = $so | if .tokens.total == null then .tokens = null else . end'; }
+{ mrow 20 failed 1000 600000 null worker null
+  mrow 20 resolved 500 300000 20 worker null
+  mrow 21 resolved null 600000 null worker 20
+  mrow 22 resolved null null 30 direct null
+  row 23 1 resolved 700 null 40 alpha; } > "$HIST"
+out="$(spend)"
+assert_contains "$out" "5 rows, 2,200 tokens, 15 min worker, 90 min CI wait, 1 direct (time on the session)" "8. worker minutes leave out direct work and a worker counted elsewhere"
+assert_contains "$out" "  #20: 1,500 tokens, 15 min elapsed, 20 min CI wait, 1 retries" "8. a retry adds to the failed attempt"
+assert_contains "$out" "  #22: time on the session, 30 min CI wait, 0 retries" "8. a direct row names the session, with its CI wait"
+assert_contains "$out" "mean over 1 tickets: 20 / 15 min" "8. the share needs an elapsed time"
+assert_eq "$(spend --ticket-line 20)" "#20 cost: 1,500 tokens, 15 min worker, 20 min CI wait, 1 retries" "8. the ticket line adds the attempts"
+assert_eq "$(spend --ticket-line 21)" "#21 cost: worker counted on #20, 0 retries" "8. a shared worker is named, not counted again"
+assert_eq "$(spend --ticket-line 22)" "#22 cost: time on the session, 30 min CI wait, 0 retries" "8. the direct ticket line"
+assert_eq "$(spend --ticket-line 23)" "#23 cost: 700 tokens, 40 min CI wait, 0 retries" "8. CI wait prints without an elapsed time"
+assert_contains "$(spend --ticket 21)" "spendOf: 20" "8. --ticket prints spendOf"
 # the scaffold lists the npm key (checkable only beside the hub's scaffold.sh)
 if [ -f "$DIR/../../../scaffold.sh" ]; then
   assert_contains "$(cat "$DIR/../../../scaffold.sh")" "govern:spend" "7. scaffold.sh lists the govern:spend npm key"

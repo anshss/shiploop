@@ -20,6 +20,10 @@
 #   scripts/govern/spend.sh --ticket-line <N> # the one line resolve prints for ticket N
 #   scripts/govern/spend.sh --session-line [<session-id>]  # the one line Stop prints
 #
+# A ticket's worker minutes and tokens come from the agents recorded for it. A worker that carried a
+# group is counted once, on the first member's row. A ticket the session did itself has no agent: its
+# row prints "time on the session" and adds no worker minutes.
+#
 # CI wait is the time from a ticket's PR being opened to its being merged. Retries are attempts
 # beyond the first: the ticket's history rows minus one. Exit 0 always; no data is not an error.
 set -uo pipefail
@@ -27,15 +31,6 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/lib/common.sh"
 
 command -v jq >/dev/null 2>&1 || { echo "govern:spend needs jq" >&2; exit 0; }
-
-# The workspace's Claude project dir: the workspace path with every non-alphanumeric as a dash.
-govern::spend_project_dir() { # -> path, "" when it does not exist
-  local enc proj
-  enc="$(printf '%s' "$WS_ROOT" | sed 's/[^A-Za-z0-9]/-/g')"
-  proj="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$enc"
-  [[ -d "$proj" ]] && printf '%s' "$proj"
-  return 0
-}
 
 # <days> -> a JSON array, one object per transcript touched within the window:
 # {sessionId, mtime, source, durationMs, tokens, models}. Each is read with the
@@ -86,7 +81,7 @@ govern::spend_report() {
   sessions="$(govern::spend_sessions 30)"
   hist="$(govern::spend_history)"
   older="$(govern::spend_older)"
-  jq -nc --argjson now "$now" --argjson s "$sessions" --argjson h "$hist" --argjson o "$older" '
+  jq -nc --argjson now "$now" --argjson s "$sessions" --argjson h "$hist" --argjson o "$older" "$GOVERN_SPEND_JQ"'
     def ep: sub("\\.[0-9]+Z$"; "Z") | try fromdateiso8601 catch null;
     def ciwait: if (.prCreatedAt | type) == "string" and (.prMergedAt | type) == "string"
                 then ((.prMergedAt | ep) as $m | (.prCreatedAt | ep) as $c
@@ -100,9 +95,10 @@ govern::spend_report() {
                     | map({key: .[0].key, value: (map(.value) | add)}) | from_entries) };
     def tix($days): [ $h[] | select(.ts >= ($now - $days * 86400)) ]
       | { rows: length, tokens: (map(.tokens.total? // null) | sum),
-          workerMin: ((map(.elapsedMs) | sum) / 60000), ciWaitMin: ((map(ciwait) | sum) / 60000) };
+          workerMin: ((map(select(.mode != "direct" and .spendOf == null) | .elapsedMs) | sum) / 60000),
+          direct: (map(select(.mode == "direct")) | length), ciWaitMin: ((map(ciwait) | sum) / 60000) };
     ([ $h[] | select(.ts >= ($now - 30 * 86400)) ] | group_by(.ticket)) as $by
-    | ($by | map({ticket: .[0].ticket, last: last, attempts: length})) as $last
+    | ($by | map({ticket: .[0].ticket, last: last, attempts: length, tokens: ticket_tokens, elapsedMs: ticket_elapsed})) as $last
     | ($last | map(select(.last.status == "resolved"))) as $res
     | { generatedAt: $now,
         windows: [ (7, 30) as $d | { window: $d, sessions: sess($d), tickets: tix($d) } ],
@@ -111,15 +107,15 @@ govern::spend_report() {
                        hours: (($o | map(.durationMs) | sum) / 3600000),
                        tokens: ($o | map(.tokens.total? // null) | sum) }
                 else null end),
-        topTickets: ($last | map({ticket, tokens: (.last.tokens.total? // 0), elapsedMin: ((.last.elapsedMs // null) | if . == null then null else . / 60000 end),
+        topTickets: ($last | map({ticket, mode: .last.mode, tokens: (.tokens // 0), elapsedMin: (if .elapsedMs == null then null else .elapsedMs / 60000 end),
                                   ciWaitMin: ((.last | ciwait) | if . == null then null else . / 60000 end),
                                   retries: (.attempts - 1),
-                                  ciWaitShare: (if (.last.elapsedMs // 0) > 0 and (.last | ciwait) != null then ((.last | ciwait) / .last.elapsedMs) else null end)})
+                                  ciWaitShare: (if (.elapsedMs // 0) > 0 and (.last | ciwait) != null then ((.last | ciwait) / .elapsedMs) else null end)})
                      | sort_by(-.tokens) | .[0:5]),
-        ciWaitShare: ([ $last[] | select((.last.elapsedMs // 0) > 0 and (.last | ciwait) != null) ] as $c
+        ciWaitShare: ([ $last[] | select((.elapsedMs // 0) > 0 and (.last | ciwait) != null) ] as $c
                       | { tickets: ($c | length), ciWaitMin: (($c | map(.last | ciwait) | sum) / 60000),
-                          elapsedMin: (($c | map(.last.elapsedMs) | sum) / 60000),
-                          share: (if ($c | map(.last.elapsedMs) | sum) > 0 then (($c | map(.last | ciwait) | sum) / ($c | map(.last.elapsedMs) | sum)) else null end) }),
+                          elapsedMin: (($c | map(.elapsedMs) | sum) / 60000),
+                          share: (if ($c | map(.elapsedMs) | sum) > 0 then (($c | map(.last | ciwait) | sum) / ($c | map(.elapsedMs) | sum)) else null end) }),
         retryRate: { resolvedTickets: ($res | length), attempts: ($res | map(.attempts) | sum),
                      perRepo: ([ $res[] | . as $t | ($t.last.repos // [])[] | {repo: ., attempts: $t.attempts} ] | group_by(.repo)
                                | map({repo: .[0].repo, tickets: length, attempts: (map(.attempts) | add)})),
@@ -138,13 +134,14 @@ govern::spend_print() { # <report-json>
                   (if ($s.byModel // {} | length) > 0
                    then "    by model: " + ([ $s.byModel | to_entries[] ] | sort_by(-.value) | map("\(.key) \(.value | commas)") | join(", "))
                    else empty end);
-    def tline($t): "  tickets (ticket-history): \($t.rows) rows, \($t.tokens | commas) tokens, \($t.workerMin | r1) min worker, \($t.ciWaitMin | r1) min CI wait";
+    def tline($t): "  tickets (ticket-history): \($t.rows) rows, \($t.tokens | commas) tokens, \($t.workerMin | r1) min worker, \($t.ciWaitMin | r1) min CI wait"
+      + (if $t.direct > 0 then ", \($t.direct) direct (time on the session)" else "" end);
     (.windows[] | "last \(.window) days", sline(.sessions), tline(.tickets)),
     (if .older != null then "older: \(.older.days) days, from \(.older.source)", "  sessions (\(.older.source)): \(.older.sessions), \(.older.hours | r1)h open, \(.older.tokens | commas) tokens" else empty end),
     "",
     "most expensive tickets, last 30 days (by tokens)",
     (if (.topTickets | length) == 0 then "  none" else
-      (.topTickets[] | "  #\(.ticket): \(.tokens | commas) tokens, \(if .elapsedMin == null then "n/a" else "\(.elapsedMin | r1)" end) min elapsed, \(if .ciWaitMin == null then "n/a" else "\(.ciWaitMin | r1)" end) min CI wait, \(.retries) retries") end),
+      (.topTickets[] | "  #\(.ticket): \(if .mode == "direct" and .tokens == 0 then "" else "\(.tokens | commas) tokens, " end)\(if .elapsedMin != null then "\(.elapsedMin | r1) min elapsed" elif .mode == "direct" then "time on the session" else "n/a min elapsed" end), \(if .ciWaitMin == null then "n/a" else "\(.ciWaitMin | r1)" end) min CI wait, \(.retries) retries") end),
     "",
     "CI wait share (CI wait / elapsed)",
     (.topTickets[] | select(.ciWaitShare != null) | "  #\(.ticket): \(.ciWaitMin | r1) / \(.elapsedMin | r1) min = \((.ciWaitShare * 100) | round)%"),
@@ -168,7 +165,7 @@ govern::spend_ticket() { # <N>
     | if ($r | length) == 0 then "no history row for #\($n)" else
         ($r | last) as $l
         | "#\($n): \($r | length) attempts, last status \($l.status)",
-          (["tokens", "elapsedMs", "turns", "pr", "prCreatedAt", "prMergedAt", "model", "usageSource"][] as $k
+          (["tokens", "elapsedMs", "turns", "pr", "prCreatedAt", "prMergedAt", "model", "usageSource", "mode", "attempt", "spendOf"][] as $k
            | "  \($k): \(if $k == "tokens" then ($l.tokens.total // null) else $l[$k] end)")
       end'
   return 0
