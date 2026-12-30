@@ -645,13 +645,12 @@ T="$(mktemp -d)"; mk_ws "$T"
 printf '# ws\n\n- apply rule about `alpha/lib/real.sh`.\n\n  Exception: not on Fridays.\n\n  ```sh\nmake release\n  ```\n\n  After the fence.\n\nNext paragraph stays.\n' > "$T/CLAUDE.md"
 chmod 644 "$T/CLAUDE.md"
 GOVERN_WS_ROOT="$T" SHIPLOOP_CLAUDEMD_MAX_CHARS=10 bash "$CT" >/dev/null 2>&1 || true
-h="$(grep -oE '[0-9a-f]{64}' "$T/governor/claudemd-trim-proposals.md" | head -n 1)"
+h="$(sed -n 's/^- `\([0-9a-f]\{64\}\)`$/\1/p' "$T/governor/claudemd-trim-proposals.md")"
 rc=0; GOVERN_WS_ROOT="$T" bash "$CT" --apply "$h" >/dev/null 2>&1 || rc=$?
 assert_eq "$rc" "0" "U1: --apply succeeds"
 assert_eq "$(cat "$T/CLAUDE.md")" "$(printf '# ws\n\nNext paragraph stays.')" "U2: the exception and the fence leave with their rule"
 assert_contains "$(cat "$T/CLAUDE-APPENDIX.md")" "$(printf 'real.sh`.\n\n  Exception: not on Fridays.\n\n  ```sh\nmake release\n  ```\n\n  After the fence.')" "U3: and land together"
-f="$(find "$T/CLAUDE.md" -perm 644 | grep -c .)" || true
-assert_eq "$f" "1" "U4: CLAUDE.md keeps its mode"
+assert_eq "$(find "$T/CLAUDE.md" -perm 644)" "$T/CLAUDE.md" "U4: CLAUDE.md keeps its mode"
 rm -rf "$T"
 
 assert_done
