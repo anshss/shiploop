@@ -11,9 +11,12 @@
 #      ticket id; a private repo's branch is ticket-<N> and the PR does.
 #   6. .dispatch-packet.md is never staged, even when named explicitly via --add, and an untracked
 #      packet left un-named never blocks the ship either.
-#   7. squash-merge awareness: a re-run against a repo whose branch already landed (tree
-#      byte-identical to origin/main, or a merged PR carrying the branch) pushes nothing and opens
-#      no PR for it; a tree that still differs with the PR still open ships as usual.
+#   7. squash-merge awareness: a re-run against a repo whose work already landed (tree
+#      byte-identical to origin/main, or a merged PR holding HEAD) pushes nothing and opens no PR
+#      for it; a tree that still differs with the PR still open ships as usual.
+#   8. a commit made after the merge gets its own PR; a re-run with nothing new opens none; a merged
+#      head this clone lacks is fetched; an old merged PR on a reused branch name stops nothing.
+#   9. a new file with a space in its name ships with --add.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -57,8 +60,8 @@ case "\$*" in
     done
     num=\$(( \$(jq 'length' "\$LOG") + 100 ))
     url="https://github.com/\$repo/pull/\$num"
-    jq --arg t "\$title" --arg b "\$body" --arg h "\$head" --arg u "\$url" --argjson n "\$num" \\
-      '. + [{number:\$n, url:\$u, headRefName:\$h, title:\$t, body:\$b, state:"OPEN"}]' "\$LOG" > "\$LOG.tmp" && mv "\$LOG.tmp" "\$LOG"
+    jq --arg t "\$title" --arg b "\$body" --arg h "\$head" --arg u "\$url" --argjson n "\$num" --arg o "\$(git rev-parse HEAD)" \\
+      '. + [{number:\$n, url:\$u, headRefName:\$h, headRefOid:\$o, title:\$t, body:\$b, state:"OPEN"}]' "\$LOG" > "\$LOG.tmp" && mv "\$LOG.tmp" "\$LOG"
     echo "\$url"
     exit 0
     ;;
@@ -270,8 +273,11 @@ rm -rf "$CASE_T"
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 # 7. squash-merge awareness: a landed branch pushes nothing and opens no PR on a re-run
 # ══════════════════════════════════════════════════════════════════════════════════════════════
-mark_pr_merged() { # <number> -- flip one stub PR's state to merged
-  jq --argjson n "$1" 'map(if .number == $n then . + {state:"MERGED", mergedAt:"2026-12-01T00:00:00Z"} else . end)' "$CASE_LOG" \
+mark_pr_merged() { # <number> -- flip one stub PR's state to merged, its head as pushed to origin
+  local head oid
+  head="$(jq -r --argjson n "$1" '.[] | select(.number == $n) | .headRefName' "$CASE_LOG")"
+  oid="$(git -C "$CASE_T/origin-alpha.git" rev-parse "refs/heads/$head")"
+  jq --argjson n "$1" --arg o "$oid" 'map(if .number == $n then . + {state:"MERGED", mergedAt:"2026-12-01T00:00:00Z", headRefOid:$o} else . end)' "$CASE_LOG" \
     > "$CASE_LOG.tmp" && mv "$CASE_LOG.tmp" "$CASE_LOG"
 }
 
@@ -338,6 +344,79 @@ run_ship 7; rc7cb=$SHIP_RC; out7cb="$SHIP_OUT"
 assert_eq "$rc7cb" "0" "7c. the re-run still exits 0"
 assert_eq "$(jq -r '.prs[0].number' <<<"$out7cb")" "$pr7c" "7c. the open PR is reused, not duplicated"
 assert_eq "$(jq 'length' "$CASE_LOG")" "1" "7c. no duplicate PR was opened"
+rm -rf "$CASE_T"
+
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+# 8. a commit made after the merge is not in the merged PR: it gets a PR of its own
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+# What GitHub leaves behind after `gh pr merge --squash --delete-branch`: main holds the branch
+# tree as a new commit, the branch is gone, the PR's own ref still reaches its head.
+squash_merge_and_delete() { # <pr> <branch>
+  local o="$CASE_T/origin-alpha.git" sq
+  mark_pr_merged "$1"
+  sq="$(git -C "$o" -c user.email=t@t -c user.name=t commit-tree "refs/heads/$2^{tree}" -p refs/heads/main -m squash)"
+  git -C "$o" update-ref refs/heads/main "$sq"
+  git -C "$o" update-ref "refs/pull/$1/head" "refs/heads/$2"
+  git -C "$o" update-ref -d "refs/heads/$2"
+  git -C "$CASE_T/alpha" fetch -q --prune origin
+}
+
+setup_case
+echo "retry = 3" > "$CASE_T/alpha/retry.conf"
+run_ship 7; pr8="$(jq -r '.prs[0].number' <<<"$SHIP_OUT")"
+squash_merge_and_delete "$pr8" ticket-7
+echo "backoff = 2" >> "$CASE_T/alpha/retry.conf"
+run_ship 7; rc8=$SHIP_RC; out8="$SHIP_OUT"
+pr8b="$(jq -r '.prs[0].number' <<<"$out8")"
+assert_eq "$rc8" "0" "8. the follow-up ship exits 0"
+assert_eq "$(jq 'length' "$CASE_LOG")" "2" "8. a commit made after the merge opens its own PR"
+assert_eq "$([ "$pr8b" != "$pr8" ] && [ "$pr8b" != "null" ] && echo new || echo "$pr8b")" "new" "8. the report names the new PR"
+assert_eq "$(git -C "$CASE_T/origin-alpha.git" rev-parse refs/heads/ticket-7 2>/dev/null)" "$(git -C "$CASE_T/alpha" rev-parse HEAD)" \
+  "8. the follow-up commit is pushed"
+run_ship 7
+assert_eq "$(jq -r '.prs[0].number' <<<"$SHIP_OUT")" "$pr8b" "8. a re-run while it is open reuses it"
+squash_merge_and_delete "$pr8b" ticket-7
+run_ship 7
+assert_eq "$(jq -r '.prs | length' <<<"$SHIP_OUT")" "0" "8. a re-run with nothing new after that merge reports no PR"
+assert_eq "$(jq 'length' "$CASE_LOG")" "2" "8. ...and opens none"
+assert_eq "$(git -C "$CASE_T/origin-alpha.git" rev-parse -q --verify refs/heads/ticket-7 || echo gone)" "gone" "8. ...and pushes nothing"
+rm -rf "$CASE_T"
+
+# ── 8b. the merged head moved on GitHub (a commit this clone never saw): HEAD is its ancestor ──
+setup_case
+echo "retry = 3" > "$CASE_T/alpha/retry.conf"
+run_ship 7; pr8c="$(jq -r '.prs[0].number' <<<"$SHIP_OUT")"
+o8="$CASE_T/origin-alpha.git"
+blob8="$(printf 'retry = 4\n' | git -C "$o8" hash-object -w --stdin)"
+tree8="$(printf '100644 blob %s\tretry.conf\n' "$blob8" | git -C "$o8" mktree)"
+up8="$(git -C "$o8" -c user.email=t@t -c user.name=t commit-tree "$tree8" -p refs/heads/ticket-7 -m 'edited on GitHub')"
+git -C "$o8" update-ref refs/heads/ticket-7 "$up8"
+squash_merge_and_delete "$pr8c" ticket-7
+assert_eq "$(git -C "$CASE_T/alpha" cat-file -e "$up8" 2>/dev/null && echo present || echo absent)" "absent" "8b. the clone lacks the merged head"
+run_ship 7; rc8c=$SHIP_RC
+assert_eq "$rc8c" "0" "8b. the re-run exits 0"
+assert_eq "$(jq 'length' "$CASE_LOG")" "1" "8b. HEAD behind the merged head opens no PR"
+rm -rf "$CASE_T"
+
+# ── 8c. an old merged PR on a reused branch name stops nothing ──
+setup_case
+jq -n '[{number:5, url:"https://github.com/acme/alpha/pull/5", headRefName:"ticket-7",
+         headRefOid:"1111111111111111111111111111111111111111", state:"MERGED", mergedAt:"2026-01-01T00:00:00Z"}]' > "$CASE_LOG"
+echo "retry = 3" > "$CASE_T/alpha/retry.conf"
+run_ship 7; rc8d=$SHIP_RC; out8d="$SHIP_OUT"
+assert_eq "$rc8d" "0" "8c. ship exits 0 beside an old merged PR"
+assert_eq "$(jq 'length' "$CASE_LOG")" "2" "8c. the new work gets a new PR"
+assert_eq "$(jq -r '.prs | length' <<<"$out8d")" "1" "8c. the report names it"
+rm -rf "$CASE_T"
+
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+# 9. a new file with a space in its name ships with --add
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+setup_case
+echo "spaced" > "$CASE_T/alpha/a b.txt"
+run_ship --add "alpha/a b.txt" 7; rc9=$SHIP_RC
+assert_eq "$rc9" "0" "9. --add accepts a file name with a space"
+assert_contains "$(git -C "$CASE_T/alpha" show --stat HEAD)" "a b.txt" "9. the file is part of the commit"
 rm -rf "$CASE_T"
 
 assert_done

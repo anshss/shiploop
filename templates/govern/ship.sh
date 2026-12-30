@@ -30,8 +30,9 @@
 #
 # Idempotent: a re-run reuses an existing commit (nothing new staged), an already-pushed branch
 # (push fast-forwards or no-ops), and the repo's already-open PR on that branch instead of a duplicate.
-# A re-run against a repo whose branch already landed (a squash merge severs ancestry but not content,
-# and a merged PR carries the branch regardless) pushes nothing and opens no duplicate PR for it.
+# A re-run against a repo whose work already landed (its tree matches origin, or HEAD is the head of a
+# merged PR on the branch or an ancestor of it) pushes nothing and opens no duplicate PR for it. A
+# commit made after a merge is not in that PR, so it is pushed and gets a PR of its own.
 #
 # `.dispatch-packet.md` is NEVER staged, even via --add: it is gitignored runtime state, not source.
 # A workspace whose .gitignore predates the entry still ships: an untracked packet is skipped, never
@@ -114,6 +115,28 @@ scrub_commit_text() {
   printf '%s' "$s"
 }
 
+# The merged PR, among those on the branch, whose head already holds this HEAD (equal to it or a
+# descendant of it). A merged PR that does not hold HEAD says nothing about it: commits made after the
+# merge, or an earlier use of the same branch name. A head this clone lacks is fetched first, by sha
+# or by the PR's own ref, which outlives a deleted branch.
+merged_pr_holding_head() { # <dir> <branch_prs lines> -> PR number; rc 1 none
+  local d="$1" head num oid
+  head="$(git -C "$d" rev-parse HEAD)"
+  while IFS=$'\t' read -r num oid; do
+    [[ -n "$num" && -n "$oid" ]] || continue
+    if [[ "$head" != "$oid" ]]; then
+      git -C "$d" cat-file -e "$oid^{commit}" 2>/dev/null \
+        || git -C "$d" fetch -q origin "$oid" >/dev/null 2>&1 \
+        || git -C "$d" fetch -q origin "refs/pull/$num/head" >/dev/null 2>&1 \
+        || true
+      git -C "$d" merge-base --is-ancestor "$head" "$oid" 2>/dev/null || continue
+    fi
+    printf '%s' "$num"
+    return 0
+  done < <(awk -F'\t' '$2 == "MERGED" { print $1 "\t" $6 }' <<<"$2")
+  return 1
+}
+
 DEFAULT_TITLE="$(ticket_heading "$PRIMARY")"
 [[ -n "$DEFAULT_TITLE" ]] || DEFAULT_TITLE="resolve #$PRIMARY"
 TITLE="${OPT_TITLE:-$DEFAULT_TITLE}"
@@ -167,16 +190,19 @@ for _k in "${DIR_KEYS[@]}"; do
   _d="$(dir_path_for "$_k")"
   { [[ -d "$_d/.git" ]] || [[ -f "$_d/.git" ]]; } || continue
   _named="$(named_for_dir "$_k")"
-  while IFS= read -r _line; do
+  # -z: paths arrive raw, so a name with a space is not quoted. A rename or copy carries its source
+  # path as one extra record, which is not an entry of its own.
+  while IFS= read -r -d '' _line; do
     [[ -n "$_line" ]] || continue
     _code="${_line:0:2}"; _f="${_line:3}"
+    case "$_code" in *R*|*C*) IFS= read -r -d '' _ || true ;; esac
     [[ "$_code" == "??" ]] || continue
     [[ "$(basename "$_f")" != ".dispatch-packet.md" ]] || continue
     grep -qxF "$_f" <<<"$_named" && continue
     _label="$_k"
     if [[ "$_label" == "$ROOT_KEY" ]]; then _label="<root>"; fi
     REFUSALS+="  $_label: $_f"$'\n'
-  done < <(git -C "$_d" status --porcelain --untracked-files=all 2>/dev/null)
+  done < <(git -C "$_d" status --porcelain -z --untracked-files=all 2>/dev/null)
 done
 if [[ -n "$REFUSALS" ]]; then
   govern::die "untracked file(s) not named via --add (nothing staged, nothing committed):
@@ -235,9 +261,9 @@ for _repo in "${REPOS[@]}"; do
   # Squash-merge awareness (the landed.sh tree-compare, the same check reap.sh runs before
   # downgrading "unmerged"): a squash merge severs SHA ancestry forever, so an ahead-count
   # proves nothing about whether content landed. A branch whose tree is byte-identical to
-  # origin/$_base has nothing left to ship — push nothing, never `gh pr create` for a
+  # origin/$_base has nothing left to ship: push nothing, never `gh pr create` for a
   # no-diff branch. A branch whose tree still differs is skipped too when a MERGED PR
-  # already carries it: the content landed (possibly edited before merge) and the tree
+  # already holds HEAD: the content landed (possibly edited before merge) and the tree
   # difference is origin/$_base moving past the branch, not unlanded work.
   if govern::tree_matches_origin "$_dir" "$_base"; then
     govern::log "$_repo: HEAD tree is byte-identical to origin/$_base (content already landed, e.g. via a squash merge); skipping push and PR"
@@ -245,12 +271,14 @@ for _repo in "${REPOS[@]}"; do
   fi
   govern::require gh
   _slug="$(govern::repo_slug "$_repo")"
-  # Every PR on this repo's head branch, read once (govern::branch_prs, squash-aware state): a
-  # merged one means the content landed, an open one is reused below.
+  # Every PR on this repo's head branch, read once (govern::branch_prs, squash-aware state). Looked
+  # up per repo on this repo's own head branch, so a group spanning two sub-repos never reports one
+  # repo's PR for the other. An open one is reused; with none open, a merged one that already holds
+  # HEAD means there is nothing to ship.
   _branch_prs="$(govern::branch_prs "$_repo" "$_branch" 2>/dev/null || true)"
-  _merged="$(awk -F'\t' '$2 == "MERGED" { print $1; exit }' <<<"$_branch_prs")"
-  if [[ -n "$_merged" ]]; then
-    govern::log "$_repo: a merged PR (#$_merged) already carries $_branch; skipping push and PR"
+  _found="$(awk -F'\t' '$2 == "OPEN" { print; exit }' <<<"$_branch_prs")"
+  if [[ -z "$_found" ]] && _merged="$(merged_pr_holding_head "$_dir" "$_branch_prs")"; then
+    govern::log "$_repo: a merged PR (#$_merged) already carries HEAD on $_branch; skipping push and PR"
     continue
   fi
   _push_out="$(git -C "$_dir" push -u origin "HEAD:$_branch" 2>&1)" || govern::die "$_repo: git push failed: $(printf '%s' "$_push_out" | tail -3 | tr '\n' ' ')"
@@ -267,11 +295,8 @@ for _repo in "${REPOS[@]}"; do
 Ticket(s): $_refs."
   fi
 
-  # Looked up per repo on this repo's own head branch, so a group spanning two sub-repos never
-  # reports one repo's PR for the other. Read before the push, which only moves the head of a PR
-  # that already exists. A reused PR keeps whatever base it was opened on; merge-pr.sh refuses one
-  # whose base is not the expected branch.
-  _found="$(awk -F'\t' '$2 == "OPEN" { print; exit }' <<<"$_branch_prs")"
+  # A reused PR keeps whatever base it was opened on; merge-pr.sh refuses one whose base is not the
+  # expected branch.
   if [[ -n "$_found" ]]; then
     _pr_repo="$_repo"
     _pr_num="$(cut -f1 <<<"$_found")"

@@ -11,7 +11,7 @@
 #
 # Output (stdout), stable and grep-able:
 #   root_pm=<npm|pnpm|yarn|bun>
-#   worktree_base=</abs/path/.wt>
+#   worktree_base=</abs/path/.wt>   ($SHIPLOOP_WORKTREE_HOME/<workspace folder>.wt when that is set)
 #   org=<github-org or empty>
 #   workspace_name=<name>       the one repo's name when there is exactly one, else the folder name
 #   repo=<name>|<port>|<dev-cmd>|<visibility PUBLIC|PRIVATE|unknown>   (one per repo)
@@ -216,8 +216,11 @@ fi
 printf 'root_pm=%s\n' "$ROOT_PM"
 # Inside the workspace root (not a sibling): a worker's Read/Write/Edit there stay covered by
 # the same working-directory grant the workspace itself has, with no additionalDirectories entry
-# or trust step needed. Gitignored (templates/gitignore's `.wt/` line).
-printf 'worktree_base=%s\n' "$WORKSPACE_DIR/.wt"
+# or trust step needed. Gitignored (templates/gitignore's `.wt/` line). SHIPLOOP_WORKTREE_HOME
+# moves the default to one folder that holds every workspace's worktrees.
+WT_BASE="$WORKSPACE_DIR/.wt"
+[ -z "${SHIPLOOP_WORKTREE_HOME:-}" ] || WT_BASE="${SHIPLOOP_WORKTREE_HOME%/}/$(basename "$WORKSPACE_DIR").wt"
+printf 'worktree_base=%s\n' "$WT_BASE"
 printf 'org=%s\n' "$ORG"
 # The workspace is named after its one repo (the name the repo has on its remote, else its folder),
 # never after an outer folder that only holds it; with several repos the folder name is all there is.

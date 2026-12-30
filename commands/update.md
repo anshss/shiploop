@@ -80,10 +80,15 @@ run `/shiploop:setup` first.
 
 **Branch guard.** Root must be on its default branch (`main`), same rationale as setup.md Phase 0.5.
 
-**Dirty-tree guard.** `git status --porcelain` on harness-owned paths (`scripts`, `.githooks`,
-`governor`, `.claude/settings.json`, `.claude/commands`, `.claude/agents`, `package.json`,
-`.gitignore`, `.shiploop`) must be clean, else STOP and print the paths: the migration and the
-merge tier rewrite some of them, and the operator's review of this run is a diff.
+**Dirty-tree guard.** Every path this run can write must be clean, else STOP and print the paths:
+the migration and the merge tier rewrite them, and the operator's review of this run is a diff.
+
+```bash
+git status --porcelain -- scripts .githooks governor package.json .gitignore README.md \
+  CLAUDE.md CLAUDE-APPENDIX.md learnings.md queue/tickets.md queue/tickets-parked.md queue/focus.md \
+  .claude/settings.json .claude/settings.local.json .claude/commands .claude/agents \
+  .claude/workflows .claude/skills .claude/rules .claude/shiploop .shiploop .worktrees/.gitkeep
+```
 
 ## Phase 2: Version + drift check (no writes)
 
@@ -153,23 +158,32 @@ without the operator's call: a stale copy edited against an older release can un
 bash "$SCAFFOLD" --workspace-dir "$(pwd)" --component config-merge --yes
 ```
 
-`config-merge` refreshes the bootstrap resolver, the `.githooks` stubs and the workflows, then runs
-the merge tier. Every part is additive and idempotent: a second run is a byte-level no-op. It follows
+`config-merge` refreshes the bootstrap resolver, the `.githooks` stubs, the workflows, shipped
+skills and (thin) rule copies, then runs the merge tier. Every part is additive and idempotent: a second run is a byte-level no-op. It follows
 the workspace's install profile (`SHIPLOOP_PROFILE` in `workspace.sh`; none written = full) and never
 writes or changes that line.
 
 | Component | Converges | Never does |
 |---|---|---|
 | `bootstrap` | `scripts/lib/hub-resolve.sh` to the plugin's copy | anything else under `scripts/` |
-| `githooks` | the three `.githooks` stubs; `core.hooksPath` | overwrite a full (copied) hook: that is the migration's job |
-| `workflows` | `.claude/workflows/*.js`, `.claude/skills/<name>/SKILL.md` | |
-| `rules` | thin only: `.claude/rules/shiploop-*.md`, the path-scoped rule packs, kept identical to the plugin's | touch any other rule file |
+| `githooks` | the three `.githooks` stubs, an edited stub parked first; `core.hooksPath` | overwrite a full (copied) hook: that is the migration's job |
+| `workflows` | `.claude/workflows/*.js`, `.claude/skills/<name>/SKILL.md`, an edited copy parked first | |
+| `rules` | thin only: `.claude/rules/shiploop-*.md`, the path-scoped rule packs, kept identical to the plugin's, an edited copy parked first | touch any other rule file |
 | `seeds` | fills an absent seed (the profile's CLAUDE.md, rendered with the repo names; the appendix in full only); upgrades one that is **byte-identical to a version shiploop shipped** (`templates/lib/seed-hashes.txt`) | modify a seed with even one byte of local content |
 | `readme` | writes `README.md` when absent | overwrite an existing README |
 | `gitignore` | writes `.gitignore` when absent; otherwise names the template patterns it lacks | append to or reorder an existing `.gitignore`: a pattern it lacks may have been removed on purpose |
 | `package-json-merge` | adds harness script keys this `package.json` lacks, plus `dev:<repo>` per sub-repo | overwrite a key you defined, remove a key, reorder yours |
 | `workspace-sh-merge` | appends `GOVERN_*` knobs added to the hub seed since you scaffolded, with their doc comments | touch an existing knob, your values, or the identity fields |
 | `settings-merge` | adds the env keys and the worktree-base grant `settings.json` lacks; registers each hook declared in `scripts/hooks/` (one entry each, through `$CLAUDE_PROJECT_DIR`) and removes a registry entry whose file is gone | write or touch a hook entry it did not register |
+
+**Edits are parked, not lost.** A stub, workflow, shipped skill or rule copy that differs from the
+plugin's is first copied to `.shiploop/overrides-pending/<path>`, with its diff in
+`<path>.diff`, then replaced. No list of earlier shipped versions exists for these files, so an
+unedited copy from an older release is parked too: read the diff to tell them apart. These are not
+script overrides, so never move one to `.shiploop/overrides/`. To keep a local change, put it in a
+file of the workspace's own (a workflow or skill under another name, a separate rule file, a hook in
+`scripts/hooks/`), then delete the parked copy and its diff. If a different copy is already parked
+at that path, the installed file is left as it is and named.
 
 The seed rule is the load-bearing one: a real workspace's `CLAUDE.md` accumulates every promoted
 lesson, so an upgrade is gated on a sha256 hit against `seed-hashes.txt`. Byte-identity is the
@@ -228,7 +242,7 @@ write the pre-run value back into `scripts/lib/.harness-version` and say so.
 Hub:         $HUB_V   ($HUB)
 Stamp:       $STAMP_V → $HUB_V
 Migration:   done this run (N deleted, M parked, K settings hooks, J npm keys, H helpers) | already done | not needed
-Parked:      <each .shiploop/overrides-pending/<path> with its diff summary>, or "none"
+Parked:      <each .shiploop/overrides-pending/<path> with its diff summary, migration and config merge>, or "none"
 Config:
   resolver       refreshed | in-sync
   .githooks      3 stubs | in-sync
@@ -241,9 +255,21 @@ Tests:       <runner> before P pass / after Q pass, green->red: <names or "none"
 Preserved:   every operator-defined package.json script, every existing workspace.sh knob value,
              every hook entry of the workspace's own, every seed carrying local edits
 Verifiers:   doctor ok · bash -n ok
-Next:        review the diff, commit it explicitly:
-             git add -A scripts .githooks governor package.json .claude .shiploop .gitignore
-             git commit -m "chore(harness): converge to shiploop v$HUB_V"
+Next:        review the diff, commit it explicitly (the commands below)
+```
+
+The commit adds only paths that exist (or that git still tracks, so a removal is staged):
+
+```bash
+for p in scripts .githooks governor package.json .gitignore README.md CLAUDE.md CLAUDE-APPENDIX.md \
+  learnings.md queue/tickets.md queue/tickets-parked.md queue/focus.md .claude/settings.json \
+  .claude/settings.local.json .claude/commands .claude/agents .claude/workflows .claude/skills \
+  .claude/rules .claude/shiploop .shiploop .worktrees/.gitkeep; do
+  if [ -n "$(git ls-files -- "$p")" ] || { [ -e "$p" ] && ! git check-ignore -q "$p"; }; then
+    git add -A -- "$p"
+  fi
+done
+git commit -m "chore(harness): converge to shiploop v$HUB_V"
 ```
 Stop. Do not push, do not commit: the operator reviews the diff and commits.
 
@@ -252,7 +278,8 @@ Stop. Do not push, do not commit: the operator reviews the diff and commits.
   once done, and every merge-tier component is a byte-level no-op on a second run.
 - **`workspace.sh` values preserved.** Existing knobs are never rewritten; only absent ones are
   appended. The migration only strips a helper that is byte-identical to a shipped version.
-- **Operator content is never lost.** An edited copy is parked with its diff, never deleted; no
+- **Operator content is never lost.** An edited copy (script, stub, workflow, shipped skill, rule
+  copy) is parked with its diff, never deleted; no
   `package.json` key you defined is overwritten; no hook entry of yours is touched; no seed carrying
   local edits is modified.
 - **No network required.** Runs against the local hub clone or plugin install.
