@@ -1,5 +1,57 @@
 # Changelog
 
+## 1.20.86 - 2026-12-30
+
+**After updating**
+
+- Run `/shiploop:update` in each workspace. It moves this machine's worktree and linked-repo paths from `.claude/settings.json` to the untracked `.claude/settings.local.json`, adds missing runtime lines to `.gitignore`, and reinstalls the attribution hook, whose comment changed (doctor calls the old copies stale until then).
+- If your repo has `eval/labs/select.js`, set `GOVERN_POST_MERGE_SELECT=eval/labs/select.js` in `workspace.sh`. The file is no longer found on its own, and without the setting the full check runs.
+- `GOVERN_POST_MERGE_CMD` now needs git 2.38 or newer.
+
+### Added
+
+- **Priorities that last.** `queue/focus.md` keeps lasting leanings beside the current focus, and a session that is already open hears about a change on its next message. `npm run govern:focus` shows the focus, the leanings and the picks behind them. A guessed leaning is saved only after you say yes. `govern:dispatch` records each pick (`--over`, `--why`, `--suggested`), and `govern:status` shows the focus area.
+- **Partly finished tickets stay open.** A ticket whose worker graded a Done-when clause "not met" stays in the queue with only those clauses. `npm run govern:resolve -- <N> --accept-unmet` closes it anyway.
+- Dispatch skips a ticket whose worker was active in the last 45 minutes. `--again` dispatches it anyway. Starting a worker also says when another one is already on the ticket, or when its packet could not be prepared.
+- A hook that crashes is recorded in `governor/hook-errors.log`, and `npm run doctor` reports it.
+- `npm run worktree:rm -- --landed <name>` removes a finished worktree only if nothing in it would be lost, and names everything that keeps it.
+- `SHIPLOOP_WORKTREE_HOME` puts every workspace's worktrees under one folder.
+- `git config shiploop.hooks false` in a repo leaves shiploop's two git hooks out of it, everywhere.
+- `land-resolution.sh` takes `--keep-unmet` and `--new-tickets-only`.
+
+### Changed
+
+- **Setup asks one question.** It works out the rest from your repo, shows it in one summary, and applies any change you type. Who uses the project, how changes reach main and how it is tested go into a "This project" section of `CLAUDE.md`, which later updates keep. The autonomy rung is picked with `--autonomy`, and doctor shows it. On `auto`, those notes tell a session to push finished, tested work without asking first. A repo with no remote or no port works. New workspaces start with working rules for deciding, following up and checking results.
+- **Resolving checks everything before it merges anything.** If one PR of a multi-repo ticket is red, none of its PRs merge. If a merge fails partway, resolve lists what merged and what did not, and running it again picks up from there. `GOVERN_POST_MERGE_CMD` runs before the merge, on main plus the PR, and a recorded pass no longer expires by default (`GOVERN_POST_MERGE_CACHE_TTL` is 0).
+- A ticket that needs a prod migration is refused before its code merges. Apply the migration, then re-run with `--migration-applied`.
+- Filing, editing, resolving or landing a ticket is refused with exit 18 when the workspace is not on `main`. It used to push that branch to main. From inside a worktree, these commands work on the main checkout.
+- A failed or parked worker report is recorded, so a ticket that fails twice in a row stops being dispatched until you look at it or override the limit.
+- `npm run dev` starts repos with no port configured, and exits 1 when nothing started. `npm run sync` exits 1 when a fetch fails, skips repos with no remote, and reports a branch it could not delete.
+- Approving externalization files only the tickets the question listed. `--approve` takes ticket ids.
+- `/shiploop:compress` audits the worktree that holds the change, refuses an untouched folder, and also checks short rules and rules directly under a heading.
+- Releases are refused unless CI is green on the commit being released (`--no-ci-check` overrides), and main and the tag are pushed together or not at all.
+- New workspaces' operator preferences forbid testing on production data. An existing workspace keeps its `governor/preferences.md` and `governor/escalations.md`, so it does not get the new text.
+
+### Fixed
+
+- **Work is no longer lost.** Landing a ticket keeps a worktree that still holds uncommitted files or unpushed commits. `worktree:rm`, `--sweep` and `worktree:reap` keep a branch with commits you have not pushed or landed. `/shiploop:push` ports in a worktree of its own and never touches your hub clone's checkout. `/shiploop:update` parks your edits to git hook stubs, workflows, shipped skills and rule copies in `.shiploop/overrides-pending/` with a diff (an unedited copy from an older release is parked too). Setup adds to an existing `package.json`, `settings.json`, `.gitignore`, `CLAUDE.md` or pre-commit hook and never replaces it.
+- A commit made after your PR was merged gets a PR of its own instead of being silently left unpushed, and `govern:ship --add` accepts file names with spaces.
+- A commit that git refuses is reported as a failure with exit 19, not as a filed or landed ticket. A malformed follow-up ticket in a worker's report is refused before the queue is touched.
+- Every worker and subagent gets each rule the first time it touches a matching file, not only the first one in the session, and the session gets the rules again after a compaction. A commit message that mentions a command no longer triggers that command's rules, and a command inside `$(...)` or after a here-document now does.
+- Ending a session no longer kills a browser or test run connected to your dev server, a server another open session is using, or anything at all on `/clear`.
+- The end-of-turn ticket check finishes within its time limit on large ticket files, no longer goes to the network, counts only commands that ran, and works under macOS's own bash 3.2.
+- Files added to the plugin show up in workspaces that use overrides without clearing the temp folder, and a permission rule that names a hook file no longer switches that hook off.
+- In a group, a parked or failed ticket keeps its worktree, notes and records, and its history is written under its own number. `govern:spend` counts a worker shared by several tickets once, and shows work done in the session itself as "time on the session".
+- Making room for a lesson in `CLAUDE.md` removes one paragraph or bullet, never a whole section.
+- `file-ticket.sh` and `ticket-set.sh` stop waiting on an input that never sends anything.
+- A verification command interrupted by a signal reports a failure with its output. Saved validation records are no longer shown as current when their commit is not in the checked-out history. Recording a validation with an environment and no commit sha no longer fails on macOS.
+- `/shiploop:push` compares your overrides with the published hub, never overwrites a port you finished by hand, and catches workspace names next to an underscore or in a commit message.
+- Stuck-worker alerts past the rate limit are listed by name in one line instead of being dropped.
+- A repo with no CI is remembered, so later PRs on it no longer wait to confirm that again.
+- `worktree:reap -- --yes --strip` works when there is nothing to reap, never deletes a build folder that holds tracked files, and stops if a process has entered the worktree.
+- `govern:trim --apply` keeps a rule's indented exceptions and examples with it. Saved verdicts for those blocks are asked again once.
+- New workspaces get seed files that only mention files and commands they have, and doctor no longer asks you to install dependencies for a repo that declares none.
+
 ## 1.20.85 - 2026-12-22
 
 ### Fixed
