@@ -27,10 +27,14 @@
 #                                          origin/main, 1 still there, 2 unknown
 #   govern::record_open_prs <N>            the ticket's open PRs on its own head branches, for a report
 #                                          that names none: "repo<TAB>number<TAB>url" lines
-#   govern::record_pr_landed <dir> <repo> <N>
+#   govern::record_pr_landed <dir> <repo> <N> [commit]
 #                                          rc 0 when the record's PR for <repo> MERGED with the head
-#                                          <dir> holds, so <dir>'s commits landed whatever git
-#                                          ancestry says after a squash
+#                                          <dir> holds (or with <commit>), so those commits landed
+#                                          whatever git ancestry says after a squash
+#   govern::worktree_branch_unsaved <repo-dir> <repo> <name> [checkout]
+#                                          rc 0 when deleting local branch <name> would lose commits:
+#                                          prints how many are neither pushed nor landed ("?" when git
+#                                          cannot say); rc 1 nothing to lose
 
 GOVERN_FACTS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GOVERN_FACTS_WS_ROOT="${GOVERN_WS_ROOT:-$(cd "$GOVERN_FACTS_LIB_DIR/../../.." && pwd)}"
@@ -301,10 +305,10 @@ govern::record_open_prs() { # <N>
   return 0
 }
 
-govern::record_pr_landed() { # <dir> <repo> <N> -> rc 0 landed
+govern::record_pr_landed() { # <dir> <repo> <N> [commit, default HEAD] -> rc 0 landed
   local dir="$1" repo="$2" n="$3" rec head num
   rec="$(govern::ticket_record "$n")" || return 1
-  head="$(git -C "$dir" rev-parse -q --verify HEAD 2>/dev/null || true)"
+  head="$(git -C "$dir" rev-parse -q --verify "${4:-HEAD}^{commit}" 2>/dev/null || true)"
   [[ -n "$head" ]] || return 1
   while IFS= read -r num; do
     [[ -n "$num" ]] || continue
@@ -312,4 +316,34 @@ govern::record_pr_landed() { # <dir> <repo> <N> -> rc 0 landed
     govern::pr_head_is "$repo" "$num" "$head" >/dev/null 2>&1 && return 0
   done < <(jq -r --arg r "$repo" '(.prs // [])[] | select(.repo == $r) | .number' <<<"$rec" 2>/dev/null || true)
   return 1
+}
+
+# Removing a worktree also deletes the local branch named after it, and that branch can hold commits
+# the worktree's own HEAD does not (the checkout moved to another branch, or its folder is gone). A
+# commit is safe when a remote-tracking ref or local main holds it, or when the ticket's PR merged
+# carrying the branch tip. What <checkout>'s HEAD reaches is left out: the caller judges HEAD itself.
+govern::worktree_branch_unsaved() { # <repo-dir> <repo> <name> [checkout] -> rc 0 (count) | 1
+  local src="$1" repo="$2" name="$3" checkout="${4:-}" tip head n t
+  local -a keep
+  [[ -e "$src/.git" ]] || return 1
+  tip="$(git -C "$src" rev-parse -q --verify "refs/heads/$name" 2>/dev/null || true)"
+  [[ -n "$tip" ]] || return 1
+  keep=(--remotes)
+  if [[ "$name" != main ]] && git -C "$src" rev-parse -q --verify refs/heads/main >/dev/null 2>&1; then
+    keep+=(refs/heads/main)
+  elif [[ -z "$(git -C "$src" for-each-ref --count=1 refs/remotes 2>/dev/null)" ]]; then
+    # No remote and no main: the branch the main checkout sits on is the only base there is.
+    keep+=(HEAD)
+  fi
+  if [[ -n "$checkout" && -e "$checkout/.git" ]]; then
+    head="$(git -C "$checkout" rev-parse -q --verify HEAD 2>/dev/null || true)"
+    [[ -z "$head" ]] || keep+=("$head")
+  fi
+  n="$(git -C "$src" rev-list --count "$tip" --not "${keep[@]}" 2>/dev/null || true)"
+  [[ "$n" != 0 ]] || return 1
+  for t in $(govern::worktree_tickets "$name" 2>/dev/null || true); do
+    if govern::record_pr_landed "$src" "$repo" "$t" "$tip"; then return 1; fi
+  done
+  printf '%s\n' "${n:-?}"
+  return 0
 }
