@@ -15,7 +15,8 @@
 #   govern::pr_base_is <repo> <pr> <br>    rc 0 base matches, 1 differs (prints the PR's base), 2
 #                                          unverifiable
 #   govern::branch_prs <repo> <branch>     every PR whose head is <branch>, one
-#                                          "number<TAB>state<TAB>url<TAB>mergedAt<TAB>base" line each
+#                                          "number<TAB>state<TAB>url<TAB>mergedAt<TAB>base<TAB>head"
+#                                          line each (head = the PR's head commit)
 #   govern::ci_state <repo> <pr>           one CI snapshot: green | red | pending | refused | empty |
 #                                          error (await-ci.sh owns polling)
 #   govern::worktree_busy <path>           rc 0 when a process has its cwd inside, one "pid comm" line
@@ -130,18 +131,18 @@ govern::pr_base_is() { # <repo> <pr> <branch> -> rc 0 match, 1 mismatch (prints 
 
 # Every state at once (one query), so a caller filtering for open, merged or any never needs a second
 # call shape. state is normalized the same way pr_state normalizes it. rc 1 when gh gave no array.
-govern::branch_prs() { # <repo> <branch> -> "number\tstate\turl\tmergedAt\tbase" lines
+govern::branch_prs() { # <repo> <branch> -> "number\tstate\turl\tmergedAt\tbase\thead" lines
   local slug out
   command -v gh >/dev/null 2>&1 || return 1
   slug="$(govern::_facts_slug "$1")"
   [[ -n "$slug" && -n "${2:-}" ]] || return 1
   out="$(govern::_facts_gh pr list --repo "$slug" --head "$2" --state all --limit 20 \
-    --json number,state,url,mergedAt,baseRefName,headRefName 2>/dev/null || true)"
+    --json number,state,url,mergedAt,baseRefName,headRefName,headRefOid 2>/dev/null || true)"
   jq -e 'type == "array"' >/dev/null 2>&1 <<<"$out" || return 1
   jq -r --arg b "$2" '.[] | select((.headRefName // $b) == $b)
     | [ (.number | tostring),
         ('"$GOVERN_PR_STATE_JQ"'),
-        (.url // ""), (.mergedAt // ""), (.baseRefName // "") ] | @tsv' <<<"$out" 2>/dev/null || true
+        (.url // ""), (.mergedAt // ""), (.baseRefName // ""), (.headRefOid // "") ] | @tsv' <<<"$out" 2>/dev/null || true
   return 0
 }
 

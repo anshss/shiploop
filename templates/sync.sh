@@ -84,6 +84,9 @@ run_live() { # <repo> <dir>
 pending_mark()  { declare -F wsp_pending_sync_mark  >/dev/null 2>&1 && wsp_pending_sync_mark "$@"; return 0; }
 pending_clear() { declare -F wsp_pending_sync_clear >/dev/null 2>&1 && wsp_pending_sync_clear "$@"; return 0; }
 
+# Set by a fetch that failed: the other repos still sync, then the run exits 1.
+FETCH_FAILED=0
+
 sync_repo() {
   local sub="$1"
   local dir="$ROOT/$sub"
@@ -95,6 +98,11 @@ sync_repo() {
   fi
 
   cd "$dir" || { fail "cd $dir failed"; return; }
+
+  if ! git remote get-url origin >/dev/null 2>&1; then
+    dim "no origin remote: nothing to sync, skipped"
+    return
+  fi
 
   # 1. dirty check — never touch dirty trees
   local dirty
@@ -108,7 +116,7 @@ sync_repo() {
   repair_duplicate_upstream
 
   # 3. fetch + prune
-  git fetch --prune origin >/dev/null 2>&1 || { fail "fetch failed"; return; }
+  git fetch --prune origin >/dev/null 2>&1 || { fail "fetch failed"; FETCH_FAILED=1; return; }
   ok "fetched + pruned"
 
   local current
@@ -179,8 +187,12 @@ sync_repo() {
     fi
     # Check if it's merged into origin/main
     if git merge-base --is-ancestor "$b" origin/main 2>/dev/null; then
-      git branch -D "$b" >/dev/null 2>&1
-      ok "deleted merged branch $b"
+      local refusal
+      if refusal="$(git branch -D "$b" 2>&1)"; then
+        ok "deleted merged branch $b"
+      else
+        warn "could not delete merged branch $b: $refusal"
+      fi
     else
       dim "$b has [gone] upstream but isn't merged into origin/main — leaving alone"
     fi
@@ -207,6 +219,7 @@ push_dirty_root() {
   [ "$(git branch --show-current)" = "main" ] || return 0
   if ! git fetch --quiet origin main >/dev/null 2>&1; then
     warn "root fetch failed: not pushing"
+    FETCH_FAILED=1
     return 0
   fi
   local behind ahead
@@ -241,6 +254,13 @@ sync_root() {
   fi
   repair_duplicate_upstream
 
+  # preflight-main.sh and the pull below both carry on quietly when origin cannot be reached.
+  if git remote get-url origin >/dev/null 2>&1 && ! git fetch --prune origin >/dev/null 2>&1; then
+    fail "root fetch failed"
+    FETCH_FAILED=1
+    return
+  fi
+
   # The governor's own run-start reconcile, now reachable outside the dispatch path:
   # fetch + ff/push/rebase+push, and self-heals known governor runtime artifacts a
   # crashed run left dirty. Reuses
@@ -273,7 +293,7 @@ sync_root() {
 
 SYNC_HALT=0
 sync_root
-for sub in "${REPOS[@]}"; do
+for sub in ${REPOS[@]+"${REPOS[@]}"}; do
   sync_repo "$sub"
 done
 
@@ -284,3 +304,8 @@ if [ "${SYNC_HALT:-0}" = "1" ]; then
   fail "sync halted: reconcile root main manually (see above), then re-run"
   exit 2
 fi
+if [ "$FETCH_FAILED" = "1" ]; then
+  fail "sync incomplete: a fetch failed (see above)"
+  exit 1
+fi
+exit 0

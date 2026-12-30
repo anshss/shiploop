@@ -127,6 +127,14 @@ out="$( cd "$W" && echo '{}' | CLAUDE_PROJECT_DIR="$W" SHIPLOOP_PLUGIN_ROOT="$HU
   bash scripts/lib/hub-resolve.sh --hook scripts/hooks/../lib/workspace.sh 2>&1 )"; rc=$?
 assert_eq "$rc:$out" "0:" "3. a path leaving scripts/hooks/ is never run"
 
+# ── 3b. a workspace hook that crashes is logged ──
+printf '#!/usr/bin/env bash\n# event: UserPromptSubmit\necho boom >&2\nexit 5\n' > "$W/scripts/hooks/crash.sh"
+( cd "$W" && echo '{}' | CLAUDE_PROJECT_DIR="$W" SHIPLOOP_PLUGIN_ROOT="$HUB" \
+  bash scripts/lib/hub-resolve.sh --hook scripts/hooks/crash.sh >/dev/null 2>&1 ); rc=$?
+assert_eq "$rc" "5" "3b. its exit code passes through"
+assert_eq "$(cut -f2-4 "$W/governor/hook-errors.log" 2>/dev/null)" "scripts/hooks/crash.sh	5	boom" "3b. and it writes one line"
+rm -f "$W/scripts/hooks/crash.sh" "$W/governor/hook-errors.log"
+
 # ── 4. header changes and deletion ──
 sed 's/^# matcher: Agent|Task$/# matcher: Agent/' "$W/scripts/hooks/agent-gate.sh" > "$ROOT/ag" && mv "$ROOT/ag" "$W/scripts/hooks/agent-gate.sh"
 rm -f "$W/scripts/hooks/prompt-note.sh"
