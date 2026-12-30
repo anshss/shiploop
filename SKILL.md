@@ -207,7 +207,7 @@ Dispatch requires a live session: a worker is a subagent, not a separate process
 headless or unattended path.
 
 **Autonomy is a ladder — observe → pr-only → auto**, set by `GOVERN_AUTONOMY` in
-`scripts/lib/workspace.sh`. A new workspace starts on **pr-only**: workers open normal PRs but
+`scripts/lib/workspace.sh`. A new workspace starts on **pr-only** (setup writes another rung only when the operator says so): workers open normal PRs but
 `resolve-ticket.sh` never merges them. In **observe**, workers push a `ticket-<N>` branch but open
 the PR as **draft**. **auto** needs both `GOVERN_AUTONOMY=auto` (global rung) *and* the repo listed
 in `GOVERN_MERGE_REPOS` (per-repo allowlist, empty by default), only then does that repo's tickets
@@ -345,8 +345,8 @@ Invoke **`/shiploop:setup`**. Detects the mode (`wrap.sh --detect`), idempotent:
   tracked) so a session opened in the repo gets one SessionStart line naming the workspace. Every
   script joins `$ROOT/<repo>` through the link, so worktrees are linked worktrees of the real repo
   and PRs go to its own remote. Claude Code resolves the link before its working-directory check, so
-  `.claude/settings.json` grants the repo's physical path in `permissions.additionalDirectories`
-  (applied once the workspace folder is trusted). Rollback removes only the workspace folder and
+  the untracked `.claude/settings.local.json` grants the repo's physical path in
+  `permissions.additionalDirectories` (applied once the workspace folder is trusted). Rollback removes only the workspace folder and
   the pointer.
 - **Inside an existing repo (wrap, when picked):** the folder stays where it is and becomes the
   workspace root; the repo's contents move into a `<name>/` subfolder under it, so the `cd` path is
@@ -354,13 +354,13 @@ Invoke **`/shiploop:setup`**. Detects the mode (`wrap.sh --detect`), idempotent:
   rename-only move → byte-identical verify → scaffold with the repo pre-registered → final verify,
   with a `trap` rollback and a manifest-based `.wrap-undo.sh` written first and removed only once
   verified.
-- **Fresh folder:** detects sub-repos (`.git/` folders), ports, dev commands; asks the root PM; writes
+- **Fresh folder:** detects sub-repos (`.git/` folders), ports, dev commands and the root PM, shows them with what it learned about the project, and asks one question; writes
   `package.json` (every harness key runs through the resolver; `test:<repo>` runs a repo's detected
   test command and, with one repo, `test` runs it, each added only when absent), `.gitignore`, `scripts/lib/workspace.sh` (with
   `SHIPLOOP_PROFILE="thin"`, or `full` when chosen), the bootstrap `scripts/lib/hub-resolve.sh`,
   one-line `.githooks` stubs, seeds `queue/tickets.md`/`learnings.md`/`CLAUDE.md` (rendered with the
   repo's name and its detected dev, test and run commands; the workspace takes the name of its one
-  repo), the native path rules in thin; writes `.claude/settings.json` (env and worktree keys, no
+  repo), the native path rules in thin; writes `.claude/settings.json` (env keys; this machine's paths go to the untracked `.claude/settings.local.json`; no
   hook entries); optionally installs + runs doctor. No mechanism file is copied: the plugin serves them.
 - **Existing meta-repo (bump):** `/shiploop:update` converges the seeds and config, and once retires
   the copied mechanism files an older scaffold installed (`templates/migration/migrate.sh`: unedited

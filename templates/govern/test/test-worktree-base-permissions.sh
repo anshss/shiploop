@@ -8,13 +8,15 @@
 # Contract:
 #   1. No --worktree-base flag -> the default is $WORKSPACE_DIR/.wt (inside the root), and it's in
 #      .gitignore.
-#   2. Inside-root base: settings.json carries NO permissions.additionalDirectories, but DOES carry
-#      claudeMdExcludes for the worktree's own on-disk duplicate of the root CLAUDE.md.
-#   3. Outside-root base (fresh scaffold): settings.json gets BOTH additionalDirectories and
-#      claudeMdExcludes.
+#   2. Every entry holding this machine's absolute path goes to the untracked
+#      .claude/settings.local.json, never to the tracked settings.json. Inside-root base: NO
+#      permissions.additionalDirectories, but claudeMdExcludes for the worktree's own on-disk duplicate
+#      of the root CLAUDE.md. The file is gitignored.
+#   3. Outside-root base (fresh scaffold): BOTH additionalDirectories and claudeMdExcludes.
 #   4. settings-merge (the /shiploop:update path -- no --worktree-base flag is ever passed) reads
-#      the base back out of the workspace's OWN scripts/lib/workspace.sh, merges the grant without
-#      touching a pre-existing unrelated entry, and is idempotent on a second run.
+#      the base back out of the workspace's OWN scripts/lib/workspace.sh, moves the entries an older
+#      scaffold left in settings.json when they are exactly that base, leaves every other entry of
+#      both files, and is idempotent on a second run.
 #   5. doctor.sh: an inside-root base prints no trust line at all; an outside-root base reports
 #      trusted / not-yet-trusted / unknown from ~/.claude.json's hasTrustDialogAccepted, correctly
 #      telling an explicit `false` apart from the key being absent altogether.
@@ -45,9 +47,11 @@ assert_contains "$(cat "$W1/scripts/lib/workspace.sh")" "WORKTREE_BASE=\"\${WORK
 assert_contains "$(cat "$W1/.gitignore")" ".wt/" "1. .gitignore carries .wt/"
 
 # ── 2. inside-root base: no additionalDirectories, but claudeMdExcludes IS written ─────────────
-assert_eq "$(jq -r '.permissions.additionalDirectories // "none"' "$W1/.claude/settings.json")" "none" \
+assert_eq "$(jq -r '.permissions.additionalDirectories // "none"' "$W1/.claude/settings.local.json")" "none" \
   "2. inside-root base gets no additionalDirectories entry"
-assert_contains "$(jq -r '.claudeMdExcludes[]?' "$W1/.claude/settings.json")" "$W1/.wt/*/CLAUDE.md" \
+assert_not_contains "$(cat "$W1/.claude/settings.json")" "$W1" "2. the tracked settings.json holds no path of this machine"
+assert_eq "$(grep -cFx '.claude/settings.local.json' "$W1/.gitignore")" "1" "2. the local settings file is gitignored"
+assert_contains "$(jq -r '.claudeMdExcludes[]?' "$W1/.claude/settings.local.json")" "$W1/.wt/*/CLAUDE.md" \
   "2. claudeMdExcludes covers the worktree's own duplicate root CLAUDE.md"
 
 # ── 3. outside-root base (fresh scaffold): additionalDirectories + claudeMdExcludes ────────────
@@ -58,18 +62,21 @@ bash "$SCAFFOLD" --workspace-dir "$W2" --templates "$TEMPLATES" \
   --worktree-base "$EXT" --component all --yes >/tmp/wtb-w2.log 2>&1
 rc=$?
 assert_eq "$rc" "0" "3. fresh scaffold with an explicit outside --worktree-base exits 0"
-assert_contains "$(jq -r '.permissions.additionalDirectories[]?' "$W2/.claude/settings.json")" "$EXT" \
+assert_not_contains "$(cat "$W2/.claude/settings.json")" "$EXT" "3. the tracked settings.json does not name the outside base"
+assert_contains "$(jq -r '.permissions.additionalDirectories[]?' "$W2/.claude/settings.local.json")" "$EXT" \
   "3. outside base gets an additionalDirectories entry"
-assert_contains "$(jq -r '.claudeMdExcludes[]?' "$W2/.claude/settings.json")" "$EXT/*/CLAUDE.md" \
+assert_contains "$(jq -r '.claudeMdExcludes[]?' "$W2/.claude/settings.local.json")" "$EXT/*/CLAUDE.md" \
   "3. and a claudeMdExcludes entry for its own duplicate CLAUDE.md"
 
 # ── 4. settings-merge (the /shiploop:update path) reads the base from workspace.sh, preserves a
 # pre-existing unrelated entry, and is idempotent ──────────────────────────────────────────────
 W3="$ROOT/ws3"; mkdir -p "$W3/.claude"
-cat > "$W3/.claude/settings.json" <<'JSON'
-{ "hooks": {}, "permissions": { "additionalDirectories": ["/some/other/dir"] }, "claudeMdExcludes": ["/some/other/CLAUDE.md"] }
-JSON
 EXT2="$ROOT/external2.wt"
+cat > "$W3/.claude/settings.json" <<JSON
+{ "hooks": {}, "permissions": { "additionalDirectories": ["/some/other/dir", "$EXT2", "$EXT2/deeper"], "allow": ["Bash(ls)"] },
+  "claudeMdExcludes": ["$EXT2/*/CLAUDE.md", "/some/other/CLAUDE.md"] }
+JSON
+printf '{ "permissions": { "allow": ["Bash(pwd)"], "additionalDirectories": ["/mine/only"] } }\n' > "$W3/.claude/settings.local.json"
 bash "$SCAFFOLD" --workspace-dir "$W3" --templates "$TEMPLATES" \
   --pm npm --org testorg --repos "alpha::echo alpha" --merge-allowlist "" \
   --worktree-base "$EXT2" --component workspace-sh --yes >/tmp/wtb-w3.log 2>&1
@@ -78,16 +85,19 @@ bash "$SCAFFOLD" --workspace-dir "$W3" --templates "$TEMPLATES" --pm npm --compo
   >/tmp/wtb-w3b.log 2>&1
 rc=$?
 assert_eq "$rc" "0" "4. settings-merge with no --worktree-base flag exits 0"
-assert_contains "$(jq -r '.permissions.additionalDirectories[]?' "$W3/.claude/settings.json")" "/some/other/dir" \
-  "4. a pre-existing additionalDirectories entry survives"
-assert_contains "$(jq -r '.permissions.additionalDirectories[]?' "$W3/.claude/settings.json")" "$EXT2" \
-  "4. and the base already recorded in the workspace's OWN workspace.sh is added, though --worktree-base was never passed"
-assert_contains "$(jq -r '.claudeMdExcludes[]?' "$W3/.claude/settings.json")" "/some/other/CLAUDE.md" \
-  "4. a pre-existing claudeMdExcludes entry survives"
-before="$(cat "$W3/.claude/settings.json")"
+assert_eq "$(jq -c '.permissions' "$W3/.claude/settings.json")" \
+  "{\"additionalDirectories\":[\"/some/other/dir\",\"$EXT2/deeper\"],\"allow\":[\"Bash(ls)\"]}" \
+  "4. only the entry that is exactly the worktree base leaves settings.json"
+assert_eq "$(jq -c '.claudeMdExcludes' "$W3/.claude/settings.json")" '["/some/other/CLAUDE.md"]' \
+  "4. a pre-existing claudeMdExcludes entry survives, shiploop's own leaves"
+assert_eq "$(jq -c '.permissions' "$W3/.claude/settings.local.json")" \
+  "{\"allow\":[\"Bash(pwd)\"],\"additionalDirectories\":[\"/mine/only\",\"$EXT2\"]}" \
+  "4. the base recorded in the workspace's OWN workspace.sh joins the local file, whose own entries stay"
+assert_eq "$(jq -c '.claudeMdExcludes' "$W3/.claude/settings.local.json")" "[\"$EXT2/*/CLAUDE.md\"]" "4. ... and so does its exclude"
+before="$(cat "$W3/.claude/settings.json" "$W3/.claude/settings.local.json")"
 bash "$SCAFFOLD" --workspace-dir "$W3" --templates "$TEMPLATES" --pm npm --component settings-merge \
   >/dev/null 2>&1
-after="$(cat "$W3/.claude/settings.json")"
+after="$(cat "$W3/.claude/settings.json" "$W3/.claude/settings.local.json")"
 assert_eq "$after" "$before" "4. re-running settings-merge is idempotent (no duplicate entries)"
 
 # ── 5. doctor.sh trust line ──────────────────────────────────────────────────────────────────

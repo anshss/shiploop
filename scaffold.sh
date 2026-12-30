@@ -13,7 +13,8 @@
 #     --repos "api:3080:npm run dev,console:3000:pnpm dev,site::" \
 #     --merge-allowlist "api" \
 #     --worktree-base '$HOME/code/workspace.wt' \
-#     [--profile thin|full] [--name <workspace-name>] \
+#     [--profile thin|full] [--name <workspace-name>] [--autonomy observe|pr-only|auto] \
+#     [--project-file <file>] [--no-claude-section] \
 #     --git-init \
 #     --verify \
 #     --yes
@@ -23,6 +24,13 @@
 # workspace.sh already names (none named = full), so a refresh never changes it. --name names the
 # workspace (package.json, README, CLAUDE.md); the default is the one repo's name when there is
 # exactly one, else the folder name.
+#
+# --org may be empty or left out: a repo with no remote has none, and everything but opening a PR
+# works without it. --autonomy is the trust-ladder rung written into workspace.sh (default pr-only;
+# a rewrite of an existing workspace.sh keeps the org and rung it already has unless a flag says
+# otherwise). --project-file holds the "This project" text, put between the two marker comments of
+# the root CLAUDE.md when nothing is there yet. A folder that already has a CLAUDE.md of its own gets
+# a shiploop section at its end, between the same markers; --no-claude-section leaves the file alone.
 #
 # Usage (refresh one component in place):
 #   scaffold.sh --workspace-dir . --component githooks
@@ -66,6 +74,10 @@ WORKSPACE_DIR=""
 PM="npm"
 PM_EXPLICIT=0          # --pm given? if not, hydrate_from_workspace_sh may override the default
 ORG=""
+ORG_EXPLICIT=0         # --org given? an empty value counts: "no remote" is an answer
+AUTONOMY=""            # observe | pr-only | auto; resolved by autonomy_rung when no flag is given
+PROJECT_FILE=""        # --project-file: the "This project" text for the root CLAUDE.md
+CLAUDE_SECTION=1       # 0 = --no-claude-section: an existing CLAUDE.md gets no shiploop section
 REPOS_SPEC=""
 MERGE_ALLOWLIST=""
 WORKTREE_BASE=""
@@ -83,7 +95,7 @@ SKIP_SUBREPO_HOOKS=0   # wrap.sh sets this: it must not mutate the moved sub-rep
                        # .git/hooks before its byte-identical rollback point retires.
 
 usage() {
-  sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'
+  awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"
   exit 2
 }
 
@@ -97,7 +109,10 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --workspace-dir)     WORKSPACE_DIR="$2"; shift 2 ;;
     --pm)                PM="$2"; PM_EXPLICIT=1; shift 2 ;;
-    --org)               ORG="$2"; shift 2 ;;
+    --org)               ORG="$2"; ORG_EXPLICIT=1; shift 2 ;;
+    --autonomy)          AUTONOMY="$2"; shift 2 ;;
+    --project-file)      PROJECT_FILE="$2"; shift 2 ;;
+    --no-claude-section) CLAUDE_SECTION=0; shift ;;
     --repos)             REPOS_SPEC="$2"; shift 2 ;;
     --merge-allowlist)   MERGE_ALLOWLIST="$2"; shift 2 ;;
     --worktree-base)     WORKTREE_BASE="$2"; shift 2 ;;
@@ -116,6 +131,13 @@ while [ "$#" -gt 0 ]; do
     *)                   die "unknown flag: $1 (see --help)" ;;
   esac
 done
+
+case "$AUTONOMY" in ""|observe|pr-only|auto) ;; *) die "--autonomy must be observe|pr-only|auto (got: $AUTONOMY)" ;; esac
+if [ -n "$PROJECT_FILE" ]; then
+  # Absolute before the cd into the workspace below.
+  case "$PROJECT_FILE" in /*) ;; *) PROJECT_FILE="$PWD/$PROJECT_FILE" ;; esac
+  [ -f "$PROJECT_FILE" ] || die "--project-file does not exist: $PROJECT_FILE"
+fi
 
 # ── Resolve templates ───────────────────────────────────────────────────────
 if [ -z "$TEMPLATES_DIR" ]; then
@@ -164,6 +186,10 @@ WORKSPACE_DIR="$(cd "$WORKSPACE_DIR" && pwd)"
 cd "$WORKSPACE_DIR"
 
 case "$PM" in npm|pnpm|yarn|bun) ;; *) die "--pm must be npm|pnpm|yarn|bun (got: $PM)" ;; esac
+
+# Was this folder a workspace before this run? Read before any component writes workspace.sh.
+NEW_WORKSPACE=1
+if [ -f scripts/lib/workspace.sh ]; then NEW_WORKSPACE=0; fi
 
 # ── Install profile ─────────────────────────────────────────────────────────
 # The profile an existing workspace.sh names (thin | full; a workspace.sh with no SHIPLOOP_PROFILE
@@ -306,6 +332,28 @@ linked_subrepo_dirs() {
   return 0
 }
 
+# github_org: the org in effect: --org when it was given (empty included), else the one an existing
+# workspace.sh records, else empty.
+github_org() {
+  local v="$ORG"
+  if [ "$ORG_EXPLICIT" -eq 0 ] && [ -f scripts/lib/workspace.sh ]; then
+    v="$(. scripts/lib/workspace.sh >/dev/null 2>&1 || exit 0; printf '%s' "${GITHUB_ORG:-}")"
+    case "$v" in *__*__*) v="" ;; esac
+  fi
+  printf '%s\n' "$v"
+}
+
+# autonomy_rung: the rung to write: --autonomy, else the one an existing workspace.sh names (none
+# named = auto, which is how the merge gate reads such a file), else pr-only for a new workspace.
+# Read from the file's text, never by sourcing it: an exported GOVERN_AUTONOMY would win there.
+autonomy_rung() {
+  local v
+  if [ -n "$AUTONOMY" ]; then printf '%s\n' "$AUTONOMY"; return 0; fi
+  if [ ! -f scripts/lib/workspace.sh ]; then printf 'pr-only\n'; return 0; fi
+  v="$(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?GOVERN_AUTONOMY=["'"'"']?(\$\{GOVERN_AUTONOMY:-)?([a-z-]+).*/\3/p' scripts/lib/workspace.sh 2>/dev/null | tail -1)"
+  case "$v" in observe|pr-only|auto) printf '%s\n' "$v" ;; *) printf 'auto\n' ;; esac
+}
+
 # ── Component implementations ───────────────────────────────────────────────
 
 component_dirs() {
@@ -316,7 +364,6 @@ component_dirs() {
 component_workspace_sh() {
   log "component: workspace.sh (config file)"
 
-  [ -n "$ORG" ] || die "--org is required for workspace.sh"
   [ "${#REPO_NAMES[@]}" -gt 0 ] || die "--repos required (at least one)"
 
   # Default: inside the workspace root (gitignored `.wt/`), so a worker's Read/Write/Edit there
@@ -325,6 +372,12 @@ component_workspace_sh() {
   # sibling default it replaces.
   local wt_base="${WORKTREE_BASE:-$(default_worktree_base)}"
   local meta_name; meta_name="$(workspace_name)"
+  local org; org="$(github_org)"
+  local rung; rung="$(autonomy_rung)"
+  if [ "$ORG_EXPLICIT" -eq 0 ] && [ -n "$org" ]; then
+    info "kept GITHUB_ORG=\"$org\" from the existing workspace.sh (--org \"\" clears it)"
+  fi
+  [ -n "$org" ] || info "no GitHub org (no repo has a remote yet): a worker cannot open a PR until one does"
 
   # Build quoted arrays for placeholders.
   local repos_join=""; local cmds_join=""; local ports_join=""
@@ -350,13 +403,14 @@ component_workspace_sh() {
   # Substitute placeholders.
   local content; content="$(cat "$T/lib/workspace.sh")"
   content="${content//__META_NAME__/$meta_name}"
-  content="${content//__GITHUB_ORG__/$ORG}"
+  content="${content//__GITHUB_ORG__/$org}"
   content="${content//__REPOS__/$repos_join}"
   content="${content//__REPO_CMDS__/$cmds_join}"
   content="${content//__REPO_PORTS__/$ports_join}"
   content="${content//__WORKTREE_BASE__/$wt_base}"
   content="${content//__GOVERN_MERGE_REPOS__/$MERGE_ALLOWLIST}"
   content="${content//__SHIPLOOP_PROFILE__/$PROFILE}"
+  content="${content//__GOVERN_AUTONOMY__/$rung}"
   # Set ROOT_PM (line: ROOT_PM="npm").
   content="$(printf '%s\n' "$content" | sed -E "s|^ROOT_PM=\".*\"|ROOT_PM=\"$PM\"|")"
 
@@ -377,6 +431,59 @@ component_bootstrap() {
     cp "$T/lib/hub-resolve.sh" scripts/lib/hub-resolve.sh
     info "wrote scripts/lib/hub-resolve.sh"
   fi
+  return 0
+}
+
+# root_active_hooks: "<hook>\t<path>" for every hook git runs for the workspace root today that
+# pointing core.hooksPath at .githooks would switch off. Nothing when it already points there, when
+# the root is not a repo of its own, or for a file identical to the plugin's own hook. A
+# core.hooksPath set outside this repo's config is not looked at.
+root_active_hooks() {
+  local hp dir h
+  [ -d .git ] || return 0
+  hp="$(git config --local --get core.hooksPath 2>/dev/null || true)"
+  case "${hp%/}" in
+    .githooks|./.githooks|"$WORKSPACE_DIR/.githooks") return 0 ;;
+    "")
+      [ -z "$(git config --get core.hooksPath 2>/dev/null || true)" ] || return 0
+      dir=".git/hooks" ;;
+    *) dir="$hp" ;;
+  esac
+  for h in applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg \
+           commit-msg post-commit pre-rebase post-checkout post-merge pre-push post-rewrite pre-auto-gc \
+           post-index-change reference-transaction; do
+    [ -f "$dir/$h" ] && [ -x "$dir/$h" ] || continue
+    if [ -f "$T/githooks/$h" ] && cmp -s "$T/githooks/$h" "$dir/$h"; then continue; fi
+    printf '%s\t%s\n' "$h" "$dir/$h"
+  done
+  return 0
+}
+
+# githooks_preflight: stop before anything is written when the root has a working hook that has no
+# .githooks/<hook>.d/ seam to move into (only pre-commit has one), or one that lives in a hooks folder
+# the owner chose (husky and the like), which is theirs to change.
+githooks_preflight() {
+  local h f stuck=""
+  while IFS=$'\t' read -r h f; do
+    [ -n "$h" ] || continue
+    [ "$f" = ".git/hooks/pre-commit" ] || stuck+="${stuck:+, }$f"
+  done < <(root_active_hooks)
+  [ -z "$stuck" ] || die "this folder has git hooks that shiploop's own would switch off: $stuck. Nothing was written. Move or remove them, then run this again (a check that runs before a commit can go in .githooks/pre-commit.d/)."
+  return 0
+}
+
+# githooks_keep_pre_commit: the root's own .git/hooks/pre-commit moves into .githooks/pre-commit.d/,
+# whose executables shiploop's pre-commit runs in name order.
+githooks_keep_pre_commit() {
+  local h f dest n=1
+  while IFS=$'\t' read -r h f; do
+    [ "$f" = ".git/hooks/pre-commit" ] || continue
+    mkdir -p .githooks/pre-commit.d
+    dest=".githooks/pre-commit.d/existing-pre-commit"
+    while [ -e "$dest" ]; do n=$((n+1)); dest=".githooks/pre-commit.d/existing-pre-commit-$n"; done
+    mv "$f" "$dest"
+    info "moved your $f to $dest: it still runs before every commit, now in the sub-repos too"
+  done < <(root_active_hooks)
   return 0
 }
 
@@ -424,6 +531,7 @@ component_githooks() {
   done
   # Activate hooks in the harness root (idempotent).
   if [ -d .git ]; then
+    githooks_keep_pre_commit
     git config core.hooksPath .githooks
     info "activated core.hooksPath = .githooks"
   else
@@ -541,11 +649,8 @@ seed_cell() { if [ -n "$1" ]; then printf '`%s`' "$1"; else printf 'none'; fi; }
 # seed_repo_table <thin|full>: the rendered repo table, header included.
 seed_repo_table() {
   hydrate_from_workspace_sh
-  local org="$ORG" i name det dtest drun
-  if [ -z "$org" ] && [ -f scripts/lib/workspace.sh ]; then
-    org="$(. scripts/lib/workspace.sh >/dev/null 2>&1 || exit 0; printf '%s' "${GITHUB_ORG:-}")"
-    case "$org" in *__*__*) org="" ;; esac
-  fi
+  local org i name det dtest drun
+  org="$(github_org)"
   if [ "$1" = "thin" ]; then
     printf '| Repo | Dev | Test | Run | Port |\n|---|---|---|---|---|\n'
   else
@@ -563,7 +668,7 @@ seed_repo_table() {
       printf '| `%s/` | %s | %s | %s | %s |\n' "$name" "$(seed_cell "${REPO_CMDS[$i]:-}")" "$(seed_cell "$dtest")" \
         "$(seed_cell "$drun")" "$(seed_cell "${REPO_PORTS[$i]:-}")"
     else
-      printf '| `%s/` | %s | %s | %s |\n' "$name" "$(seed_cell "${org:+$org/}$name")" \
+      printf '| `%s/` | %s | %s | %s |\n' "$name" "$(seed_cell "${org:+$org/$name}")" \
         "$(seed_cell "${REPO_CMDS[$i]:-}")" "$(seed_cell "${REPO_PORTS[$i]:-}")"
     fi
   done
@@ -601,23 +706,105 @@ seed_pristine_rendered() {
   grep -Fq "$h  $2" "$manifest"
 }
 
+# ── The "This project" section ──────────────────────────────────────────────
+# Both CLAUDE.md seeds carry two fixed marker comments with nothing between them. What setup or a
+# later session writes there (who uses the project, how changes reach main, how it is tested) belongs
+# to the project: a seed upgrade compares the file with that text taken out, and carries it over.
+# Changing either marker line strands the text in every workspace that has one.
+PROJECT_START='<!-- This project: start. Text between these two lines survives upgrades. -->'
+PROJECT_END='<!-- This project: end -->'
+
+# project_markers_ok <file>: rc 0 when the file holds each marker once, in order.
+project_markers_ok() {
+  awk -v s="$PROJECT_START" -v e="$PROJECT_END" '
+    $0 == s { ns++; if (ne) bad = 1 }
+    $0 == e { ne++; if (!ns) bad = 1 }
+    END { exit !(ns == 1 && ne == 1 && !bad) }' "$1"
+}
+# project_text <file>: the lines between the markers. project_strip <file>: every other line.
+project_text()  { awk -v s="$PROJECT_START" -v e="$PROJECT_END" '$0 == e { f = 0 } f { print } $0 == s { f = 1 }' "$1"; }
+project_strip() { awk -v s="$PROJECT_START" -v e="$PROJECT_END" '$0 == e { f = 0 } !f { print } $0 == s { f = 1 }' "$1"; }
+# project_fill <file> <text file>: put the text file's lines right after the start marker.
+project_fill() {
+  local out
+  out="$(mktemp)"
+  awk -v s="$PROJECT_START" -v t="$2" '{ print } $0 == s { while ((getline l < t) > 0) print l }' "$1" > "$out"
+  cat "$out" > "$1"
+  rm -f "$out"
+}
+
+# project_file_text: --project-file's text, under a "## This project" heading (added when the file has
+# none), without any marker line of its own.
+project_file_text() {
+  [ -n "$PROJECT_FILE" ] || return 0
+  grep -q '^## This project[[:space:]]*$' "$PROJECT_FILE" || printf '## This project\n\n'
+  awk -v s="$PROJECT_START" -v e="$PROJECT_END" '$0 != s && $0 != e' "$PROJECT_FILE"
+}
+
+# project_section_apply <had CLAUDE.md before this run: 0|1>: --project-file's text goes between the
+# markers when nothing is there yet. A new workspace set up over a CLAUDE.md of the owner's own (no
+# markers) gets the markers at the file's end, holding that text and the parts of the thin seed such
+# a file cannot have: the repo table, the working rules, the workspace habits. The rest of the file
+# is not touched.
+project_section_apply() {
+  local text
+  [ -f CLAUDE.md ] || return 0
+  text="$(mktemp)"
+  project_file_text > "$text"
+  if project_markers_ok CLAUDE.md; then
+    if [ -s "$text" ] && ! project_text CLAUDE.md | awk 'NF { f = 1 } END { exit !f }'; then
+      project_fill CLAUDE.md "$text"
+      info "wrote the \"This project\" section into CLAUDE.md"
+    fi
+  elif [ "$1" -eq 1 ] && [ "$NEW_WORKSPACE" -eq 1 ] && [ "$COMPONENT" = "all" ] \
+       && ! grep -qFx -e "$PROJECT_START" -e "$PROJECT_END" CLAUDE.md; then
+    if [ "$CLAUDE_SECTION" -eq 0 ]; then
+      info "CLAUDE.md left as it is (--no-claude-section)"
+    else
+      [ ! -s "$text" ] || printf '\n' >> "$text"
+      render_seed "$T/seed/thin/CLAUDE.md" thin | awk '
+        /^## / { keep = ($0 == "## Repos and commands" || $0 == "## Working rules" || $0 == "## Habits that keep this workspace working") }
+        keep' >> "$text"
+      {
+        # A last line with no newline would otherwise run into the marker.
+        [ -z "$(tail -c 1 CLAUDE.md)" ] || printf '\n'
+        printf '\n%s\n' "$PROJECT_START"
+        cat "$text"
+        printf '%s\n' "$PROJECT_END"
+      } >> CLAUDE.md
+      info "added the shiploop section at the end of your CLAUDE.md"
+    fi
+  fi
+  rm -f "$text"
+  return 0
+}
+
 # seed_install_rendered <template> <dest> <manifest-name> <thin|full>: seed_install for a rendered
-# seed: fill if absent; replace when the copy is provably an unedited shipped version (rendered or
-# not); else leave it alone.
+# seed: fill if absent; replace when the copy, without its "This project" text, is provably an
+# unedited shipped version (rendered or not), and put that text into the new one; else leave it alone.
 seed_install_rendered() {
-  local tmp
+  local tmp bare kept
   [ -f "$1" ] || return 0
   tmp="$(mktemp)"
   render_seed "$1" "$4" > "$tmp"
-  if [ ! -f "$2" ]; then mv "$tmp" "$2"; return 0; fi
-  if diff -q "$2" "$tmp" >/dev/null 2>&1; then rm -f "$tmp"; return 0; fi
-  if seed_pristine "$2" "$3" || seed_pristine_rendered "$2" "$3" "$4"; then
-    mv "$tmp" "$2"
-    info "upgraded $2 (was an unedited shipped seed — no local content to lose)"
+  if [ ! -f "$2" ]; then cat "$tmp" > "$2"; rm -f "$tmp"; return 0; fi
+  bare="$(mktemp)"; kept="$(mktemp)"
+  if project_markers_ok "$2"; then
+    project_strip "$2" > "$bare"
+    project_text "$2" > "$kept"
   else
-    rm -f "$tmp"
-    [ "$VERBOSE" -eq 1 ] && info "$2 differs from the current seed but carries local edits — left untouched"
+    cat "$2" > "$bare"
   fi
+  if diff -q "$bare" "$tmp" >/dev/null 2>&1; then
+    :     # already current
+  elif seed_pristine "$bare" "$3" || seed_pristine_rendered "$bare" "$3" "$4"; then
+    if [ -s "$kept" ]; then project_fill "$tmp" "$kept"; fi
+    cat "$tmp" > "$2"
+    info "upgraded $2 (an unedited shipped seed: no local content to lose)"
+  elif [ "$VERBOSE" -eq 1 ]; then
+    info "$2 differs from the current seed but carries local edits: left untouched"
+  fi
+  rm -f "$tmp" "$bare" "$kept"
   return 0
 }
 
@@ -627,7 +814,8 @@ component_seeds() {
   seed_install "$T/seed/tickets-parked.md" queue/tickets-parked.md tickets-parked.md
   seed_install "$T/seed/learnings.md"      learnings.md            learnings.md
   seed_install "$T/seed/focus.md"          queue/focus.md          focus.md
-  [ -f CLAUDE.md ] || SEEDED_CLAUDE=1
+  local had_claude=1
+  [ -f CLAUDE.md ] || { SEEDED_CLAUDE=1; had_claude=0; }
   if [ "$PROFILE" = "thin" ]; then
     # The thin seed: what is installed, how to switch each piece on, the ability habit. It names
     # no appendix; a workspace switched to full gets CLAUDE-APPENDIX.md on its next update.
@@ -639,6 +827,7 @@ component_seeds() {
     # predates the split — an absent appendix is what makes operators keep growing the always-on file.
     seed_install "$T/seed/CLAUDE-APPENDIX.md" CLAUDE-APPENDIX.md     CLAUDE-APPENDIX.md
   fi
+  project_section_apply "$had_claude"
   # The governor's operator data, filled when absent and never touched after.
   local pref
   mkdir -p governor
@@ -754,23 +943,44 @@ component_gitignore() {
   done < "$T/gitignore"
 
   if [ -f .gitignore ]; then
-    # An existing .gitignore is the operator's: a template pattern it lacks may have been removed
-    # on purpose, so nothing is appended. The missing patterns are named; add any you want by hand.
-    local missing="" n=0
+    # An existing .gitignore is the operator's, and a template pattern it lacks may have been removed
+    # on purpose, so most missing patterns are named and left for a hand edit. The runtime lines are
+    # added: they name files only shiploop writes, some with this machine's paths in them, so nobody
+    # took them out on purpose and leaving one out puts such a file in the next commit.
+    local missing="" n=0 add="" na=0 runtime=0
     while IFS= read -r line; do
       [ -n "$line" ] || continue
-      case "$line" in \#*) continue ;; esac
-      grep -Fxq -- "$line" .gitignore 2>/dev/null && continue
+      case "$line" in
+        "# workspace runtime"*|"# Worktree state"*)               runtime=1; continue ;;
+        "# Root lockfile policy"*|"# Auto-generated planning"*)   runtime=0; continue ;;
+        \#*) continue ;;
+      esac
+      if grep -Fxq -e "$line" -e "${line%/}" -e "/$line" .gitignore 2>/dev/null; then
+        # A re-include works only below the pattern it takes back, which this run may be adding.
+        case "$line" in '!'*) case "$add" in *".worktrees/*"*) add+="$line"$'\n' ;; esac ;; esac
+        continue
+      fi
       # `/<repo>/` in an existing .gitignore covers every sub-repo that is not a symlink.
       if [ ! -L ".$line" ] && grep -Fxq -- "$line/" .gitignore 2>/dev/null; then
         continue
       fi
-      missing+="${missing:+, }$line"; n=$((n+1))
+      if [ "$runtime" -eq 1 ]; then
+        add+="$line"$'\n'; na=$((na+1))
+      else
+        missing+="${missing:+, }$line"; n=$((n+1))
+      fi
     done <<<"$content"
-    if [ "$n" -eq 0 ]; then
-      info ".gitignore already covers every template pattern"
-    else
+    if [ "$na" -gt 0 ]; then
+      {
+        [ -z "$(tail -c 1 .gitignore)" ] || printf '\n'
+        printf '\n# shiploop runtime files: written on this machine, never source\n%s' "$add"
+      } >> .gitignore
+      info "added $na shiploop runtime pattern(s) to .gitignore"
+    fi
+    if [ "$n" -gt 0 ]; then
       info ".gitignore lacks $n template pattern(s), left out (add any you want by hand): $missing"
+    elif [ "$na" -eq 0 ]; then
+      info ".gitignore already covers every template pattern"
     fi
   else
     printf '%s\n' "$content" > .gitignore
@@ -831,8 +1041,15 @@ harness_scripts() {
   return 0
 }
 
+# component_package_json: write the root package.json. In a full setup run an existing one is the
+# owner's, with scripts, dependencies and a name of its own, so it only gains the script keys it lacks,
+# whatever --yes says. Only `--component package-json --yes` rewrites the file.
 component_package_json() {
   log "component: package.json"
+  if [ "$COMPONENT" = "all" ] && [ -f package.json ]; then
+    component_package_json_merge
+    return 0
+  fi
   local key cmd kept lines=""
   while IFS=$'\t' read -r key cmd; do
     [ -n "$key" ] || continue
@@ -873,19 +1090,22 @@ EOF
 # component_package_json_merge — add the harness's npm-script entrypoints that are
 # MISSING from an existing package.json, touching nothing else.
 #
-# component_package_json is all-or-nothing (rewrites the file, refuses without --yes),
-# so /shiploop:update has always skipped it — and a hub release that adds a new script
-# could never reach an
-# already-installed fleet. Measured on 5 local workspaces: every one was missing at
-# least one, and a full successful /update left them missing.
+# Setup over a folder that has a package.json, and every /shiploop:update, come through here: a script
+# a newer plugin adds reaches a workspace this way.
 #
 # Rules: never overwrite a key the operator already defines (theirs may point at a
-# wrapper), never remove keys, never reorder. Only absent keys are added.
+# wrapper), never remove keys, never reorder. Only absent keys are added. A key of ours the operator
+# runs something else under is named, since that shiploop command is then not reachable by it; a test
+# key is theirs by design and is not named.
 component_package_json_merge() {
   log "component: package-json-merge (add missing harness scripts to existing package.json)"
-  command -v jq >/dev/null 2>&1 || { warn "package-json-merge needs jq — skipping"; return 0; }
+  command -v jq >/dev/null 2>&1 || { warn "jq is not installed: package.json left as it is, without shiploop's scripts (install jq, then run --component package-json-merge)"; return 0; }
   if [ ! -f package.json ]; then
     warn "package.json absent — nothing to merge into; run --component package-json to create it"
+    return 0
+  fi
+  if ! jq -e 'type == "object" and ((.scripts // {}) | type) == "object"' package.json >/dev/null 2>&1; then
+    warn "package.json is not valid JSON, or its scripts are not an object: left as it is, without shiploop's scripts (fix it, then run --component package-json-merge)"
     return 0
   fi
   hydrate_from_workspace_sh
@@ -905,6 +1125,16 @@ component_package_json_merge() {
      | [$want | keys[]] | map(. as $k | select($have | has($k) | not)) | join(", ")' \
     package.json 2>/dev/null)" || true
 
+  local taken
+  taken="$(jq -r --argjson want "$desired" \
+    '(.scripts // {}) as $have
+     | [$want | to_entries[] | select(.key | test("^test(:|$)") | not)
+        | select(.key as $k | $have | has($k)) | select($have[.key] != .value) | .key] | join(", ")' \
+    package.json 2>/dev/null)" || true
+  if [ -n "$taken" ]; then
+    warn "package.json already has its own script(s) under these names, kept: $taken. The shiploop command of that name is not wired; to use it, add it under another name (bash scripts/lib/hub-resolve.sh --run <path>)"
+  fi
+
   local tmp; tmp="$(mktemp)"
   # Append ONLY the absent keys, after the operator's existing ones. Preserving their
   # order is what makes this idempotent — `$want + $have` would rewrite the file on
@@ -917,12 +1147,12 @@ component_package_json_merge() {
       rm -f "$tmp"
       info "package.json already carries every harness script — no changes (idempotent)"
     else
-      mv "$tmp" package.json
+      cat "$tmp" > package.json; rm -f "$tmp"
       info "added missing script(s): ${added:-<none named>}"
     fi
   else
     rm -f "$tmp"
-    warn "package.json is not valid JSON — skipping merge (fix it, then re-run /shiploop:update)"
+    warn "jq could not add shiploop's scripts to package.json: left as it is"
   fi
   return 0
 }
@@ -977,62 +1207,126 @@ component_workspace_sh_merge() {
   return 0
 }
 
+# component_settings: a new .claude/settings.json holds the env keys; an existing one is the owner's
+# and only gains what it lacks (component_settings_merge), whatever --yes says. The path grants go to
+# settings.local.json either way.
 component_settings() {
   log "component: .claude/settings.json"
-  local root="$WORKSPACE_DIR"
-  local wt_base; wt_base="$(resolve_worktree_base)"
-  # Outside the workspace root, a worker's Read/Write/Edit under the worktree base need an
-  # explicit grant (the workspace's own working-directory grant doesn't cover it) — merging never
-  # applies here since this is a WHOLE fresh file, nothing pre-existing to preserve.
-  # A linked sub-repo resolves outside the root too (linked_subrepo_dirs), so it gets the same grant.
-  local grants="" d
-  if wt_base_outside_root "$wt_base" "$root"; then
-    grants="\"$wt_base\""
+  if [ -f .claude/settings.json ]; then
+    if command -v jq >/dev/null 2>&1; then
+      component_settings_merge
+    else
+      warn ".claude/settings.json exists and jq is not installed: left as it is (install jq, then run --component settings-merge)"
+    fi
+    return 0
   fi
-  while IFS= read -r d; do
-    [ -n "$d" ] && grants="${grants:+$grants, }\"$d\""
-  done < <(linked_subrepo_dirs)
-  local extra_props=""
-  if [ -n "$grants" ]; then
-    extra_props=",
-  \"permissions\": {
-    \"additionalDirectories\": [$grants]
-  }"
-  fi
-  # Every worktree is its own `git worktree add` checkout of the meta-repo, so it carries its OWN
-  # on-disk copy of the root CLAUDE.md one level under the base (<wt_base>/<name>/CLAUDE.md) —
-  # reading any file under it would load that copy on demand ALONGSIDE the one already loaded for
-  # the real root, wasting the per-turn budget on an identical duplicate. `*` stops at the `<name>`
-  # segment so this never touches a sub-repo's own CLAUDE.md one level deeper
-  # (<wt_base>/<name>/<subrepo>/CLAUDE.md). A worktree's sub-repo and directory CLAUDE.md files load
-  # natively only when the worktree base is inside the workspace root; when it is outside, Claude
-  # Code loads none of them, and the claudemd-on-touch hook delivers them instead.
-  extra_props="$extra_props,
-  \"claudeMdExcludes\": [\"$wt_base/*/CLAUDE.md\"]"
   # No "hooks" block: the plugin registers every shiploop hook (hooks/hooks.json), and the registry
   # (settings_register_ws_hooks) adds one entry per workspace hook declared in scripts/hooks/.
-  local content
-  content=$(cat <<EOF
+  cat > .claude/settings.json <<'EOF'
 {
   "env": {
     "BASH_DEFAULT_TIMEOUT_MS": "1800000",
     "BASH_MAX_TIMEOUT_MS": "3600000",
     "GOVERN_BG_WAIT_GUARD": "1"
-  }$extra_props
+  }
 }
 EOF
-)
-  if [ -f .claude/settings.json ] && [ "$YES" -eq 0 ]; then
-    warn ".claude/settings.json exists — leaving as-is (pass --yes to overwrite, or use --component settings-merge to add just the missing env and worktree keys)"
-  else
-    printf '%s\n' "$content" > .claude/settings.json
-    info "wrote .claude/settings.json"
-    if command -v jq >/dev/null 2>&1; then
-      settings_register_ws_hooks .claude/settings.json
-    elif [ -d scripts/hooks ]; then
-      warn "jq not found: the hooks declared in scripts/hooks/ are not registered (install jq, then run --component settings-merge)"
+  info "wrote .claude/settings.json"
+  settings_local_paths
+  if command -v jq >/dev/null 2>&1; then
+    settings_register_ws_hooks .claude/settings.json
+  elif [ -d scripts/hooks ]; then
+    warn "jq not found: the hooks declared in scripts/hooks/ are not registered (install jq, then run --component settings-merge)"
+  fi
+  return 0
+}
+
+# settings_local_paths: the settings that carry this machine's absolute paths, kept in the untracked
+# .claude/settings.local.json so no other clone gets them:
+#   permissions.additionalDirectories  the worktree base when it sits outside the workspace root (the
+#     workspace's own working-directory grant does not cover it), and each linked sub-repo's physical
+#     path (linked_subrepo_dirs).
+#   claudeMdExcludes  "<base>/*/CLAUDE.md". Every worktree is its own checkout of the workspace root,
+#     so it carries its own copy of the root CLAUDE.md one level under the base, and reading any file
+#     under it would load that copy on top of the one already loaded. `*` stops at the worktree's
+#     name, so a sub-repo's own CLAUDE.md one level deeper is not excluded: it loads natively when
+#     the base is inside the workspace root, and through the claudemd-on-touch hook when it is not.
+# The same entries leave the tracked settings.json when they are exactly these paths. Every other
+# entry in either file stays, in its order. The local file is written first, so a failure between the
+# two leaves an entry twice rather than nowhere.
+settings_local_paths() {
+  local tracked=".claude/settings.json" target=".claude/settings.local.json"
+  local wt_base outside=0 linked cur tmp d grants=""
+  wt_base="$(resolve_worktree_base)"
+  if wt_base_outside_root "$wt_base" "$WORKSPACE_DIR"; then outside=1; fi
+  linked="$(linked_subrepo_dirs)"
+  mkdir -p .claude
+
+  if ! command -v jq >/dev/null 2>&1; then
+    if [ -f "$target" ]; then
+      warn "$target exists and jq is not installed: the worktree and linked-repo grants are not added (install jq, then run --component settings-merge)"
+      return 0
+    fi
+    if [ "$outside" -eq 1 ]; then grants="\"$wt_base\""; fi
+    while IFS= read -r d; do
+      if [ -n "$d" ]; then grants="${grants:+$grants, }\"$d\""; fi
+    done <<<"$linked"
+    {
+      printf '{\n'
+      [ -z "$grants" ] || printf '  "permissions": {\n    "additionalDirectories": [%s]\n  },\n' "$grants"
+      printf '  "claudeMdExcludes": ["%s/*/CLAUDE.md"]\n}\n' "$wt_base"
+    } > "$target"
+    info "wrote $target"
+    return 0
+  fi
+
+  cur="$(mktemp)"; tmp="$(mktemp)"
+  if [ -s "$target" ]; then cat "$target" > "$cur"; else printf '{}\n' > "$cur"; fi
+  jq --arg wt "$wt_base" --argjson outside "$outside" --arg linked "$linked" --slurpfile t "$tracked" '
+    ($linked | split("\n") | map(select(length > 0))) as $links
+    | ([$wt] + $links) as $ours
+    | ([($t[0].permissions? // {}).additionalDirectories? // [] | .[]? | select(. as $d | any($ours[]; . == $d))]) as $moved
+    | reduce ((if $outside == 1 then [$wt] else [] end) + $links + $moved)[] as $d (.;
+        if any((.permissions.additionalDirectories // [])[]; . == $d) then .
+        else .permissions.additionalDirectories = ((.permissions.additionalDirectories // []) + [$d]) end)
+    | ($wt + "/*/CLAUDE.md") as $c
+    | if any((.claudeMdExcludes // [])[]; . == $c) then . else .claudeMdExcludes = ((.claudeMdExcludes // []) + [$c]) end
+  ' "$cur" > "$tmp" || { rm -f "$cur" "$tmp"; die "jq failed to add the worktree and linked-repo paths to $target"; }
+  if [ ! -f "$target" ] || ! cmp -s "$cur" "$tmp"; then
+    if [ -f "$target" ] && [ "$(jq -cS . "$cur")" = "$(jq -cS . "$tmp")" ]; then
+      :     # only the formatting differs
+    else
+      cat "$tmp" > "$target"
+      info "wrote the worktree and linked-repo paths to $target (this machine only)"
     fi
   fi
+
+  if jq --arg wt "$wt_base" --arg linked "$linked" '
+    ([$wt] + ($linked | split("\n") | map(select(length > 0)))) as $ours
+    | (if any(.permissions?.additionalDirectories?[]?; . as $d | any($ours[]; . == $d)) then
+         .permissions.additionalDirectories |= map(select(. as $d | any($ours[]; . == $d) | not))
+         | (if .permissions.additionalDirectories == [] then del(.permissions.additionalDirectories) else . end)
+         | (if .permissions == {} then del(.permissions) else . end)
+       else . end)
+    | ($wt + "/*/CLAUDE.md") as $c
+    | (if any(.claudeMdExcludes?[]?; . == $c) then
+         .claudeMdExcludes |= map(select(. != $c))
+         | (if .claudeMdExcludes == [] then del(.claudeMdExcludes) else . end)
+       else . end)
+  ' "$tracked" > "$tmp"; then
+    if [ "$(jq -cS . "$tracked")" != "$(jq -cS . "$tmp")" ]; then
+      cat "$tmp" > "$tracked"
+      info "moved this machine's paths out of $tracked"
+    fi
+  else
+    rm -f "$cur" "$tmp"
+    die "jq failed to move this machine's paths out of $tracked"
+  fi
+  rm -f "$cur" "$tmp"
+  if [ -n "$(git ls-files -- "$target" 2>/dev/null)" ]; then
+    warn "$target is tracked by git, so the paths in it reach every clone: git rm --cached $target"
+  fi
+  return 0
 }
 
 # ── Workspace hooks: the registry ── A workspace's own hook is a file in scripts/hooks/ whose
@@ -1138,8 +1432,7 @@ settings_register_ws_hooks() {
 }
 
 # component_settings_merge — add what an EXISTING .claude/settings.json lacks, touching nothing
-# else: the env keys the background-task wait depends on, the worktree-base grant, and one entry per
-# workspace hook declared in scripts/hooks/ (the registry above). No hand-written hook entry is
+# else: the env keys the background-task wait depends on and one entry per workspace hook declared in scripts/hooks/ (the registry above). No hand-written hook entry is
 # written or touched: the plugin registers shiploop's hooks (hooks/hooks.json), and a workspace
 # scaffolded before that sheds its copies of them through templates/migration/migrate.sh.
 component_settings_merge() {
@@ -1151,7 +1444,6 @@ component_settings_merge() {
     warn "$target absent — nothing to merge into; run --component settings to create it fresh"
     return 0
   fi
-  local root="$WORKSPACE_DIR"
 
   # ── env: the keys the background-task wait depends on, added only where absent ── A value the
   # operator already set (for the same key) is never touched. BASH_DEFAULT_TIMEOUT_MS sets how long a
@@ -1176,64 +1468,10 @@ component_settings_merge() {
     die "jq failed to merge env keys into $target"
   fi
 
-  # ── worktree base: additionalDirectories (outside the workspace root only) +
-  # claudeMdExcludes (always — every worktree carries its own on-disk copy of the root CLAUDE.md
-  # one level under the base; the exclude glob stops at that level, so a worktree's sub-repo and
-  # directory CLAUDE.md files load natively only when the base is inside the workspace root, and the
-  # claudemd-on-touch hook delivers them when it is outside) ── Runs on EVERY settings-merge, including from `/shiploop:update`,
-  # which never passes --worktree-base: resolve_worktree_base reads the value already recorded in
-  # this workspace's OWN scripts/lib/workspace.sh instead. Additive only — never removes an entry
-  # an operator or a prior run already added (index-checked before appending, same idempotency
-  # contract as the hook merge above).
-  local wt_base; wt_base="$(resolve_worktree_base)"
-  local outside=0
-  wt_base_outside_root "$wt_base" "$root" && outside=1
-  local cme_pattern="$wt_base/*/CLAUDE.md"
-  local tmp2; tmp2="$(mktemp)"
-  if jq --arg dir "$wt_base" --argjson outside "$outside" --arg cme "$cme_pattern" '
-    (if $outside == 1 then
-       (.permissions //= {})
-       | (.permissions.additionalDirectories //= [])
-       | (if (.permissions.additionalDirectories | index($dir)) then . else .permissions.additionalDirectories += [$dir] end)
-     else . end)
-    | (.claudeMdExcludes //= [])
-    | (if (.claudeMdExcludes | index($cme)) then . else .claudeMdExcludes += [$cme] end)
-  ' "$target" > "$tmp2"; then
-    if ! diff -q "$target" "$tmp2" >/dev/null 2>&1; then
-      mv "$tmp2" "$target"
-      info "merged worktree-base permissions/claudeMdExcludes into $target"
-    else
-      rm -f "$tmp2"
-      info "$target already carries the worktree-base grant — no changes needed (idempotent)"
-    fi
-  else
-    rm -f "$tmp2"
-    die "jq failed to merge worktree-base permissions into $target"
-  fi
-
+  # Runs on every merge, /shiploop:update included, which passes no --worktree-base:
+  # resolve_worktree_base reads the value this workspace's own workspace.sh records.
+  settings_local_paths
   settings_register_ws_hooks "$target"
-
-  # ── linked sub-repos: each one's physical path in additionalDirectories (linked_subrepo_dirs), ──
-  # appended only when absent; an operator's entries are never removed or reordered.
-  local linked; linked="$(linked_subrepo_dirs)"
-  [ -n "$linked" ] || return 0
-  local tmp3; tmp3="$(mktemp)"
-  if jq --arg dirs "$linked" '
-    reduce ($dirs | split("\n")[] | select(length > 0)) as $d (.;
-      (.permissions //= {})
-      | (.permissions.additionalDirectories //= [])
-      | (if (.permissions.additionalDirectories | index($d)) then . else .permissions.additionalDirectories += [$d] end))
-  ' "$target" > "$tmp3"; then
-    if ! diff -q "$target" "$tmp3" >/dev/null 2>&1; then
-      mv "$tmp3" "$target"
-      info "granted the linked sub-repo path(s) in $target"
-    else
-      rm -f "$tmp3"
-    fi
-  else
-    rm -f "$tmp3"
-    die "jq failed to merge the linked sub-repo grant into $target"
-  fi
   return 0
 }
 
@@ -1562,6 +1800,7 @@ fi
 
 # ── Main dispatch ───────────────────────────────────────────────────────────
 
+case "$COMPONENT" in all|config-merge|githooks) githooks_preflight ;; esac
 component_dirs
 # Shed anything the hub used to install and has since retired. Runs on EVERY writer
 # invocation (fresh scaffold, single-component refresh, /shiploop:update) so an old
@@ -1685,6 +1924,10 @@ if [ "$SKIP_SUBREPO_HOOKS" -eq 0 ] && [ "$COMPONENT" = "all" ] \
     . "$T/lib/githooks.sh"
     for _r in "${REPOS[@]}"; do
       [ -d "$META_ROOT/$_r/.git" ] || [ -f "$META_ROOT/$_r/.git" ] || continue
+      if subrepo_hooks_off "$META_ROOT/$_r"; then
+        info "  – $_r: no hooks (git config shiploop.hooks is false in this repo)"
+        continue
+      fi
       if install_subrepo_attribution_hook "$META_ROOT" "$META_ROOT/$_r" >/dev/null 2>&1; then
         info "  ✓ $_r: attribution hook"
       else
