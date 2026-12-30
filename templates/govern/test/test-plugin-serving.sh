@@ -192,4 +192,53 @@ o="$(cd "$W7" && bash scripts/lib/hub-resolve.sh --run govern/status.sh 2>&1)"; 
 assert_eq "$rc" "1" "7. with no plugin and no copy, the bootstrap refuses"
 assert_contains "$o" "no shiploop plugin found" "7. the refusal says what is missing"
 
+# ── 8. only a hook command silences a plugin hook ───────────────────────────────────────────
+jq --arg c "Bash(bash $WS/scripts/learnings-digest.sh:*)" '.permissions.allow = ((.permissions.allow // []) + [$c])' \
+  "$WS/.claude/settings.json" > "$T/s.json" && mv "$T/s.json" "$WS/.claude/settings.json"
+assert_contains "$(runhook "$WS" "$LD")" "plugin-serving probe entry" "8. a permission rule naming the hook file does not silence the hook"
+cp "$WS/.claude/settings.json" "$T/settings.good"
+printf '{ "broken": "bash %s/scripts/learnings-digest.sh"\n' "$WS" > "$WS/.claude/settings.json"
+assert_eq "$(runhook "$WS" "$LD")" "" "8. in a file that is not valid JSON any mention of the path still counts"
+cp "$T/settings.good" "$WS/.claude/settings.json"
+
+# ── 9. a hook's output and exit code pass through; a crash is logged ────────────────────────
+# Back to settings naming no hook file.
+jq 'del(.permissions.allow[] | select(test("learnings-digest")))' "$T/settings.good" > "$WS/.claude/settings.json"
+LOG="$WS/governor/hook-errors.log"; rm -f "$LOG"
+mkdir -p "$WS/.shiploop/overrides/hooks"
+OVH="$WS/.shiploop/overrides/hooks/learnings-digest.sh"
+RUN() { ( cd "$WS" && printf '{"k":"stdin-mark"}' | SHIPLOOP_PLUGIN_ROOT="$HUB" bash scripts/lib/hub-resolve.sh --hook hooks/learnings-digest.sh "$@" 2>"$T/err" ); }
+lines() { [ -f "$LOG" ] && wc -l < "$LOG" | tr -d ' ' || echo 0; }
+printf 'cat; echo; echo "arg=$1"; echo why >&2; exit 2\n' > "$OVH"
+o="$(RUN a1)"; rc=$?
+assert_eq "$rc" "2" "9. a blocking hook's exit code passes through"
+assert_eq "$o" '{"k":"stdin-mark"}
+arg=a1' "9. its stdin, arguments and stdout are unchanged"
+assert_eq "$(cat "$T/err")" "why" "9. its stderr passes through"
+assert_eq "$(lines)" "0" "9. exit 2 is not logged"
+printf 'printf %%s "{\\"decision\\":\\"block\\"}"\n' > "$OVH"
+o="$(RUN)"; rc=$?
+assert_eq "$rc:$o" '0:{"decision":"block"}' "9. a blocking decision on stdout passes through"
+assert_eq "$(lines)" "0" "9. a clean exit is not logged"
+printf 'echo first >&2; echo "last words" >&2; exit 7\n' > "$OVH"
+RUN >/dev/null; rc=$?
+assert_eq "$rc" "7" "9. a crashing hook's exit code passes through"
+assert_eq "$(lines)" "1" "9. a crash writes one line"
+assert_eq "$(cut -f2-4 "$LOG")" "hooks/learnings-digest.sh	7	last words" "9. the line names the hook, the code and the last stderr line"
+assert_eq "$(cut -f1 "$LOG" | grep -c '^[0-9-]*T[0-9:]*Z$')" "1" "9. and the time"
+printf 'kill -TERM $$\n' > "$OVH"
+RUN >/dev/null; rc=$?
+assert_eq "$rc" "143" "9. a hook killed by a signal keeps the signal's code"
+assert_eq "$(lines)" "2" "9. and is logged"
+printf 'kill -TERM $PPID; echo done\n' > "$OVH"
+o="$(RUN)"; rc=$?
+assert_eq "$rc:$o" "143:done" "9. a signal the runner sees is reported after the hook ends"
+assert_eq "$(lines)" "3" "9. and logged"
+for i in $(seq 1 205); do printf 'x\ty\t1\t%s\n' "$i"; done > "$LOG"
+printf 'exit 1\n' > "$OVH"
+RUN >/dev/null
+assert_eq "$(lines)" "200" "9. the log keeps 200 lines"
+assert_eq "$(tail -n 1 "$LOG" | cut -f2,3)" "hooks/learnings-digest.sh	1" "9. the newest is last"
+rm -rf "$WS/.shiploop" "$LOG"
+
 assert_done
