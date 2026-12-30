@@ -11,11 +11,14 @@
 #     strictly greater than VERSION, no v<version> tag or GitHub release already existing,
 #     and a CHANGELOG.md section for <version> already present (the author owns the prose;
 #     this script never writes it).
+#   CI: HEAD has at least one workflow run and every one of its runs finished with success.
+#     No run, a run still going, a run that did not succeed, or a run list that cannot be read
+#     refuses with that reason; --no-ci-check skips the check.
 #   mutations: bump VERSION and both manifest versions.
 #   verification: check-version-consistency.sh and check-release-parity.sh --pre both pass
 #     BEFORE anything is committed; any refusal exits non-zero with nothing committed.
 #   landing: commit "release: <version>, <headline>", tag v<version>, push main and the tag
-#     in one push, create the GitHub release v<version> with the body extracted from the
+#     in one atomic push (the remote takes both or neither), create the GitHub release v<version> with the body extracted from the
 #     CHANGELOG section using the exact functions check-release-parity.sh compares with
 #     (tools/lib/release-text.sh), then run parity --post and, on a body mismatch only,
 #     self-heal the release body from the section with bounded retries before reporting
@@ -23,13 +26,14 @@
 #
 # --dry-run runs the preconditions and the full mutation + verification stage inside a
 # throwaway local clone of HEAD and reports what the real run would do; the checked-out tree
-# is not modified and nothing is committed, tagged, pushed or released.
+# is not modified and nothing is committed, tagged, pushed or released. CI that is not green
+# is reported and does not fail the dry run.
 #
 # gh is a hard requirement, not a skip like the checkers: this script's landing path IS gh,
 # and every gh call fails loud (no `|| true` anywhere on that path).
 #
 # Usage:
-#   bash tools/make-release.sh <version> --headline "<commit headline>" [--dry-run]
+#   bash tools/make-release.sh <version> --headline "<commit headline>" [--dry-run] [--no-ci-check]
 #
 # Knobs:
 #   MAKE_RELEASE_POST_WAIT    seconds parity --post waits for a lagging release read
@@ -39,7 +43,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: bash tools/make-release.sh <version> --headline \"<commit headline>\" [--dry-run]" >&2
+  echo "usage: bash tools/make-release.sh <version> --headline \"<commit headline>\" [--dry-run] [--no-ci-check]" >&2
 }
 
 fail() {
@@ -50,9 +54,11 @@ fail() {
 VERSION_ARG=""
 HEADLINE=""
 DRY_RUN=0
+CI_CHECK=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
+    --no-ci-check) CI_CHECK=0 ;;
     --headline)
       [ $# -ge 2 ] || { usage; exit 2; }
       HEADLINE="$2"
@@ -134,6 +140,35 @@ norm_section="$(printf '%s\n' "$section" | normalize_release_text)"
 gh release view "v$VERSION_ARG" --json name >/dev/null 2>&1 \
   && fail "GitHub release v$VERSION_ARG already exists; refusing to touch it"
 
+ci_problem() {  # prints why CI on HEAD is not green; prints nothing when it is
+  local runs
+  runs="$(gh run list --commit "$head_sha" --limit 100 --json name,status,conclusion)" \
+    || { echo "could not list the CI runs for $head_sha"; return 0; }
+  jq -r --arg sha "$head_sha" '
+    [.[] | select(.status == "completed" and .conclusion != "success")] as $red
+    | [.[] | select(.status != "completed")] as $going
+    | if length == 0 then "no CI run for \($sha)"
+      elif ($red | length) > 0 then "CI did not succeed on \($sha): \($red | map("\(.name) (\(.conclusion))") | join(", "))"
+      elif ($going | length) > 0 then "CI is still running on \($sha): \($going | map(.name) | join(", "))"
+      else empty end' <<<"$runs" \
+    || echo "could not read the CI run list for $head_sha"
+  return 0
+}
+
+ci_note=""
+if [ "$CI_CHECK" -eq 1 ]; then
+  ci_why="$(ci_problem)"
+  if [ -z "$ci_why" ]; then
+    ci_note="CI is green on HEAD"
+  elif [ "$DRY_RUN" -eq 1 ]; then
+    ci_note="the real run would refuse: $ci_why"
+  else
+    fail "$ci_why; wait for green CI on HEAD, or pass --no-ci-check"
+  fi
+else
+  ci_note="CI not checked (--no-ci-check)"
+fi
+
 # ---------------------------------------------------------------------------
 # Mutations: the release files this script owns. The CHANGELOG section is NOT one of them
 # (precondition above); neither the commits' messages nor any other file is touched.
@@ -172,6 +207,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   apply_mutations "$dry_dir"
   run_verifications "$dry_dir"
   echo "dry-run - preconditions, mutations and verifications passed in a throwaway clone of HEAD"
+  echo "dry-run - $ci_note"
   echo "dry-run - the real run would: bump VERSION and both manifests, commit 'release: $VERSION_ARG, $HEADLINE', tag v$VERSION_ARG, push main and the tag, create GitHub release v$VERSION_ARG with the body extracted from CHANGELOG.md's section, then run parity --post with self-heal on a body mismatch"
   exit 0
 fi
@@ -187,7 +223,7 @@ run_verifications "$ROOT"
 git add VERSION .claude-plugin/plugin.json .claude-plugin/marketplace.json CHANGELOG.md
 git commit -m "release: $VERSION_ARG, $HEADLINE"
 git tag "v$VERSION_ARG"
-git push origin main "refs/tags/v$VERSION_ARG"
+git push --atomic origin main "refs/tags/v$VERSION_ARG"
 gh release create "v$VERSION_ARG" --verify-tag --title "v$VERSION_ARG" --notes-file "$body_file"
 
 # ---------------------------------------------------------------------------
