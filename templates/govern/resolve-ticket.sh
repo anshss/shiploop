@@ -11,7 +11,7 @@
 #   <N>          the ticket number.
 #   --no-merge   skip the CI-await + merge steps for a PR the OPERATOR already merged (or
 #                deliberately left open) by hand — go straight to landing.
-#   --migration-applied   sets MIGRATION_APPLIED=1 for the migration step.
+#   --migration-applied   the prod migration the report needs has been applied by hand (step 5).
 #   --accept-unmet        sets ACCEPT_UNMET=1 for the landing step.
 #                Both combine with --no-merge.
 #   stdin        optional when governor/reports/<N>.json exists (stdin wins when given). A stdin that
@@ -45,55 +45,41 @@
 #   4. The validation-evidence gate (no live-test evidence / gate measured a negative):
 #      refuse to land, explain which of the two rules tripped, exit non-zero. A refusal here is a
 #      product-judgment call the worker must never make for itself.
-#   5. Await CI + merge EVERY PR the report names (.pr + .prs[]), via the EXISTING await-ci.sh /
-#      merge-pr.sh — never reimplemented here. merge-pr.sh's exit code is honoured exactly:
-#        0 merged · 2 human-merge/PR-only · 3 CI red/pending · 4 CI or PR state unverifiable ·
-#        5 external-PR-blocked · 6 left-open (GOVERN_AUTONOMY observe/pr-only) ·
-#        7 stale-pr-head · 8 wrong-base · 9 ci-refused-account
-#      rc 2 and rc 6 are LEFT OPEN BY DESIGN, not refusals: the PR is deliberately not this
-#      harness's to merge, so the ticket still lands with the PR surfaced in the history note,
-#      and books it resolved. rc 3/4/5/7/8 (and anything unexpected) mean the PR is not
-#      known-good: do NOT land, print what happened and why, exit non-zero so the session can act.
-#      rc 9 (GitHub refused the CI jobs for an account reason before they ran) PARKS the ticket
-#      naming that refusal, exit 3: no code change fixes it, so it is never reported as red CI.
-#      On rc 3, also print ci-log.sh's bounded excerpt of the failing run on stderr, alongside the
-#      refusal, so the reader gets the actual failure instead of re-dispatching blind to find
-#      it. ci-log.sh is fail-open, so this never changes the refusal itself.
-#      After a merge succeeds, the post-merge gate (post-merge-check.sh,
-#      GOVERN_POST_MERGE_GATE/GOVERN_POST_MERGE_CMD) re-checks the freshly fetched merged ref
-#      before the landing is bookkept; a failed or unverifiable check refuses the landing like any
-#      other refusal — the PR is already merged, so the disposition says merged-but-blocked, not
-#      landed.
-#      A refusal is not a failure of this script, it is information: the interactive session (or the
-#      operator) decides what to do next, then re-runs this script (plain, once the refusal clears,
-#      or with --no-merge once they handled it by hand).
-#   6. If the report needs a prod migration, refuse with the ONE message ("needs a prod migration
-#      (<name>): apply it by hand, then re-run with --no-merge"). There is no migrate command and
-#      no apply path anywhere anymore: every migration is a human's to apply. Exception: an
-#      additive migration on a local-first repo ships as auto-applying code in the merged PR, so
-#      no refusal fires for it.
-#   6b. If the report names `rootScope.commits` (root-only work with no PR of its own — a fix
-#       confined to scripts/**, governor/**), cherry-pick them onto local main here; refuse if any
-#       commit reaches into a sub-repo path or the cherry-pick fails. Then refuse the WHOLE resolve,
-#       before any bookkeeping, if a report claiming "resolved" produced no PR, no landed
-#       root-scope commit, no lessonPatch and no applied migration (GOVERN_ALLOW_EMPTY_RESOLVE=1
-#       overrides a genuinely deliberate no-op).
-#   6c. (before any merge, see step 5) Pre-flight: if queue/tickets.md has uncommitted changes this
-#       run did not make, refuse with exit 12 and merge nothing (GOVERN_QUEUE_FOREIGN_GUARD=0
-#       disables the check). A refusal after a merge ("PR merged; queue not booked") also exits 12;
-#       clear the file and re-run with --no-merge to book it.
-#   6d. (before any merge, see step 5) If the report NAMES a PR (.pr or .prs[]) but the merge path
-#       collected no PR row for it (the two consumers of the same field disagree — typically a
-#       .repo that names no configured repo), refuse with exit 13 and merge nothing: landing would
-#       delete the queue block against a PR that never merged. Exit 13, NOT 12, because the 6c
-#       guard owns 12; a caller can tell "tickets.md is dirty" from "the reported PR never reached
-#       the merge set".
-#   6e. (before any merge, see step 5) If the report carries a tickets[] array whose entries are
-#       not all objects {ticket:<number>,status:<string>,note?} (or bare numbers equal to THIS
-#       ticket: a one-member batch), refuse with exit 14 and merge nothing — a malformed array
-#       (observed live: "tickets":["114"], a bare STRING array) can never land, so spending the
-#       merge on it only strands a merged PR with an unbooked ticket. The landing-stage classifier
-#       (step 7's exit 14) remains as defense-in-depth behind this gate.
+#   5. Every check that can refuse, before the first merge. Exit codes, in this order:
+#        14  the report's tickets[] is not a list of {ticket:<number>,status:<string>,note?} objects
+#            (or bare numbers equal to this ticket: a one-member batch). It could never land.
+#        18  the main checkout is not on the branch main. Checked with --no-merge too: the landing
+#            commits there and pushes main.
+#        12  queue/tickets.md has uncommitted changes this run did not make
+#            (GOVERN_QUEUE_FOREIGN_GUARD=0 disables it). A refusal AFTER a merge ("PR merged; queue
+#            not booked") also exits 12: clear the file and re-run with --no-merge to book it.
+#        13  the report NAMES a PR that never reached the merge set, typically a .repo that names no
+#            configured repo. Not 12, so a caller can tell the two apart.
+#        11  no real work: the report names no PR, none is open on the ticket's branch, none merged
+#            there with the head the worker's checkout holds, and there is no rootScope commit and no
+#            lessonPatch (GOVERN_ALLOW_EMPTY_RESOLVE=1 overrides a deliberate no-op).
+#        6   the report needs a prod migration and --migration-applied was not given, with or without
+#            --no-merge. No script applies one: a human does, before the code merges. Exception: an
+#            additive migration whose PRs all sit on local-first repos ships as auto-applying code.
+#        10  a rootScope commit cannot be picked: not a git repo, uncommitted changes to tracked
+#            files, no such commit, or it reaches into a sub-repo. Commits already on main (the same
+#            commit or the same patch) are counted as landed.
+#        5   a PR failed its gates; 3 when GitHub refused its CI jobs for an account reason, which
+#            PARKS the ticket naming that. The gates are merge-pr.sh <repo> <pr> <N> --check, run for
+#            every PR (it awaits CI through await-ci.sh):
+#              0 mergeable or already merged · 2 human-merge/PR-only · 3 CI red/pending · 4 CI or PR
+#              state unverifiable · 5 external-PR-blocked · 6 left-open (GOVERN_AUTONOMY
+#              observe/pr-only) · 7 stale-pr-head · 8 wrong-base · 9 ci-refused-account
+#            2 and 6 are LEFT OPEN BY DESIGN: the PR is deliberately not this harness's to merge, so
+#            the ticket still lands with the PR surfaced. Any other non-zero code merges NONE of the
+#            ticket's PRs. On 3, ci-log.sh's bounded excerpt of the failing run is printed too; it is
+#            fail-open and never changes the refusal.
+#   6. Merge, repo by repo in the configured order, stopping at the first failure (exit 5) and listing
+#      what merged and what did not. An already merged PR counts as merged. For each other one,
+#      post-merge-check.sh runs the configured check on origin/main plus that PR, and only a pass is
+#      merged. Then rootScope commits are cherry-picked onto local main and pushed; a conflict rolls
+#      main back and exits 10, naming the PRs that already merged. Every refusal here leaves the ticket
+#      queued, and a re-run is safe: what is already on main is counted, not merged again.
 #   7. Only once every PR is merged (or --no-merge) and the migration step (if any) succeeded:
 #      pipe the report into land-resolution.sh <N> — the actual tickets.md edit + commit + push.
 #      A non-empty report `.tickets` array lands PER TICKET (see the loop below). Two shapes refuse
@@ -413,10 +399,28 @@ rt_print_ci_excerpt() { # <repo> <pr>
   return 0
 }
 
-# ── 2b. Queue pre-flight: refuse BEFORE any merge when land-resolution.sh would refuse to book. A
-#    tickets file with uncommitted changes this run did not make cannot be committed (exit 12), and
-#    discovering that after the merge leaves a merged PR with an unbooked ticket. Nothing merges.
-#    --no-merge skips it: no merge is at stake, and land-resolution.sh makes the same check itself. ──
+# ── 2b. Everything that can refuse, before the first merge. A merge cannot be taken back, so every
+#    check runs first and a refusal in this part always leaves every PR as it was. ─────────────────
+#
+# Report tickets[] SHAPE: a malformed array (for example "tickets":["114"], strings) can never land,
+# so no merge is spent on it.
+if [[ "$(jq -r '(.tickets // []) | length == 0 or all(.[]; (type == "object" and (.ticket | type == "number") and (.status | type == "string")) or (type == "number" and . == $n))' --argjson n "$N" <<<"$report" 2>/dev/null || echo false)" != "true" ]]; then
+  echo "resolve-ticket #$N: the report's tickets array is malformed (shape: $(printf '%s' "$report" | jq -c '.tickets' 2>/dev/null | cut -c1-200)); refusing BEFORE any merge or bookkeeping: no merge, no landing, no history row, the queue block stays. Accepted shapes: absent/null (single-ticket), [{ticket:<number>,status:<string>,note?}] (group), or a bare-number array equal to this ticket ([$N], a one-member batch). A string array is never coerced into single-ticket semantics. Fix the report's tickets array and re-run." >&2
+  exit 14
+fi
+
+# The main checkout must be on main: the landing commits there and pushes main, with or without a
+# merge, so --no-merge does not skip this.
+_guard_rc=0
+govern::publish_guard "$WS_ROOT" || _guard_rc=$?
+if [[ "$_guard_rc" -ne 0 ]]; then
+  echo "resolve-ticket #$N: refused before any merge or bookkeeping. Nothing was merged." >&2
+  exit "$_guard_rc"
+fi
+
+# A tickets file with uncommitted changes this run did not make cannot be booked (exit 12), and
+# finding that out after the merge leaves a merged PR with an unbooked ticket. --no-merge skips it:
+# no merge is at stake, and land-resolution.sh makes the same check itself.
 if [[ "$NO_MERGE" -ne 1 ]]; then
   _foreign="$(govern::queue_foreign_changes "$TICKETS_FILE")"
   if [[ -n "$_foreign" ]]; then
@@ -427,159 +431,70 @@ if [[ "$NO_MERGE" -ne 1 ]]; then
   fi
 fi
 
-# ── 2c. Report tickets[] SHAPE pre-flight: refuse BEFORE any merge or gate. A malformed array
-#    (observed live 2026-11-25: "tickets":["114"], a bare STRING array) used to slip past the
-#    silenced jq in the landing loop — the PR merged, the gate passed, "landed" printed, and
-#    land-resolution.sh never ran; the later landing classifier (exit 14) catches the shape but
-#    only AFTER the merge is spent. Refusing here keeps a merge from being spent on a report
-#    that can never land; the queue block stays intact either way. ────────────────────────────
-if [[ "$(jq -r '(.tickets // []) | length == 0 or all(.[]; (type == "object" and (.ticket | type == "number") and (.status | type == "string")) or (type == "number" and . == $n))' --argjson n "$N" <<<"$report" 2>/dev/null || echo false)" != "true" ]]; then
-  echo "resolve-ticket #$N: the report's tickets array is malformed (shape: $(printf '%s' "$report" | jq -c '.tickets' 2>/dev/null | cut -c1-200)); refusing BEFORE any merge or bookkeeping: no merge, no landing, no history row, the queue block stays. Accepted shapes: absent/null (single-ticket), [{ticket:<number>,status:<string>,note?}] (group), or a bare-number array equal to this ticket ([$N], a one-member batch). A string array is never coerced into single-ticket semantics. Fix the report's tickets array and re-run." >&2
-  exit 14
-fi
+# ── 2c. Is there real work? Collect the ticket's PRs once; everything below reads this list. ─────
+# The merged PRs on the ticket's branch whose head is exactly what the worker's checkout holds: the
+# work of a report that names no PR, when the PR was merged by hand or by an earlier run. The head
+# must match, or an old PR on a reused branch would pass for this worker's work.
+rt_merged_branch_prs() { # -> "repo<TAB>number<TAB>url" lines
+  local rec path primary repo head num state url _rest
+  rec="$(govern::ticket_record "$N" 2>/dev/null || true)"
+  path="$(jq -r '.path // ""' <<<"${rec:-null}" 2>/dev/null || true)"
+  [[ -n "$path" ]] || return 0
+  primary="$(jq -r '.primary // empty' <<<"$rec" 2>/dev/null || true)"
+  [[ "$primary" =~ ^[0-9]+$ ]] || primary="$N"
+  while IFS= read -r repo; do
+    [[ -n "$repo" && -e "$path/$repo/.git" ]] || continue
+    head="$(git -C "$path/$repo" rev-parse -q --verify HEAD 2>/dev/null || true)"
+    [[ -n "$head" ]] || continue
+    while IFS=$'\t' read -r num state url _rest; do
+      [[ -n "$num" && "$state" == "MERGED" ]] || continue
+      if govern::pr_head_is "$repo" "$num" "$head" >/dev/null 2>&1; then
+        printf '%s\t%s\t%s\n' "$repo" "$num" "$url"
+      fi
+    done < <(govern::branch_prs "$repo" "$(govern::ticket_branch "$primary" "$repo")" 2>/dev/null || true)
+  done < <(govern::_repos_merge_first)
+  return 0
+}
 
-# ── 3. Await CI + merge every PR the report names. merge-pr.sh calls await-ci.sh internally
-#    (never reimplemented here). ────────────────────────────────────────────────────────────────
 pr_lines="$(govern::collect_ticket_prs "$N" "$report")"
-MERGE_REPO_MERGED=0
-if [[ "$NO_MERGE" -eq 1 ]]; then
-  echo "resolve-ticket #$N: --no-merge — skipping CI/merge (operator already handled it), landing directly" >&2
-  MERGE_REPO_MERGED=1
-elif [[ -n "$pr_lines" ]]; then
-  # Two DIFFERENT non-zero classes:
-  #   LEFT OPEN, still land, rc 2 (human-merge/PR-only repo: a different account merges it) and
-  #     rc 6 (GOVERN_AUTONOMY observe/pr-only: PRs are opened and not merged).
-  #     Neither is a failure of the resolution: the work is done, the PR is deliberately not ours
-  #     to merge, and the ticket is booked resolved with the PR SURFACED as left-open.
-  #     Refusing to land here would strand every multi-repo ticket with a human-merge sibling and
-  #     every pr-only workspace permanently un-bookkept.
-  #   REFUSAL, do not land, rc 3 (CI red/pending), 4 (CI unverifiable), 5 (external-PR guard) and
-  #     anything unexpected. Those say "this PR is not known-good", which is exactly the case where
-  #     landing edits tickets.md against work that never merged.
-  ALL_MERGED=1
-  PR_DISPOSITIONS=""
-  while IFS=$'\t' read -r _mrepo _mnum _murl; do
-    [[ -n "$_mrepo" && -n "$_mnum" ]] || continue
-    set +e
-    "$DIR/merge-pr.sh" "$_mrepo" "$_mnum" "$N"
-    _mrc=$?
-    set -e
-    case "$_mrc" in
-      0)
-        echo "resolve-ticket #$N: merged $_mrepo#$_mnum" >&2
-        govern::is_merge_repo "$_mrepo" && MERGE_REPO_MERGED=1
-        # POST-MERGE CHECK GATE: worktree-green is not merged-green when PRs stack — each PR's
-        # CI ran on its OWN branch base, so the squash-merge can silently resolve a stacked
-        # conflict to the stale-base side and drop the other PR's lines. Run the configured
-        # check against the freshly-fetched POST-MERGE ref; on failure (or on an unverifiable
-        # merged ref) do NOT bookkeep "landed" — the merge itself already happened, so surface
-        # the merged-PR-with-blocked-landing disposition and refuse like any other refusal.
-        set +e
-        "$DIR/post-merge-check.sh" "$_mrepo" "$_mnum"
-        _pmrc=$?
-        set -e
-        if [[ "$_pmrc" -ne 0 ]]; then
-          echo "resolve-ticket #$N: $_mrepo#$_mnum MERGED but the post-merge check FAILED on the merged ref (rc=$_pmrc) — NOT booking 'landed'. The merge already happened: investigate merged main NOW (later stacked merges land on it) before resolving anything else." >&2
-          PR_DISPOSITIONS="$PR_DISPOSITIONS $_mrepo#$_mnum(merged-post-merge-check-failed)"
-          ALL_MERGED=0
-        else
-          PR_DISPOSITIONS="$PR_DISPOSITIONS $_mrepo#$_mnum(merged)"
-        fi
-        # Opt-in local sync (GOVERN_POST_MERGE_SYNC=1): fast-forward the sub-repo checkout to the
-        # just-merged remote so the driver's later reads of it are not stale. Only when the
-        # post-merge check passed, no product run is live in the checkout (GOVERN_RUN_PROBE), and the
-        # checkout sits on its default branch; ff-only, so a dirty or diverged checkout is left
-        # untouched, with a note to sync by hand. Every skip or failure leaves a pending-sync marker
-        # for the SessionStart hook, and a successful fast-forward clears it.
-        if [[ "${GOVERN_POST_MERGE_SYNC:-0}" == "1" && "$_pmrc" -eq 0 ]]; then
-          _ldir="$(govern::repo_localdir "$_mrepo")"
-          _defbr="$(govern::subrepo_default_branch "$_ldir")"
-          _curbr="$(git -C "$_ldir" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-          _pending=""
-          if govern::run_live "$_mrepo" "$_ldir"; then
-            echo "resolve-ticket #$N: note: LIVE RUN reported by the run probe in local $_mrepo checkout; skipping post-merge sync, run 'npm run sync' when it ends" >&2
-            _pending="live-run"
-          elif [[ "$_curbr" != "$_defbr" ]]; then
-            echo "resolve-ticket #$N: note: local $_mrepo checkout is on '${_curbr:-unknown}', not '$_defbr'; skipping post-merge sync" >&2
-            _pending="ff-failed"
-          elif ! git -C "$_ldir" pull --ff-only origin "$_defbr" >/dev/null 2>&1; then
-            echo "resolve-ticket #$N: note: local $_mrepo checkout not fast-forwarded to origin/$_defbr; run 'npm run sync'" >&2
-            _pending="ff-failed"
-          fi
-          if [[ -n "$_pending" ]]; then
-            govern::pending_sync_mark "$_mrepo" "$_ldir" "$_defbr" "$_pending"
-          else
-            govern::pending_sync_clear "$_mrepo"
-          fi
-        fi
-        ;;
-      2)
-        echo "resolve-ticket #$N: $_mrepo#$_mnum left open (human-merge repo: PR-only), surfaced, not merged; merge it yourself when ready." >&2
-        PR_DISPOSITIONS="$PR_DISPOSITIONS $_mrepo#$_mnum(human-merge-left-open)"
-        ;;
-      6)
-        echo "resolve-ticket #$N: $_mrepo#$_mnum left open, GOVERN_AUTONOMY=$(govern::autonomy) (the governor opens PRs, it does not auto-merge; flip to auto to enable) [autonomy]" >&2
-        if [[ "${GOVERN_KEEP_BLOCK_UNTIL_MERGE:-0}" == "1" ]]; then
-          echo "resolve-ticket #$N: GOVERN_KEEP_BLOCK_UNTIL_MERGE=1: $_mrepo#$_mnum is still unmerged, so the queue block stays. Merge it yourself: gh pr merge $_mnum --repo $(govern::repo_slug "$_mrepo") --squash --delete-branch ; then re-run: resolve-ticket.sh $N --no-merge." >&2
-          ALL_MERGED=0
-        else
-          PR_DISPOSITIONS="$PR_DISPOSITIONS $_mrepo#$_mnum(autonomy-left-open)"
-        fi
-        ;;
-      3)
-        echo "resolve-ticket #$N: $_mrepo#$_mnum refused: CI is red or still pending. Fix CI (or wait for it), then re-run resolve-ticket." >&2
-        rt_print_ci_excerpt "$_mrepo" "$_mnum"
-        ALL_MERGED=0
-        ;;
-      4) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: CI or PR state could not be verified (gh network/auth/rate-limit/5xx). Investigate, then re-run." >&2; ALL_MERGED=0 ;;
-      5) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: external-PR safety guard blocked it (not this governor's own PR/branch). Merge it by hand via gh/web if trusted, then re-run with --no-merge." >&2; ALL_MERGED=0 ;;
-      7) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: stale-pr-head: the PR's head is not the head of the worker's branch in its worktree (commits made after the last push would not land). Re-ship from the worktree (govern:ship), then re-run." >&2; ALL_MERGED=0 ;;
-      8) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: wrong-base: the PR targets a branch other than the expected base (the dispatch record's, else the sub-repo's default). Retarget it (gh api -X PATCH repos/<owner>/<repo>/pulls/$_mnum -f base=<branch>), then re-run." >&2; ALL_MERGED=0 ;;
-      9) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: ci-refused-account: GitHub refused the CI jobs before they ran (zero steps, no log: billing or a spending limit on the account). Not a code failure: fix the account, re-run CI, then re-run resolve." >&2
-         CI_REFUSED="${CI_REFUSED:-}${CI_REFUSED:+, }$_mrepo#$_mnum"; ALL_MERGED=0 ;;
-      *) echo "resolve-ticket #$N: $_mrepo#$_mnum — merge-pr.sh exited $_mrc (unexpected)." >&2; ALL_MERGED=0 ;;
-    esac
-  done <<< "$pr_lines"
-  if [[ -n "${CI_REFUSED:-}" ]]; then
-    echo "resolve-ticket #$N: PARKED: CI refused for an account reason on $CI_REFUSED (billing / spending limit). Nothing was merged or landed." >&2
-    rt_record_history parked "ci refused for an account reason (billing/spending limit) on $CI_REFUSED: not a code failure"
-    exit 3
-  fi
-  if [[ "$ALL_MERGED" != "1" ]]; then
-    echo "resolve-ticket #$N: a PR is not known-good, NOT landing the resolution. A refusal above is information, not a failure of this script: fix it (or merge by hand), then re-run." >&2
-    exit 5
-  fi
-else
-  # A report that NAMES a PR but produced no merge row is a two-consumers-of-one-field
-  # contradiction, not a PR-less resolve: one consumer read `.pr` fine (bookkeeping prints it)
-  # while the merge path saw nothing — typically a `.repo` value that matches no configured repo
-  # once normalized. Landing here deletes the queue block against a PR that never merged and then
-  # prints "landed". REFUSE instead: non-zero, block untouched, no bookkeeping, no history
-  # "resolved" row. Exit 13, NOT 12: the queue foreign-changes guard above owns 12 (two different
-  # refusals sharing one code would make callers unable to tell "tickets.md is dirty" from "the
-  # report's PR never reached the merge set"). Documented in the exit-code table in the header.
-  if [[ -n "$(govern::report_prs - <<<"$report")" ]]; then
-    echo "resolve-ticket #$N: the report NAMES a PR ($(govern::report_prs - <<<"$report" | jq -rs 'map("\(.repo // "?")#\(.number // "?")") | join(", ")' 2>/dev/null || echo '?')) but the merge path collected no PR to merge: the two consumers of the same field disagree. NOT landing: the queue block stays, nothing was merged. Check the repo name against the configured repos (and any collect_ticket_prs warning above), fix the report, then re-run: or merge by hand and re-run with --no-merge." >&2
-    rt_record_history parked "reported PR did not reach the merge set"
-    exit 13
-  fi
-  echo "resolve-ticket #$N: no PR found on the report (.pr/.prs[] empty, none discovered) — nothing to merge; landing the resolution as-is." >&2
+_report_names_pr="$(govern::report_prs - <<<"$report")"
+if [[ -z "$pr_lines" && -n "$_report_names_pr" && "$NO_MERGE" -ne 1 ]]; then
+  # The report NAMES a PR but the merge set is empty: a contradiction, not a PR-less resolve
+  # (typically a repo that matches nothing configured). Landing would delete the queue block against
+  # a PR that never merged. Exit 13, not 12: a caller can tell this from a dirty tickets.md.
+  echo "resolve-ticket #$N: the report NAMES a PR ($(jq -rs 'map("\(.repo // "?")#\(.number // "?")") | join(", ")' <<<"$_report_names_pr" 2>/dev/null || echo '?')) but the merge path collected no PR to merge: the two consumers of the same field disagree. NOT landing: the queue block stays, nothing was merged. Check the repo name against the configured repos (and any collect_ticket_prs warning above), fix the report, then re-run: or merge by hand and re-run with --no-merge." >&2
+  rt_record_history parked "reported PR did not reach the merge set"
+  exit 13
+fi
+if [[ -z "$pr_lines" && -z "$_report_names_pr" ]]; then
+  pr_lines="$(rt_merged_branch_prs)"
+  [[ -z "$pr_lines" ]] || echo "resolve-ticket #$N: the report names no PR; found already merged on the ticket's branch: $(awk -F'\t' '{printf "%s%s#%s", sep, $1, $2; sep=", "}' <<<"$pr_lines")" >&2
+fi
+# Found PRs go into the report, so the landing, the dispatch record and the history row name them too.
+if [[ -n "$pr_lines" && -z "$_report_names_pr" ]]; then
+  report="$(jq -c --arg l "$pr_lines" '.prs = ($l | split("\n") | map(select(length > 0) | split("\t")
+    | {repo: .[0], number: (.[1] | tonumber), url: (.[2] // "")}))' <<<"$report" 2>/dev/null || printf '%s' "$report")"
+fi
+_rs_n="$(jq -r '(.rootScope.commits // []) | length' <<<"$report" 2>/dev/null || echo 0)"
+
+# A report that claims "resolved" with nothing behind it must not take the ticket off the queue.
+# GOVERN_ALLOW_EMPTY_RESOLVE=1 is the way through for a deliberate no-op.
+if [[ -z "$pr_lines" && -z "$_report_names_pr" && "${_rs_n:-0}" -eq 0 && "${GOVERN_ALLOW_EMPTY_RESOLVE:-0}" != "1" \
+      && "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" != "true" ]]; then
+  echo "resolve-ticket #$N: report claims status 'resolved' but nothing actually changed (no PR, no root-scope commit, no lessonPatch): refusing BEFORE bookkeeping so the ticket stays queued. If this is a deliberate no-op, re-run with GOVERN_ALLOW_EMPTY_RESOLVE=1." >&2
+  rt_record_history parked "empty resolve refused: nothing changed"
+  exit 11
 fi
 
-# ── 4. Prod migration: ONE refusal for any needed migration ──────────────────────────────────
-# There is no apply path: no shipped script applies a migration, and the destructive/additive
-# distinction only decided WHICH refusal message a human got. Every
-# migration is now the same human step, so every needed migration gets the same message. The one
-# carve-out: an additive migration on a local-first repo ships as auto-applying code inside the
-# merged PR itself, so for those there is nothing to apply by hand and the resolve proceeds.
+# ── 3. Prod migration: no shipped script applies one, so a needed migration is a human step that
+#    comes BEFORE the merge: code that expects the new schema must not reach main ahead of it.
+#    --migration-applied is the operator saying it is done. The one exception is an additive migration
+#    whose PRs all sit on local-first repos: it ships as auto-applying code inside the PR. ──────────
 mneeded="$(jq -r '.migration.needed // false' <<<"$report" 2>/dev/null || echo false)"
 mdestr="$(jq -r '.migration.destructive // false' <<<"$report" 2>/dev/null || echo false)"
-
-# The carve-out is ADDITIVE-ONLY: a destructive migration never ships as auto-applying code, so it
-# refuses here even on a local-first repo.
 if [[ "$mneeded" == "true" && "$mdestr" != "true" && -n "$pr_lines" ]]; then
   _all_localfirst=1
-  while IFS=$'	' read -r _lfr _lfp _lfu; do
+  while IFS=$'\t' read -r _lfr _lfp _lfu; do
     [[ -n "$_lfr" ]] || continue
     govern::is_local_first_repo "$_lfr" || { _all_localfirst=0; break; }
   done <<< "$pr_lines"
@@ -588,100 +503,249 @@ if [[ "$mneeded" == "true" && "$mdestr" != "true" && -n "$pr_lines" ]]; then
     mneeded="false"
   fi
 fi
-
-if [[ "$mneeded" == "true" ]]; then
-  echo "resolve-ticket #$N: needs a prod migration ($(jq -r '.migration.name // "?"' <<<"$report")): apply it by hand, then re-run with --no-merge — NOT landing." >&2
+if [[ "$mneeded" == "true" && "$MIGRATION_APPLIED" -ne 1 ]]; then
+  echo "resolve-ticket #$N: needs a prod migration ($(jq -r '.migration.name // "?"' <<<"$report")): apply it by hand, then re-run with --migration-applied. Nothing was merged." >&2
   rt_record_history parked "prod migration needed"
   exit 6
 fi
 
-# ── 4b. Root-scope landing: cherry-pick a worker's meta-worktree commits (scripts/**, governor/**
-#    work that has no PR of its own — root paths never route through a sub-repo PR) onto local
-#    `main` BEFORE land-resolution.sh runs. Ordering is load-bearing: land-resolution.sh is what
-#    deletes the queue block, so a landing failure here must refuse the WHOLE resolve while the
-#    ticket is still queued, never delete the block against work that never actually landed.
-#
-#    A remote-less meta-repo root is a first-class supported state, never a precondition: this
-#    lands unconditionally on LOCAL main and pushes ONLY when an origin happens to exist, mirroring
-#    land-resolution.sh's own publish guard (`GOVERN_NO_PUSH` + `git remote get-url origin`). ─────
-ROOT_SCOPE_LANDED=0
-_rs_n="$(jq -r '(.rootScope.commits // []) | length' <<<"$report" 2>/dev/null || echo 0)"
+# ── 3b. Root scope: can the worker's meta-worktree commits (scripts/**, governor/**: root paths have
+#    no PR of their own) be picked onto local main? The guard above already proved HEAD is main.
+#    Untracked files are no obstacle: git itself refuses a pick that would overwrite one. ───────────
+rt_root_scope_refuse() { # <message> <history note>
+  echo "resolve-ticket #$N: $1 NOT landing. Nothing was merged." >&2
+  rt_record_history parked "rootScope: $2"
+  exit 10
+}
+# Is <full-sha> already on main, itself or as a commit with the same patch? A second run after a
+# partial landing meets the commits the first one picked.
+rt_commit_on_main() { # <full-sha>
+  git -C "$WS_ROOT" merge-base --is-ancestor "$1" HEAD 2>/dev/null && return 0
+  local marks
+  marks="$(git -C "$WS_ROOT" cherry HEAD "$1" 2>/dev/null || true)"
+  grep -qxF -- "- $1" <<<"$marks"
+}
+_rs_pick=()
+_rs_already=0
 if [[ "${_rs_n:-0}" -gt 0 ]]; then
-  git -C "$WS_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
-    echo "resolve-ticket #$N: rootScope.commits reported but $WS_ROOT is not a git repo — NOT landing." >&2
-    rt_record_history parked "rootScope: main checkout is not a git repo"
-    exit 10
-  }
-  [[ -z "$(git -C "$WS_ROOT" status --porcelain 2>/dev/null)" ]] || {
-    echo "resolve-ticket #$N: rootScope.commits reported but the main checkout has uncommitted changes — NOT landing. Clean it by hand, then re-run." >&2
-    rt_record_history parked "rootScope: main checkout dirty"
-    exit 10
-  }
-  _rs_branch="$(git -C "$WS_ROOT" symbolic-ref --short -q HEAD 2>/dev/null || true)"
-  [[ "$_rs_branch" == "main" ]] || {
-    echo "resolve-ticket #$N: rootScope.commits reported but the main checkout's HEAD is '${_rs_branch:-detached}', not 'main' — NOT landing. Check out main by hand, then re-run." >&2
-    rt_record_history parked "rootScope: main checkout not on main"
-    exit 10
-  }
-
-  _rs_prehead="$(git -C "$WS_ROOT" rev-parse HEAD)"
-  declare -a _rs_shas=()
-  while IFS= read -r _rs_sha; do [[ -n "$_rs_sha" ]] && _rs_shas+=("$_rs_sha"); done \
-    < <(jq -r '.rootScope.commits[]' <<<"$report" 2>/dev/null || true)
-
-  _rs_bad=""
-  for _rs_sha in "${_rs_shas[@]}"; do
-    if ! git -C "$WS_ROOT" cat-file -e "${_rs_sha}^{commit}" 2>/dev/null; then
-      _rs_bad="$_rs_sha (no such commit)"; break
+  git -C "$WS_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+    || rt_root_scope_refuse "rootScope.commits reported but $WS_ROOT is not a git repo." "main checkout is not a git repo"
+  [[ -z "$(git -C "$WS_ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]] \
+    || rt_root_scope_refuse "rootScope.commits reported but the main checkout has uncommitted changes to tracked files. Clean it by hand, then re-run." "main checkout dirty"
+  while IFS= read -r _rs_sha; do
+    [[ -n "$_rs_sha" ]] || continue
+    _rs_full="$(git -C "$WS_ROOT" rev-parse -q --verify "${_rs_sha}^{commit}" 2>/dev/null || true)"
+    _rs_bad=""
+    if [[ -z "$_rs_full" ]]; then
+      _rs_bad="$_rs_sha (no such commit)"
+    else
+      _rs_paths="$(git -C "$WS_ROOT" diff-tree --no-commit-id --name-only -r "$_rs_full" 2>/dev/null || true)"
+      while IFS= read -r _rs_p; do
+        [[ -n "$_rs_p" ]] || continue
+        for _rs_sub in ${REPOS[@]+"${REPOS[@]}"}; do
+          case "$_rs_p" in "$_rs_sub"/*) _rs_bad="$_rs_sha touches sub-repo path $_rs_p"; break 2 ;; esac
+        done
+      done <<< "$_rs_paths"
     fi
-    _rs_paths="$(git -C "$WS_ROOT" diff-tree --no-commit-id --name-only -r "$_rs_sha" 2>/dev/null || true)"
-    while IFS= read -r _rs_p; do
-      [[ -n "$_rs_p" ]] || continue
-      for _rs_sub in "${REPOS[@]}"; do
-        case "$_rs_p" in "$_rs_sub"/*) _rs_bad="$_rs_sha touches sub-repo path $_rs_p"; break 2 ;; esac
-      done
-    done <<< "$_rs_paths"
-    [[ -z "$_rs_bad" ]] || break
-  done
-  if [[ -n "$_rs_bad" ]]; then
-    echo "resolve-ticket #$N: rootScope commit $_rs_bad — only root paths are ever cherry-picked here, never a sub-repo. NOT landing; fix the report and re-run." >&2
-    rt_record_history parked "rootScope: bad commit ($_rs_bad)"
-    exit 10
-  fi
-
-  if ! ( cd "$WS_ROOT" && git cherry-pick -x "${_rs_shas[@]}" ); then
-    git -C "$WS_ROOT" cherry-pick --abort >/dev/null 2>&1 || true
-    # Narrow rollback, never `reset --hard` a repo this script does not exclusively own — mirrors
-    # land-resolution.sh's own sub-repo-lesson rollback (reset --mixed to the captured prehead).
-    git -C "$WS_ROOT" reset --mixed "$_rs_prehead" >/dev/null 2>&1 || true
-    echo "resolve-ticket #$N: rootScope cherry-pick failed — main checkout rolled back to $_rs_prehead. NOT landing; resolve the conflict by hand, then re-run." >&2
-    rt_record_history parked "rootScope: cherry-pick failed"
-    exit 10
-  fi
-  if [[ "${GOVERN_NO_PUSH:-0}" != "1" ]] && git -C "$WS_ROOT" remote get-url origin >/dev/null 2>&1; then
-    git -C "$WS_ROOT" push origin HEAD:main >/dev/null 2>&1 \
-      || echo "resolve-ticket #$N: rootScope commits landed on local main but push to origin failed — reconcile by hand ('git pull --rebase origin main && git push')" >&2
-  fi
-  ROOT_SCOPE_LANDED=1
-  echo "resolve-ticket #$N: rootScope landed ${#_rs_shas[@]} commit(s) onto main" >&2
+    [[ -z "$_rs_bad" ]] \
+      || rt_root_scope_refuse "rootScope commit $_rs_bad: only root paths are ever cherry-picked here, never a sub-repo. Fix the report and re-run." "bad commit ($_rs_bad)"
+    if rt_commit_on_main "$_rs_full"; then
+      _rs_already=$((_rs_already + 1))
+    else
+      _rs_pick+=("$_rs_full")
+    fi
+  done < <(jq -r '.rootScope.commits[]' <<<"$report" 2>/dev/null || true)
+  [[ $(( _rs_already + ${#_rs_pick[@]} )) -gt 0 ]] \
+    || rt_root_scope_refuse "rootScope.commits is not a list of commit ids. Fix the report and re-run." "commits is not a list"
+  [[ "$_rs_already" -eq 0 ]] \
+    || echo "resolve-ticket #$N: rootScope: $_rs_already commit(s) already on main, counted as landed" >&2
 fi
 
-# ── 4c. Refuse an EMPTY resolve: a report claiming status "resolved" that produced no PR, no
-#    landed root-scope commit and no lessonPatch must not bookkeep the ticket
-#    off the queue — that would delete the block while nothing about it actually changed. Escape
-#    hatch for a genuinely deliberate no-op: GOVERN_ALLOW_EMPTY_RESOLVE=1. ──────────────────────────
-_rs_changed=0
-# The report's OWN claim, not this script's discovery/verification pipeline: `pr_lines` folds in
-# `gh`-verified/discovered PRs (govern::collect_ticket_prs), which can legitimately come back empty
-# in an environment that can't reach `gh` even though the worker genuinely reported a PR — that is
-# an environment limit, never evidence the resolve was empty.
-[[ -z "$(govern::report_prs - <<<"$report")" ]] || _rs_changed=1
-[[ "$ROOT_SCOPE_LANDED" == "1" ]] && _rs_changed=1
-[[ "$(jq -r '.lessonPatch != null' <<<"$report" 2>/dev/null || echo false)" == "true" ]] && _rs_changed=1
-if [[ "$_rs_changed" -ne 1 && "${GOVERN_ALLOW_EMPTY_RESOLVE:-0}" != "1" ]]; then
-  echo "resolve-ticket #$N: report claims status 'resolved' but nothing actually changed (no PR, no landed root-scope commit, no lessonPatch) — refusing BEFORE bookkeeping so the ticket stays queued. If this is a deliberate no-op, re-run with GOVERN_ALLOW_EMPTY_RESOLVE=1." >&2
-  rt_record_history parked "empty resolve refused: nothing changed"
-  exit 11
+# ── 3c. Every PR's gates, merging nothing: merge-pr.sh --check, which awaits CI itself. Its exit
+#    codes fall in two classes:
+#      LEFT OPEN BY DESIGN, still lands: 2 (human-merge repo, another account merges it) and 6
+#        (GOVERN_AUTONOMY observe/pr-only). The work is done and the PR is surfaced; refusing here
+#        would strand every ticket with a human-merge sibling and every pr-only workspace.
+#      REFUSAL: 3, 4, 5, 7, 8, 9 and anything unexpected. The PR is not known to be good, and no
+#        sibling merges either: half a multi-repo change on main is worse than none. ───────────────
+_pr_repos=(); _pr_nums=(); _pr_rcs=()
+_merged_now=""      # merged by this run
+_merged_before=""   # found merged already
+_unmerged=""        # refused, or never reached
+rt_pr_is_merged() { # <repo> <pr>: rc 1 also when GitHub cannot say, and the merge gates decide then
+  jq -e '(.mergedAt // "") != ""' >/dev/null 2>&1 < <(govern::pr_times "$1" "$2" 2>/dev/null || true)
+}
+rt_print_merge_state() { # what is on main and what is not, for a refusal
+  if [[ -n "$_merged_now" ]]; then
+    echo "resolve-ticket #$N: merged by this run: $_merged_now." >&2
+  elif [[ -z "$_merged_before" ]]; then
+    echo "resolve-ticket #$N: Nothing was merged." >&2
+  fi
+  [[ -z "$_merged_before" ]] || echo "resolve-ticket #$N: already merged before this run: $_merged_before." >&2
+  [[ -z "$_unmerged" ]] || echo "resolve-ticket #$N: not merged: $_unmerged." >&2
+  return 0
+}
+
+if [[ "$NO_MERGE" -eq 1 ]]; then
+  echo "resolve-ticket #$N: --no-merge: skipping CI/merge (operator already handled it), landing directly" >&2
+elif [[ -z "$pr_lines" ]]; then
+  echo "resolve-ticket #$N: no PR found on the report (.pr/.prs[] empty, none discovered): nothing to merge; landing the resolution as-is." >&2
+else
+  while IFS=$'\t' read -r _mrepo _mnum _murl; do
+    [[ -n "$_mrepo" && -n "$_mnum" ]] || continue
+    _pr_repos+=("$_mrepo"); _pr_nums+=("$_mnum")
+  done <<< "$pr_lines"
+  _refused=0
+  _ci_refused=""
+  # Every PR is checked even after a refusal, so one run names everything there is to fix. The
+  # scripts get no stdin: this one's may be an open pipe, and a check command may read it.
+  for (( _i = 0; _i < ${#_pr_repos[@]}; _i++ )); do
+    _mrepo="${_pr_repos[$_i]}"; _mnum="${_pr_nums[$_i]}"
+    _mrc=0
+    "$DIR/merge-pr.sh" "$_mrepo" "$_mnum" "$N" --check </dev/null || _mrc=$?
+    _pr_rcs+=("$_mrc")
+    _bad=1
+    case "$_mrc" in
+      0) _bad=0 ;;
+      2) echo "resolve-ticket #$N: $_mrepo#$_mnum left open (human-merge repo: PR-only), surfaced, not merged; merge it yourself when ready." >&2
+         _bad=0 ;;
+      6) echo "resolve-ticket #$N: $_mrepo#$_mnum left open, GOVERN_AUTONOMY=$(govern::autonomy) (the governor opens PRs, it does not auto-merge; flip to auto to enable) [autonomy]" >&2
+         if [[ "${GOVERN_KEEP_BLOCK_UNTIL_MERGE:-0}" == "1" ]]; then
+           echo "resolve-ticket #$N: GOVERN_KEEP_BLOCK_UNTIL_MERGE=1: $_mrepo#$_mnum is still unmerged, so the queue block stays. Merge it yourself: gh pr merge $_mnum --repo $(govern::repo_slug "$_mrepo") --squash --delete-branch ; then re-run: resolve-ticket.sh $N --no-merge." >&2
+         else
+           _bad=0
+         fi ;;
+      3) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: CI is red or still pending. Fix CI (or wait for it), then re-run resolve-ticket." >&2
+         rt_print_ci_excerpt "$_mrepo" "$_mnum" ;;
+      4) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: CI or PR state could not be verified (gh network/auth/rate-limit/5xx). Investigate, then re-run." >&2 ;;
+      5) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: external-PR safety guard blocked it (not this governor's own PR/branch). Merge it by hand via gh/web if trusted, then re-run with --no-merge." >&2 ;;
+      7) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: stale-pr-head: the PR's head is not the head of the worker's branch in its worktree (commits made after the last push would not land). Re-ship from the worktree (govern:ship), then re-run." >&2 ;;
+      8) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: wrong-base: the PR targets a branch other than the expected base (the dispatch record's, else the sub-repo's default). Retarget it (gh api -X PATCH repos/<owner>/<repo>/pulls/$_mnum -f base=<branch>), then re-run." >&2 ;;
+      9) echo "resolve-ticket #$N: $_mrepo#$_mnum refused: ci-refused-account: GitHub refused the CI jobs before they ran (zero steps, no log: billing or a spending limit on the account). Not a code failure: fix the account, re-run CI, then re-run resolve." >&2
+         _ci_refused="$_ci_refused${_ci_refused:+, }$_mrepo#$_mnum" ;;
+      *) echo "resolve-ticket #$N: $_mrepo#$_mnum: merge-pr.sh --check exited $_mrc (unexpected)." >&2 ;;
+    esac
+    [[ "$_bad" -eq 0 ]] || _refused=1
+  done
+  if [[ "$_refused" -eq 1 ]]; then
+    for (( _i = 0; _i < ${#_pr_repos[@]}; _i++ )); do
+      _mref="${_pr_repos[$_i]}#${_pr_nums[$_i]}"
+      if [[ "${_pr_rcs[$_i]}" -eq 0 ]] && rt_pr_is_merged "${_pr_repos[$_i]}" "${_pr_nums[$_i]}"; then
+        _merged_before="$_merged_before${_merged_before:+, }$_mref"
+      else
+        _unmerged="$_unmerged${_unmerged:+, }$_mref"
+      fi
+    done
+    rt_print_merge_state
+    if [[ -n "$_ci_refused" ]]; then
+      echo "resolve-ticket #$N: PARKED: CI refused for an account reason on $_ci_refused (billing / spending limit). Nothing was landed." >&2
+      rt_record_history parked "ci refused for an account reason (billing/spending limit) on $_ci_refused: not a code failure"
+      exit 3
+    fi
+    echo "resolve-ticket #$N: a PR is not known-good, NOT landing the resolution. A refusal above is information, not a failure of this script: fix it (or merge by hand), then re-run." >&2
+    exit 5
+  fi
+fi
+
+# ── 4. Merge, in the collected order (auto-merge repos before human-merge ones), and stop at the
+#    first failure. ─────────────────────────────────────────────────────────────────────────────────
+# Opt-in local sync (GOVERN_POST_MERGE_SYNC=1): fast-forward the sub-repo checkout to the just-merged
+# remote so the driver's later reads of it are not stale. Only when no product run is live in the
+# checkout (GOVERN_RUN_PROBE) and it sits on its default branch; ff-only, so a dirty or diverged
+# checkout is left untouched, with a note to sync by hand. Every skip or failure leaves a pending-sync
+# marker for the SessionStart hook, and a successful fast-forward clears it.
+rt_post_merge_sync() { # <repo>
+  [[ "${GOVERN_POST_MERGE_SYNC:-0}" == "1" ]] || return 0
+  local repo="$1" ldir defbr curbr pending=""
+  ldir="$(govern::repo_localdir "$repo")"
+  defbr="$(govern::subrepo_default_branch "$ldir")"
+  curbr="$(git -C "$ldir" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+  if govern::run_live "$repo" "$ldir"; then
+    echo "resolve-ticket #$N: note: LIVE RUN reported by the run probe in local $repo checkout; skipping post-merge sync, run 'npm run sync' when it ends" >&2
+    pending="live-run"
+  elif [[ "$curbr" != "$defbr" ]]; then
+    echo "resolve-ticket #$N: note: local $repo checkout is on '${curbr:-unknown}', not '$defbr'; skipping post-merge sync" >&2
+    pending="ff-failed"
+  elif ! git -C "$ldir" pull --ff-only origin "$defbr" >/dev/null 2>&1; then
+    echo "resolve-ticket #$N: note: local $repo checkout not fast-forwarded to origin/$defbr; run 'npm run sync'" >&2
+    pending="ff-failed"
+  fi
+  if [[ -n "$pending" ]]; then
+    govern::pending_sync_mark "$repo" "$ldir" "$defbr" "$pending"
+  else
+    govern::pending_sync_clear "$repo"
+  fi
+  return 0
+}
+
+_merge_failed=0
+for (( _i = 0; _i < ${#_pr_repos[@]}; _i++ )); do
+  _mrepo="${_pr_repos[$_i]}"; _mnum="${_pr_nums[$_i]}"; _mref="$_mrepo#$_mnum"
+  case "${_pr_rcs[$_i]}" in
+    2) PR_DISPOSITIONS="$PR_DISPOSITIONS $_mref(human-merge-left-open)"; continue ;;
+    6) PR_DISPOSITIONS="$PR_DISPOSITIONS $_mref(autonomy-left-open)"; continue ;;
+  esac
+  if [[ "$_merge_failed" -eq 1 ]]; then
+    _unmerged="$_unmerged${_unmerged:+, }$_mref"
+    continue
+  fi
+  if rt_pr_is_merged "$_mrepo" "$_mnum"; then
+    # Its merged tree is main itself, so there is no prospective tree left to check.
+    echo "resolve-ticket #$N: $_mref was already merged" >&2
+    _merged_before="$_merged_before${_merged_before:+, }$_mref"
+  else
+    # Green on its own branch is not green once merged: each PR's CI ran on its own base. Check the
+    # tree this merge would produce, on top of the siblings merged just above, while the PR is open.
+    _pmrc=0
+    "$DIR/post-merge-check.sh" "$_mrepo" "$_mnum" </dev/null || _pmrc=$?
+    if [[ "$_pmrc" -ne 0 ]]; then
+      echo "resolve-ticket #$N: $_mref NOT merged: the merged-tree check FAILED (rc=$_pmrc; 7 = the check command failed on origin/main plus this PR, 8 = that tree could not be built or verified). The PR stays open: fix it, then re-run." >&2
+      _merge_failed=1
+      _unmerged="$_unmerged${_unmerged:+, }$_mref"
+      continue
+    fi
+    # CI was confirmed by the check above; the base and the head are read again right before the merge.
+    _mrc=0
+    GOVERN_SKIP_CI=1 "$DIR/merge-pr.sh" "$_mrepo" "$_mnum" "$N" </dev/null || _mrc=$?
+    if [[ "$_mrc" -ne 0 ]]; then
+      echo "resolve-ticket #$N: $_mref NOT merged: it passed every gate, then merge-pr.sh exited $_mrc at the merge (its own message is above)." >&2
+      _merge_failed=1
+      _unmerged="$_unmerged${_unmerged:+, }$_mref"
+      continue
+    fi
+    echo "resolve-ticket #$N: merged $_mref" >&2
+    _merged_now="$_merged_now${_merged_now:+, }$_mref"
+  fi
+  PR_DISPOSITIONS="$PR_DISPOSITIONS $_mref(merged)"
+  rt_post_merge_sync "$_mrepo"
+done
+if [[ "$_merge_failed" -eq 1 ]]; then
+  rt_print_merge_state
+  echo "resolve-ticket #$N: NOT landing the resolution: the queue block stays. Fix the failure above, then re-run: a PR that is already merged is counted as merged." >&2
+  exit 5
+fi
+
+# ── 4b. Root scope: pick the worker's root commits onto local main, after the merges and BEFORE
+#    land-resolution.sh, which deletes the queue block: a failed pick must leave the ticket queued.
+#    A root with no remote is a supported state: push_main then has nothing to do. ─────────────────
+if [[ "${_rs_n:-0}" -gt 0 ]]; then
+  if [[ "${#_rs_pick[@]}" -gt 0 ]]; then
+    _rs_prehead="$(git -C "$WS_ROOT" rev-parse HEAD)"
+    if ! ( cd "$WS_ROOT" && git cherry-pick -x "${_rs_pick[@]}" </dev/null ); then
+      git -C "$WS_ROOT" cherry-pick --abort >/dev/null 2>&1 || true
+      # Narrow rollback, never `reset --hard`: this script does not own everything in the checkout.
+      [[ "$(git -C "$WS_ROOT" rev-parse HEAD)" == "$_rs_prehead" ]] \
+        || git -C "$WS_ROOT" reset --mixed "$_rs_prehead" >/dev/null 2>&1 || true
+      echo "resolve-ticket #$N: rootScope cherry-pick failed: main checkout rolled back to $_rs_prehead. NOT landing; the queue block stays. Resolve the conflict by hand, then re-run." >&2
+      [[ -z "$_merged_now$_merged_before" ]] \
+        || echo "resolve-ticket #$N: these PRs are already merged: $_merged_now${_merged_now:+${_merged_before:+, }}$_merged_before. A re-run is safe: it counts them as merged and skips a root commit that is already on main." >&2
+      rt_record_history parked "rootScope: cherry-pick failed"
+      exit 10
+    fi
+    echo "resolve-ticket #$N: rootScope landed ${#_rs_pick[@]} commit(s) onto main" >&2
+  fi
+  govern::push_main "$WS_ROOT" \
+    || echo "resolve-ticket #$N: rootScope commits are on local main but were not pushed; the landing below tries again" >&2
 fi
 
 # ── 5. Land: pipe the report into the EXISTING land-resolution.sh (the real tickets.md edit +

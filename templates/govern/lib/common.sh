@@ -1396,7 +1396,7 @@ govern::collect_ticket_prs() {
   # "FULL" set this function promises, even though it was sitting right there in `all`. That silent
   # drop is what let a clean worker resolve (status:"resolved", a real open harness PR) fall through
   # with no PR recognized downstream. Re-scan `all` for any row matching a known harness slug and
-  # emit it too, re-verified still-open via govern::pr_state (verify them here instead of trusting
+  # emit it too, re-verified open or merged via govern::pr_state (verify them here instead of trusting
   # the worker's JSON blind).
   local known_repos
   known_repos="$(govern::_repos_merge_first)"
@@ -1591,7 +1591,8 @@ govern::is_harness_repo() { # repo -> 0/1
 # Verify a reported PR against a harness/meta-repo slug DIRECTLY via govern::pr_view, bypassing the
 # sub-repo-name allowlist scan entirely (that scan is what drops it). Prints
 # "repo<TAB>number<TAB>url" and returns 0 only if $1 matches a known harness slug AND gh confirms the
-# PR is still OPEN there; returns 1 (prints nothing) otherwise.
+# PR is OPEN or MERGED there; returns 1 (prints nothing) otherwise. A merged one stays in the set so a
+# second resolve run books it instead of finding no PR; a closed one is not the ticket's landing.
 govern::harness_pr_verify() { # repo number -> "repo\tnumber\turl"
   local repo="$1" num="$2" slug matched="" state url v
   command -v gh >/dev/null 2>&1 || return 1
@@ -1603,7 +1604,7 @@ govern::harness_pr_verify() { # repo number -> "repo\tnumber\turl"
   [[ -n "$matched" ]] || return 1
   v="$(govern::pr_view "$matched" "$num" 2>/dev/null)" || return 1
   state="$(jq -r "$GOVERN_PR_STATE_JQ" <<<"$v" 2>/dev/null || true)"
-  [[ "$state" == "OPEN" ]] || return 1
+  [[ "$state" == "OPEN" || "$state" == "MERGED" ]] || return 1
   url="$(jq -r '.url // ""' <<<"$v" 2>/dev/null || true)"
   printf '%s\t%s\t%s\n' "$repo" "$num" "$url"
 }

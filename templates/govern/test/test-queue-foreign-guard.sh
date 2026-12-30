@@ -93,6 +93,7 @@ exit "${STUB_LAND_RC:-0}"
 STUB
 cat > "$T/bin/merge-pr.sh" <<'STUB'
 #!/usr/bin/env bash
+[[ "${4:-}" == "--check" ]] && exit 0   # the gates pass; only a real merge is logged
 printf 'merge %s %s\n' "${1:-}" "${2:-}" >> "$CALLS_LOG"
 exit 0
 STUB
