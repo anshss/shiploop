@@ -121,7 +121,8 @@
 #      what it holds is printed. Also kept: one with a live process inside (the process is named;
 #      `worktree:rm --sweep` takes it once it is idle), and a group's while any member did not land.
 #      The report's PRs are copied into the record first, so a kept worktree's record still says which
-#      PRs merged. The report and agent records of the tickets that landed are removed.
+#      PRs merged. The report and agent records of the tickets that landed are removed; one
+#      that stays open with unmet clauses keeps its reports as reports/<N>.<epoch>.json.
 #   9. Each ticket's outcome goes into ticket-history.jsonl under its own number, in the
 #      {ticket,run,status,ts} shape every reader expects.
 #
@@ -735,6 +736,7 @@ _rnote="${_rnote# }"
 [[ -n "$_rnote" ]] || _rnote="$(govern::report_prs - <<<"$report" | jq -rs '.[0].url // ""' 2>/dev/null || true)"
 
 LANDED=""   # the ticket numbers booked by this run, space separated
+KEPT_OPEN="" # those of them that stay in the queue with unmet clauses
 
 # Run land-resolution.sh and turn its exit code into this script's. Returns only on success.
 rt_land_call() { # <who, for messages> <report body> <land-resolution args>...
@@ -782,6 +784,7 @@ rt_land_ticket() { # <ticket> <who, for messages>
   rt_land_call "$who" "$body" "$t" ${flags[@]+"${flags[@]}"}
   if [[ "${#flags[@]}" -gt 0 ]]; then
     echo "resolve-ticket #$N: #$t stays in the queue with only its $unmet unmet Done-when clause(s); --accept-unmet closes a ticket regardless." >&2
+    KEPT_OPEN="${KEPT_OPEN:+$KEPT_OPEN }$t"
   fi
   LANDED="${LANDED:+$LANDED }$t"
   rt_record_history resolved "$_rnote" "$t"
@@ -926,12 +929,29 @@ fi
 #    Everything here is gitignored, per-machine state whose owning ticket has now LANDED, so it
 #    is dead weight the moment the booking commits — and it never was: reports/<N>.json and
 #    agents/<N>/ piled up per ticket forever. Best-effort and silent about absence: a --no-merge
-#    re-run, or a workspace that never captured a report, simply has nothing to remove. ─────────
+#    re-run, or a workspace that never captured a report, simply has nothing to remove.
+#    An unresolved attempt's report is saved as reports/<N>.<epoch>.json, and those go too once the
+#    ticket closes. A ticket kept open by unmet clauses gets another attempt, and these files are the
+#    only place the earlier ones say what went wrong, so they stay; the report just landed joins them,
+#    because the queue block keeps the unmet clauses but not the evidence given for them. It must not
+#    stay as reports/<N>.json, which the next resolve would read as a new report. ─────────
 rt_state_cleanup() { # <ticket-number>...
-  local t aid f
+  local t aid f e
   for t in "$@"; do
     [[ "$t" =~ ^[0-9]+$ ]] || continue
-    rm -f "$GOVERNOR_DIR/reports/$t.json" 2>/dev/null || true
+    if [[ " $KEPT_OPEN " == *" $t "* ]]; then
+      if [[ -f "$GOVERNOR_DIR/reports/$t.json" ]]; then
+        e="$(date +%s)"
+        while [[ -e "$GOVERNOR_DIR/reports/$t.$e.json" ]]; do e=$((e + 1)); done
+        mv -f "$GOVERNOR_DIR/reports/$t.json" "$GOVERNOR_DIR/reports/$t.$e.json" 2>/dev/null || true
+      fi
+    else
+      rm -f "$GOVERNOR_DIR/reports/$t.json" 2>/dev/null || true
+      for f in "$GOVERNOR_DIR/reports/$t".*.json; do
+        e="${f#"$GOVERNOR_DIR/reports/$t."}"; e="${e%.json}"
+        if [[ "$e" =~ ^[0-9]+$ ]]; then rm -f "$f" 2>/dev/null || true; fi
+      done
+    fi
     if [[ -d "$GOVERNOR_DIR/agents/$t" ]]; then
       # The ticket's background-task ledger entries are keyed by the agent ids that ran it
       # (governor/agents/<t>/<agent-id>.json); their wait guards are done once the ticket lands.
