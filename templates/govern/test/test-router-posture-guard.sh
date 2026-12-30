@@ -90,4 +90,23 @@ print(json.dumps({"tool_name": "Bash", "transcript_path": "/tmp/sess/transcript.
 out="$(env -u GOVERN_RUN bash "$GUARD" < "$PL")"
 assert_contains "$out" "ROUTER POSTURE" "5. the same call from the driver (no agent_id) is advised (negative control)"
 
+# -- 6. A Read is measured by the lines it can return: from its offset to the end, at most limit.
+seq 1 1500 > "$TMPDIR/big.txt"
+readcall() { # <session> <offset|""> <limit|"">
+  python3 -c '
+import json, sys
+ti = {"file_path": sys.argv[2]}
+if sys.argv[3]: ti["offset"] = int(sys.argv[3])
+if sys.argv[4]: ti["limit"] = int(sys.argv[4])
+print(json.dumps({"tool_name": "Read", "transcript_path": "/tmp/s/t.jsonl", "session_id": sys.argv[1], "tool_input": ti}))
+' "$1" "$TMPDIR/big.txt" "$2" "$3" > "$PL"
+  env -u GOVERN_RUN bash "$GUARD" < "$PL"
+}
+assert_contains "$(readcall r1 "" "")" "a 1500-line inline Read" "6. a whole-file Read counts every line"
+assert_eq "$(readcall r2 1401 2000)" "" "6. the last 100 lines with a large limit are silent"
+assert_eq "$(readcall r3 1401 "")" "" "6. the last 100 lines with no limit are silent"
+assert_contains "$(readcall r4 101 1200)" "a 1200-line inline Read" "6. a limit below what is left is the count"
+assert_contains "$(readcall r5 101 5000)" "a 1400-line inline Read" "6. a limit past the end counts what is left"
+assert_eq "$(readcall r6 9000 2000)" "" "6. an offset past the end is silent"
+
 assert_done

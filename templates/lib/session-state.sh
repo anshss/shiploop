@@ -20,6 +20,21 @@ session_state_dir() { # <session_id> -> dir
   printf '%s\n' "$d"
 }
 
+# govern::hook_agent_id <agent_id> <transcript_path>: who made a tool call, as a file name part, from
+# the two payload fields that tell. Subagents share their session's id, so state that belongs to one
+# agent's context (what it has been told) is keyed on this as well. The payload's agent_id when there
+# is one, else the id in the agent's own transcript name (agent-<id>.jsonl), else `main`, the session
+# itself. Always returns 0.
+govern::hook_agent_id() {
+  local id="${1:-}" base="${2:-}"
+  base="${base##*/}"
+  if [ -z "$id" ]; then
+    case "$base" in agent-*.jsonl) id="${base#agent-}"; id="${id%.jsonl}" ;; esac
+  fi
+  printf '%s\n' "$(printf '%s' "${id:-main}" | tr -c 'A-Za-z0-9._-' '_')"
+  return 0
+}
+
 # govern::hook_payload_once: read a hook's JSON payload from stdin, once, and export the fields Stop
 # guards branch on: session_id, transcript_path, stop_hook_active ("true" or "false"), and
 # hook_payload, the whole payload, for any other field. jq when present, else a plain text match.

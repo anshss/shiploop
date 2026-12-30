@@ -7,8 +7,8 @@
 # A base outside it is not: no sub-repo or directory CLAUDE.md loads for a file under it, so every
 # edit made there, by the driver or by a worker, would run without the rules of the code it changes.
 # This hook closes that gap: for a file under the worktree base it walks from the file's directory
-# up to the worktree's meta root and emits, top-down, each CLAUDE.md on that path that this session
-# has not had yet.
+# up to the worktree's meta root and emits, top-down, each CLAUDE.md on that path that this agent
+# (the session itself, or one subagent in it: each has its own context) has not had yet.
 #
 # What it does not do
 #   * A file under $CLAUDE_PROJECT_DIR is never served: Claude Code loads those itself, and a session
@@ -20,22 +20,34 @@
 #
 # Delivery
 #   Each CLAUDE.md is emitted as additionalContext headed `Contents of <path> (worktree copy; Claude
-#   Code does not load this path itself):`. It is stamped per session id, repo-relative path and
-#   content hash, so a branch that changed the file emits it again and an unchanged one never twice.
+#   Code does not load this path itself):`. It is stamped per session id, agent id,
+#   repo-relative path and content hash, so a branch that changed the file emits it again and an
+#   unchanged one never twice. After a compaction rules-rearm.sh removes the session's own stamps,
+#   since the text went with the old context. Stamps live in the session's state dir
+#   (lib/session-state.sh), which SessionEnd removes.
 #   A file over 9,500 chars is emitted as its path plus an instruction to read it, and the total text
 #   of one call stays under 10,000 chars (the limit above which a hook string reaches the model only
 #   as a file path and a short preview): once a file would not fit, it and the rest of the chain
 #   become path lines.
 #
 # Never blocks; always exits 0; silent when nothing applies.
-#   GOVERN_RULES_STATE_DIR=   override the per-session stamp dir (tests), as rules-on-touch.sh
+#   GOVERN_CMD_STATE_DIR=     where the stamps go instead of the session's state dir
+#   GOVERN_RULES_STATE_DIR=   the same for this hook and rules-on-touch.sh together (tests); the
+#                             name above wins here
 set -u
 
 payload="$(cat 2>/dev/null || true)"
 [ -n "$payload" ] || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0
 
-out="$(printf '%s' "$payload" | GOVERN_CMD_STATE_DIR="${GOVERN_RULES_STATE_DIR:-${TMPDIR:-/tmp}}" python3 -c '
+# lib/session-state.sh sits beside hooks/ in the plugin, in the lib/ next to this file in a
+# workspace's scripts/.
+_cot_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_cot_lib="$_cot_dir/../lib/session-state.sh"
+[ -f "$_cot_lib" ] || _cot_lib="$_cot_dir/lib/session-state.sh"
+
+out="$(printf '%s' "$payload" | GOVERN_CMD_STATE_DIR="${GOVERN_CMD_STATE_DIR:-${GOVERN_RULES_STATE_DIR:-}}" \
+  SHIPLOOP_STATE_LIB="$_cot_lib" python3 -c '
 import sys, os, json, hashlib, subprocess
 
 try:
@@ -113,7 +125,19 @@ if not chain:
     sys.exit(0)
 
 sid = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in (d.get("session_id") or "")) or "nosession"
-state = os.environ.get("GOVERN_CMD_STATE_DIR") or "/tmp"
+# The two shared helpers say who is calling and where the session keeps its state; one shell, and
+# only for a call that has something to deliver.
+agent = state = ""
+try:
+    agent, state = subprocess.run(
+        ["bash", "-c", ". \"$1\" && govern::hook_agent_id \"$2\" \"$3\" && session_state_dir \"$4\"",
+         "_", os.environ.get("SHIPLOOP_STATE_LIB", ""), str(d.get("agent_id") or ""),
+         str(d.get("transcript_path") or ""), sid],
+        capture_output=True, text=True, timeout=5).stdout.split("\n")[:2]
+except Exception:
+    pass
+agent = agent or "main"
+state = os.environ.get("GOVERN_CMD_STATE_DIR") or state or os.environ.get("TMPDIR") or "/tmp"
 try:
     os.makedirs(state, exist_ok=True)
 except OSError:
@@ -129,8 +153,8 @@ for dd, c in chain:
     if not text.strip():
         continue
     rel = os.path.relpath(c, meta)
-    stamp = os.path.join(state, "shiploop-claudemd-on-touch-%s-%s-%s" % (
-        sid, hashlib.sha1(rel.encode()).hexdigest()[:16], hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:16]))
+    stamp = os.path.join(state, "shiploop-claudemd-on-touch-%s@%s@%s-%s" % (
+        sid, agent, hashlib.sha1(rel.encode()).hexdigest()[:16], hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:16]))
     if os.path.exists(stamp):
         continue
     full = "Contents of %s (worktree copy; Claude Code does not load this path itself):\n\n%s" % (c, text.rstrip("\n"))
