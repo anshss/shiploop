@@ -40,6 +40,7 @@ printf 'green\n'; exit 0
 STUB
 cat > "$T/bin/merge-pr.sh" <<'STUB'
 #!/usr/bin/env bash
+[[ "${4:-}" == "--check" ]] && exit 0   # the gates pass; only a real merge is logged
 printf '%s#%s\n' "$1" "$2" >> "$MERGED_LOG"
 exit 0
 STUB
@@ -65,6 +66,7 @@ if [[ "$num" == "77" ]]; then
   esac
   exit 0
 fi
+[[ "$num" == "78" ]] && { printf '{"state":"MERGED","mergedAt":"2026-01-01T00:00:00Z","url":"https://github.com/acme/harness/pull/78"}\n'; exit 0; }
 exit 1
 STUB
 chmod +x "$T/bin/gh"
@@ -102,5 +104,13 @@ run_rt 50 '{"status":"resolved","pr":{"repo":"harness","number":77,"url":"https:
 assert_eq "$RC" "0" "a gh-confirmed open named PR merges and lands (control)"
 assert_contains "$(cat "$MERGED" 2>/dev/null || true)" "harness#77" "the confirmed PR reached the merge path"
 assert_contains "$(cat "$LANDED" 2>/dev/null || true)" "landed 50" "the resolution landed (control)"
+
+# 3. A harness PR that merged on an earlier run stays in the set: the second run books it.
+: > "$LANDED"; : > "$MERGED"
+run_rt 50 '{"status":"resolved","pr":{"repo":"harness","number":78,"url":"https://github.com/acme/harness/pull/78"}}'
+assert_eq "$RC" "0" "an already merged harness PR is booked, not dropped from the merge set"
+assert_contains "$OUT" "harness#78 was already merged" "...and named as already merged"
+assert_eq "$(cat "$MERGED")" "" "...with no second merge"
+assert_contains "$(cat "$LANDED")" "landed 50" "...and the resolution landed"
 
 assert_done

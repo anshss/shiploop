@@ -61,6 +61,7 @@ exit 0
 STUB
 cat > "$T/bin/merge-pr.sh" <<'STUB'
 #!/usr/bin/env bash
+[[ "${4:-}" == "--check" ]] && exit 0   # the gates pass; only a real merge is logged
 printf '%s %s\n' "$1" "$2" >> "$MERGED_LOG"
 exit "${STUB_MERGE_RC:-0}"
 STUB

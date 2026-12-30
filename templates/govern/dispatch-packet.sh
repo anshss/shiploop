@@ -94,6 +94,10 @@ done
 PRIMARY="${TICKET_NUMS[0]}"
 NAME="t$PRIMARY"
 
+# A failed attempt nobody resolved goes on the ledger before the new dispatch record replaces the one
+# it belongs to.
+for _t in "${TICKET_NUMS[@]}"; do govern::book_unresolved_report "$_t" "$DIR"; done
+
 # ── 1. the worktree, via the SAME code path worktree:new uses ────────────────────────────────────
 WT_NEW="$GOVERN_MECH_DIR/worktree/new.sh"
 [[ -f "$WT_NEW" ]] || govern::die "worktree/new.sh not found beside the govern scripts ($GOVERN_MECH_DIR) -- is the shiploop plugin installed?"

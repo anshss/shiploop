@@ -254,4 +254,9 @@ S="$(mk_box 10)"
     && git add -A && git commit -qm "ticket 3 removed" )
 assert_contains "$(box_sweep "$S" s12)" 'Validation record missing: #3 ' "compared with origin/main, not HEAD, with the remote unreachable"
 
+# ── 13. macOS ships bash 3.2 as /bin/bash: the hook run by it says the same, every line included.
+out_sys="$(printf '{"session_id":"s13","transcript_path":"%s/tr.jsonl","stop_hook_active":false}' "$small" \
+  | env META_ROOT="$small" GOVERN_WS_ROOT="$small" SCAN_LOG="$small/scans" /bin/bash "$small/scripts/ticket-sweep-reminder.sh" 2>/dev/null)"
+assert_eq "$out_sys" "$out_small" "run by /bin/bash, the hook reports the worker fact and every extra line"
+
 assert_done
