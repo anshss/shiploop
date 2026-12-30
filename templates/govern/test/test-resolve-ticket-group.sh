@@ -175,8 +175,7 @@ assert_contains "$(cat "$hist")" '"status":"resolved"' "7d. a resolved history r
 # ── 8. a non-empty array that parses to nothing refuses BEFORE ANY MERGE ──────────────────────────
 # Cases: a bare number that is NOT this ticket, a string, an object without .ticket. Each must exit
 # non-zero with no merge call, no land call, no "landed"/bookkeeping output, no new history row, and
-# the queue block byte-identical (the 6e pre-flight fires before the merge gate; the landing
-# classifier behind it is defense-in-depth only).
+# the queue block byte-identical (the shape check runs before every merge gate).
 TICKETS_BEFORE="$(cat "$T/queue/tickets.md")"
 hist_case() { # <report> <label-prefix>
   : > "$LANDED"; : > "$MERGED"; : > "$hist"

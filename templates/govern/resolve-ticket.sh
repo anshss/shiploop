@@ -9,10 +9,11 @@
 # Usage:  printf '%s' "$report" | resolve-ticket.sh <N> [--no-merge] [--migration-applied] [--accept-unmet]
 #         resolve-ticket.sh <N> [flags]            (no stdin: reads governor/reports/<N>.json)
 #   <N>          the ticket number.
-#   --no-merge   skip the CI-await + merge steps for a PR the OPERATOR already merged (or
-#                deliberately left open) by hand — go straight to landing.
+#   --no-merge   skip the PR gates and the merge for a PR the OPERATOR already merged (or
+#                deliberately left open) by hand. The other checks of step 5 still run, except 12 and
+#                13: the landing makes the first itself, and the second is about the merge set.
 #   --migration-applied   the prod migration the report needs has been applied by hand (step 5).
-#   --accept-unmet        sets ACCEPT_UNMET=1 for the landing step.
+#   --accept-unmet        close the ticket even with unmet Done-when clauses (step 7).
 #                Both combine with --no-merge.
 #   stdin        optional when governor/reports/<N>.json exists (stdin wins when given). A stdin that
 #                sends nothing for GOVERN_RESOLVE_STDIN_WAIT_S seconds (default 10) counts as not given.
@@ -32,19 +33,21 @@
 #                an integer no configured repo has open) is a HARD REFUSAL before any bookkeeping —
 #                never treated as "no PR". `.prs[]` entries follow the same OBJECT shape.
 #
-# What it does, in order:
+# What it does, in order (an exit code is explained at the step that owns it; 1 is a usage error, an
+# unreadable report or the kill switch):
 #   1. A report whose status is not "resolved" lands nothing and exits 2: read the worker's output
 #      directly. Its outcome (`failed` or `parked`) is written to ticket-history.jsonl first, one row
 #      per ticket a group report names, and the saved report moves to reports/<N>.<epoch>.json.
 #   2. Normalize `.pr` into {repo,number,url}, or REFUSE: a `.pr` that is present but not
 #      one of the accepted shapes (see the stdin contract above) must never fall through to the
 #      "no PR" path — that silent fall-through once deleted a queue block while the PR sat open,
-#      unmerged. This runs BEFORE any bookkeeping, so a refusal here leaves tickets.md untouched.
+#      unmerged. This runs BEFORE any bookkeeping, so a refusal here (exit 9) leaves tickets.md
+#      untouched.
 #   3. PR-hygiene backstop: strip a leaked internal #N reference from the PR's title/body, and warn
 #      if a Claude spec/plan artifact leaked into the diff. Scoped to the single reported .pr (not
 #      every PR a multi-repo ticket opened).
 #   4. The validation-evidence gate (no live-test evidence / gate measured a negative):
-#      refuse to land, explain which of the two rules tripped, exit non-zero. A refusal here is a
+#      refuse to land, explain which of the two rules tripped, exit 3. A refusal here is a
 #      product-judgment call the worker must never make for itself.
 #   5. Every check that can refuse, before the first merge. Exit codes, in this order:
 #        14  the report's tickets[] is not a list of {ticket:<number>,status:<string>,note?} objects
@@ -52,8 +55,7 @@
 #        18  the main checkout is not on the branch main. Checked with --no-merge too: the landing
 #            commits there and pushes main.
 #        12  queue/tickets.md has uncommitted changes this run did not make
-#            (GOVERN_QUEUE_FOREIGN_GUARD=0 disables it). A refusal AFTER a merge ("PR merged; queue
-#            not booked") also exits 12: clear the file and re-run with --no-merge to book it.
+#            (GOVERN_QUEUE_FOREIGN_GUARD=0 disables it).
 #        13  the report NAMES a PR that never reached the merge set, typically a .repo that names no
 #            configured repo. Not 12, so a caller can tell the two apart.
 #        11  no real work: the report names no PR, none is open on the ticket's branch, none merged
@@ -65,8 +67,8 @@
 #        10  a rootScope commit cannot be picked: not a git repo, uncommitted changes to tracked
 #            files, no such commit, or it reaches into a sub-repo. Commits already on main (the same
 #            commit or the same patch) are counted as landed.
-#        5   a PR failed its gates; 3 when GitHub refused its CI jobs for an account reason, which
-#            PARKS the ticket naming that. The gates are merge-pr.sh <repo> <pr> <N> --check, run for
+#        5   a PR failed its gates; 3, as in step 4, when GitHub refused its CI jobs for an account
+#            reason, which PARKS the ticket naming that. The gates are merge-pr.sh <repo> <pr> <N> --check, run for
 #            every PR (it awaits CI through await-ci.sh):
 #              0 mergeable or already merged · 2 human-merge/PR-only · 3 CI red/pending · 4 CI or PR
 #              state unverifiable · 5 external-PR-blocked · 6 left-open (GOVERN_AUTONOMY
@@ -81,37 +83,37 @@
 #      merged. Then rootScope commits are cherry-picked onto local main and pushed; a conflict rolls
 #      main back and exits 10, naming the PRs that already merged. Every refusal here leaves the ticket
 #      queued, and a re-run is safe: what is already on main is counted, not merged again.
-#   7. Only once every PR is merged (or --no-merge) and the migration step (if any) succeeded:
-#      pipe the report into land-resolution.sh <N> — the actual tickets.md edit + commit + push.
-#      A non-empty report `.tickets` array lands PER TICKET (see the loop below); the first member
-#      that lands carries newTickets, and when none lands they are filed on their own.
+#   7. Only once nothing above refused: pipe the report into land-resolution.sh <N>, the actual
+#      tickets.md edit + commit + push. A non-empty report `.tickets` array lands PER TICKET;
+#      the first member that lands carries newTickets, and when none lands they are filed on their own.
 #      A Done-when clause the report grades "not met" keeps the ticket in the queue with only the
 #      unmet clauses (land-resolution.sh --keep-unmet, "unmet":<count> on the history row);
-#      --accept-unmet deletes the block regardless. Exit codes of this step:
-#        exit 8:  land-resolution.sh failed for a reason with no code of its own here.
-#        exit 12: the tickets file gained uncommitted changes after the pre-flight.
-#        exit 15: booked nothing: every group member was parked/failed, so no "resolved" history row
-#                 and no "landed" print.
-#        exit 16: the resolve commit is on local main but land-resolution.sh could not push it to
-#                 origin/main (its exit 10): origin still shows the ticket open until reconciled.
-#        exit 18: the main checkout is not on main; nothing was edited.
-#        exit 19: the bookkeeping commit failed; the edit is still in the tickets file.
-#      After the landing succeeds (step 7), the report's ROOT-level lessonPatch is applied by the
+#      --accept-unmet deletes the block regardless. Exit codes, all after any merge:
+#        12 and 18  as in step 5, met here because the checkout changed since, or because --no-merge
+#            skipped 12 there. Nothing was edited.
+#        8   land-resolution.sh failed for a reason with no code of its own here.
+#        15  booked nothing: every group member was parked/failed, so no "resolved" history row and
+#            no "landed" print.
+#        16  the resolve commit is on local main but land-resolution.sh could not push it to
+#            origin/main (its exit 10): origin still shows the ticket open until reconciled.
+#        19  the bookkeeping commit failed; the edit is still in the tickets file.
+#      After the landing succeeds, the report's ROOT-level lessonPatch is applied by the
 #      split-off lesson-route.sh, which commits the lesson as its own commit. A routing failure
 #      (e.g. an at-budget appendix refusal) is PRINTED to the caller — loud, at resolve's own
 #      output level, never buried in a bookkeep log line — but does not fail the resolve: the
 #      landing already happened, so the ticket stays booked, and the line says whether the lesson
 #      reached its file (its exits 10 and 19: never apply it again) or not (18, and any other code).
+#      Each ticket's outcome goes into ticket-history.jsonl under its own number as it is booked, in
+#      the {ticket,run,status,ts} shape every reader expects.
 #   8. Worker-boundary cleanup that belongs wherever a worker's resolution actually lands: tear down
 #      the ticket's worktree (its dispatch record, else the report's rootScope.worktree) with
 #      `rm.sh --landed`, which never discards work: a worktree holding anything unshipped is KEPT and
-#      what it holds is printed. Also kept: one with a live process inside (the process is named;
-#      `worktree:rm --sweep` takes it once it is idle), and a group's while any member did not land.
+#      what it holds is printed. Also kept: one holding a root commit the report never
+#      named, one with a live process inside (the process is named; `worktree:rm --sweep` takes it once
+#      it is idle), and a group's while any member did not land.
 #      The report's PRs are copied into the record first, so a kept worktree's record still says which
 #      PRs merged. The report and agent records of the tickets that landed are removed; one
 #      that stays open with unmet clauses keeps its reports as reports/<N>.<epoch>.json.
-#   9. Each ticket's outcome goes into ticket-history.jsonl under its own number, in the
-#      {ticket,run,status,ts} shape every reader expects.
 #
 # Kill switch: GOVERN_RESOLVE_TICKET=0 refuses to run at all (exit 1) — there is no sensible
 # "quiet no-op" for the one script that lands a resolution; a silent skip here would look like a
@@ -895,7 +897,7 @@ fi
 #
 #    An EMPTY or absent `.tickets` array is the single-ticket path: a worker that never named a group
 #    must not have to remember to omit the field. ─────────
-# The ticket's worktree still exists at landing time (step 6 tears it down), and cited evidence files
+# The ticket's worktree still exists at landing time (the teardown further down removes it), and cited evidence files
 # live in it untracked. Hand its path to land-resolution.sh so the validation record copies them into
 # the tracked sink first. No worktree found (already removed, a --no-merge re-run): nothing is passed.
 # rt_ticket_worktree: the ticket's worktree as "name<TAB>path": its dispatch record first, else the
