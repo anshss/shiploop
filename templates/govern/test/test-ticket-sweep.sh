@@ -160,7 +160,7 @@ assert_contains "$(sweep "$T" s7b "$TR")" 'tickets.md lint' "a lint fault rides 
 #       script never counts; the forms that run one all do.
 T="$(mk_main)"; TR="$T/tr.jsonl"
 { bash_line 'sed -n 1,40p scripts/govern/file-ticket.sh'
-  bash_line 'grep -rn govern:resolve . | head'
+  bash_line 'grep -rn govern:resolve . | wc -l'
   bash_line 'cat templates/govern/resolve-ticket.sh'
   bash_line 'git log -3 -- templates/govern/file-ticket.sh'
   bash_line 'git add templates/govern/resolve-ticket.sh && shellcheck templates/govern/file-ticket.sh'
