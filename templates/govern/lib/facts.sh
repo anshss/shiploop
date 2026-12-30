@@ -26,6 +26,9 @@
 #   govern::worktree_tickets <name>        ticket numbers whose record names worktree <name>
 #   govern::ticket_resolved <N>            rc 0 the ticket was filed and is gone from the queue on
 #                                          origin/main, 1 still there, 2 unknown
+#   govern::spend_project_dir              the workspace's Claude project dir (its transcripts), "" none
+#   govern::ticket_worker_live <N>         rc 0 and "<minutes> <worktree>" when a worker on the ticket
+#                                          wrote its transcript in the last 45 minutes; rc 1 otherwise
 #   govern::record_open_prs <N>            the ticket's open PRs on its own head branches, for a report
 #                                          that names none: "repo<TAB>number<TAB>url" lines
 #   govern::record_pr_landed <dir> <repo> <N> [commit]
@@ -283,6 +286,80 @@ govern::ticket_resolved() { # <N> -> rc 0 resolved, 1 open, 2 unknown
   content="$(git -C "$root" show "$ref:$rel" 2>/dev/null)" || return 2
   govern::ticket_exists "$n" - <<<"$content" && return 1
   [[ -n "$(git -C "$root" log -1 --format=%H -S"$(govern::ticket_heading_pickaxe "$n")" "$ref" -- "$rel" 2>/dev/null)" ]] || return 2
+  return 0
+}
+
+# The workspace's Claude project dir: the workspace path with every non-alphanumeric as a dash.
+govern::spend_project_dir() { # -> path, "" when it does not exist
+  local enc proj
+  enc="$(printf '%s' "$GOVERN_FACTS_WS_ROOT" | sed 's/[^A-Za-z0-9]/-/g')"
+  proj="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$enc"
+  [[ -d "$proj" ]] && printf '%s' "$proj"
+  return 0
+}
+
+govern::_facts_mtime() { # <file> -> epoch seconds, 0 when unreadable
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0
+}
+
+# The epoch second ticket <N> was last dispatched at (its record's createdAt); rc 1 when unknown.
+govern::ticket_dispatched_at() { # <N>
+  local rec at
+  rec="$(govern::ticket_record "$1" 2>/dev/null)" || return 1
+  at="$(jq -r '.createdAt // "" | try fromdateiso8601 catch ""' <<<"$rec" 2>/dev/null || true)"
+  [[ "$at" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$at"
+  return 0
+}
+
+# What is known about the worker of ticket <N>'s last dispatch, as "<state> <minutes> <worktree>":
+#   live      its transcript was written <minutes> ago, at most 45
+#   starting  dispatched <minutes> ago, under 10, and no transcript names its packet yet
+# rc 1 for anything else: no dispatch record, a report as new as the record (the worker finished,
+# whatever it reported), a quiet transcript, or transcripts that cannot be read. A saved report moves
+# to reports/<N>.<epoch>.json once its outcome is on the ledger, so both names count.
+# A worker's transcript is found by its first user message, which names the packet's path: a group's
+# members share one packet, so each of them reads as live.
+govern::_ticket_worker_state() { # <N>
+  local n="$1" rec name path at now f m proj list first
+  rec="$(govern::ticket_record "$n" 2>/dev/null)" || return 1
+  at="$(govern::ticket_dispatched_at "$n")" || return 1
+  name="$(jq -r '.worktree // ""' <<<"$rec" 2>/dev/null || true)"
+  path="$(jq -r '.path // ""' <<<"$rec" 2>/dev/null || true)"
+  [[ -n "$name" && -n "$path" ]] || return 1
+  for f in "$GOVERN_FACTS_WS_ROOT/governor/reports/$n.json" "$GOVERN_FACTS_WS_ROOT/governor/reports/$n".[0-9]*.json; do
+    [[ -f "$f" ]] || continue
+    [[ "$(govern::_facts_mtime "$f")" -ge "$at" ]] && return 1
+  done
+  proj="$(govern::spend_project_dir)"
+  [[ -n "$proj" ]] || return 1
+  now="$(date +%s)"
+  list="$(find "$proj" -mindepth 3 -maxdepth 3 -type f -path '*/subagents/agent-*.jsonl' -mmin -46 2>/dev/null \
+    | while IFS= read -r f; do printf '%s\t%s\n' "$(govern::_facts_mtime "$f")" "$f"; done | sort -rn || true)"
+  while IFS=$'\t' read -r m f; do
+    [[ -n "$f" && "$m" -ge "$at" && $((now - m)) -le 2700 ]] || continue
+    first="$(LC_ALL=C grep -a -m 3 '"type":"user"' "$f" 2>/dev/null | jq -Rrn '
+      first(inputs | fromjson? | objects | select(.type == "user") | .message.content
+            | if type == "string" then . else ([ .[]? | objects | select(.type == "text") | .text ] | join("\n")) end
+            | select(length > 0))' 2>/dev/null || true)"
+    [[ "$first" == *"$path/.dispatch-packet.md"* ]] || continue
+    m=$(( (now - m) / 60 ))
+    [[ "$m" -ge 0 ]] || m=0
+    printf 'live %s %s\n' "$m" "$name"
+    return 0
+  done <<<"$list"
+  if [[ $((now - at)) -lt 600 ]]; then
+    printf 'starting %s %s\n' "$(( (now - at) / 60 ))" "$name"
+    return 0
+  fi
+  return 1
+}
+
+govern::ticket_worker_live() { # <N> -> "<minutes> <worktree>", rc 0 live, 1 not
+  local st
+  st="$(govern::_ticket_worker_state "$1")" || return 1
+  [[ "$st" == "live "* ]] || return 1
+  printf '%s\n' "${st#live }"
   return 0
 }
 

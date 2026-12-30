@@ -189,4 +189,79 @@ blk14="$(block_of "$n14" "$T/queue/tickets.md")"
 assert_contains "$blk14" "**Proposed solution:** _(advisor: fill in before dispatch" "a plain body still gets the proposal placeholder"
 assert_not_contains "$blk14" "**Precision:**" "a plain body gets no Precision placeholder (field retired)"
 
+# 15. Where a filing may land. A real origin, so "did it publish" is read off origin/main.
+set +e   # common.sh, sourced above, arms -e again
+P="$(cd "$(mktemp -d)" && pwd -P)"
+mk_ws_stub "$P/ws"
+R="$P/ws"; mkdir -p "$R/queue" "$R/governor"
+printf '# Tickets\n\n## #1 — first\n\n**Severity:** Low\nWhere: a/b.sh\n\n---\n' > "$R/queue/tickets.md"
+printf '1\n' > "$R/governor/.ticket-seq"
+git init -q --bare "$P/origin.git"
+git -C "$R" init -q; git -C "$R" symbolic-ref HEAD refs/heads/main
+git -C "$R" config user.email t@t; git -C "$R" config user.name t
+mkdir -p "$R/.git/hooks"; git -C "$R" config core.hooksPath "$R/.git/hooks"
+git -C "$R" add -A; git -C "$R" commit -qm init
+git -C "$R" remote add origin "$P/origin.git"; git -C "$R" push -q origin main
+TICKET_SET="$DIR/../ticket-set.sh"
+file_in() { # <ws> <title> : body on stdin; sets OUT (stdout), RC, ERR
+  OUT="$(GOVERN_WS_ROOT="$1" GOVERN_NO_PUSH=0 bash "$FILE_TICKET" "$2" Low 2>"$P/err")"; RC=$?; ERR="$(cat "$P/err")"
+}
+origin_q() { git -C "$P/origin.git" show main:queue/tickets.md; }
+
+# 15a. On a branch, and on a detached HEAD, nothing is written and origin/main does not move.
+git -C "$R" checkout -q -b feature
+printf 'unmerged\n' > "$R/feature.md"; git -C "$R" add feature.md; git -C "$R" commit -qm "unmerged work"
+om="$(git -C "$P/origin.git" rev-parse main)"; q="$(cat "$R/queue/tickets.md")"
+for head in feature detached; do
+  [[ "$head" == detached ]] && git -C "$R" checkout -q --detach
+  file_in "$R" "filed on $head" <<<"body"
+  assert_eq "$RC" "18" "15a. filing on $head: exit 18"
+  assert_eq "$OUT" "" "15a. ...no ticket number"
+  assert_contains "$ERR" "not on main" "15a. ...saying why"
+  rc=0; printf 'x/y.sh\n' | GOVERN_WS_ROOT="$R" GOVERN_NO_PUSH=0 bash "$TICKET_SET" 1 Where >/dev/null 2>&1 || rc=$?
+  assert_eq "$rc" "18" "15a. setting a field on $head: exit 18"
+  assert_eq "$(cat "$R/queue/tickets.md")" "$q" "15a. $head: the queue is untouched"
+  assert_eq "$(git -C "$P/origin.git" rev-parse main)" "$om" "15a. $head: origin/main did not move"
+done
+git -C "$R" checkout -q main
+
+# 15b. Run inside a linked worktree (detached HEAD), the filing lands in the main checkout.
+git -C "$R" worktree add -q --detach "$P/linked" main
+file_in "$P/linked" "filed from a worktree" <<<"body"
+assert_eq "$RC" "0" "15b. filing from a linked worktree works ($ERR)"
+assert_contains "$(cat "$R/queue/tickets.md")" "filed from a worktree" "15b. ...in the main checkout's queue"
+assert_not_contains "$(cat "$P/linked/queue/tickets.md")" "filed from a worktree" "15b. ...not in the worktree's copy"
+assert_contains "$(origin_q)" "filed from a worktree" "15b. ...and origin/main carries it"
+
+# 15c. A commit git refuses is a failed filing: no number, and the message names the file.
+printf '#!/bin/sh\necho "HOOK SAYS NO" >&2\nexit 1\n' > "$R/.git/hooks/pre-commit"; chmod +x "$R/.git/hooks/pre-commit"
+file_in "$R" "refused by a hook" <<<"body"
+assert_eq "$RC" "19" "15c. a failing pre-commit hook: exit 19"
+assert_eq "$OUT" "" "15c. ...no ticket number"
+assert_contains "$ERR" "HOOK SAYS NO" "15c. ...with git's message"
+assert_contains "$ERR" "NOT filed: its block is in $R/queue/tickets.md" "15c. ...naming the file to fix or restore"
+file_in "$R" "after the refusal" <<<"body"
+assert_eq "$RC" "12" "15c. the next filing refuses until that file is clean"
+git -C "$R" restore --staged --worktree -- queue/tickets.md governor/.ticket-seq
+rc=0; err="$(printf 'x/y.sh\n' | GOVERN_WS_ROOT="$R" GOVERN_NO_PUSH=0 bash "$TICKET_SET" 1 Where 2>&1)" || rc=$?
+assert_eq "$rc" "19" "15c. ticket-set under the same hook: exit 19"
+assert_contains "$err" "was NOT set" "15c. ...saying so"
+assert_not_contains "$err" "Where set in" "15c. ...and no success line"
+git -C "$R" restore --staged --worktree -- queue/tickets.md governor/.ticket-seq
+rm "$R/.git/hooks/pre-commit"
+
+# 16. A stdin that is open and silent files nothing and says what was waited for; no arguments
+#     prints the usage line.
+# The writer stays silent for longer than the wait, then closes, so a reader with no bound still ends.
+q="$(cat "$R/queue/tickets.md")"
+rc=0; err="$(sleep 4 | GOVERN_RESOLVE_STDIN_WAIT_S=1 GOVERN_WS_ROOT="$R" bash "$FILE_TICKET" "silent stdin" Low 2>&1)" || rc=$?
+assert_eq "$rc" "1" "16. file-ticket on a silent stdin gives up"
+assert_contains "$err" "waited 1s for the ticket body on stdin" "16. ...naming what it waited for"
+rc=0; err="$(sleep 4 | GOVERN_RESOLVE_STDIN_WAIT_S=1 GOVERN_WS_ROOT="$R" bash "$TICKET_SET" 1 Where 2>&1)" || rc=$?
+assert_eq "$rc" "1" "16. ticket-set on a silent stdin gives up"
+assert_contains "$err" "waited 1s for the new value on stdin" "16. ...naming what it waited for"
+assert_eq "$(cat "$R/queue/tickets.md")" "$q" "16. neither wrote anything"
+assert_contains "$(GOVERN_WS_ROOT="$R" bash "$FILE_TICKET" 2>&1 </dev/null)" 'Usage: file-ticket.sh "Short title" [Severity] < body.md' "16. no arguments: the usage line"
+rm -rf "$P"
+
 assert_done

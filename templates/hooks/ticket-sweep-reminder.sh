@@ -7,9 +7,11 @@
 # another session's commit or a `git pull` can never trip it):
 #   * a Write/Edit/MultiEdit to queue/tickets.md
 #   * a Bash call running file-ticket.sh, govern:resolve (resolve-ticket.sh), govern:ship or
-#     `gh pr create`
+#     `gh pr create`. Only what the call runs counts (action_segments): reading, searching, printing
+#     or quoting a script or a command is not running it
 #   * a `governor/reports/<N>.json` with status `resolved` for a ticket N that this session spawned a
-#     worker for and that is still headed `## #N` in queue/tickets.md
+#     worker for and that is still headed `## #N` in queue/tickets.md, with no `**Landed:**` line
+#     saying its remaining clauses stay open on purpose
 #
 # The block text is those facts, one line each. When a block fires, three more lines ride in it
 # only if present: tickets.md lint faults (duplicate heading, second Severity, number above the seq
@@ -22,6 +24,11 @@
 # the fact's text). The key file alone is not enough: the SessionEnd hook removes the session's
 # state dir, and a session resumed later reuses its session id with a clean slate, so its marker is
 # gone. The transcript survives a resume. stop_hook_active (the hook's own loop) exits silently.
+# The plain facts are recorded before the optional checks run, so a run cut off by the hook's time
+# limit does not report them again at every later Stop.
+#
+# COST. queue/tickets.md is parsed a fixed number of times, never once per ticket, and nothing here
+# goes to the network: the base for "removed this session" is the origin/main already on disk.
 set -uo pipefail
 
 # A governor-spawned headless session is not resolving a
@@ -85,7 +92,10 @@ keyfile="$_sstate/ticket-sweep-reported"
 # still headed.
 tickets_lib="$SELF_ROOT/scripts/govern/lib/tickets.sh"
 [ -f "$tickets_lib" ] || tickets_lib="$SELF_ROOT/govern/lib/tickets.sh"
-scan="$(python3 - "$transcript_path" "$MAIN" "$keyfile" "$tickets_lib" <<'PY' 2>/dev/null
+# The program sits in a function, not in a here-document inside $(...): bash 3.2 reads the quotes of
+# the latter as shell quotes.
+scan_transcript() {
+  SHIPLOOP_ACTIONS_PY="${SHIPLOOP_ACTIONS_PY:-}" python3 - "$transcript_path" "$MAIN" "$keyfile" "$tickets_lib" <<'PY' 2>/dev/null
 import json, os, re, subprocess, sys
 transcript, main, keyfile, tickets_lib = sys.argv[1:5]
 
@@ -100,21 +110,8 @@ def module(fn, *args, stdin=None):
     except Exception:
         return "", 1
 
-def strip_noise(cmd):
-    out, tag = [], None
-    for ln in cmd.split("\n"):
-        if tag is not None:
-            if ln.strip() == tag:
-                tag = None
-            continue
-        out.append(ln)
-        m = re.search(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1", ln)
-        if m:
-            tag = m.group(2)
-    s = "\n".join(out)
-    s = re.sub(r"'[^']*'", "''", s)
-    s = re.sub(r'"(?:\\.|[^"\\])*"', '""', s)
-    return s
+# action_segments: the commands a Bash call runs (lib/session-state.sh).
+exec(os.environ.get("SHIPLOOP_ACTIONS_PY") or "def action_segments(cmd): return []")
 
 facts = {}      # key -> text
 touched = set()
@@ -123,12 +120,27 @@ feedback_lines = []
 tool_names = {}  # tool_use_id -> command text (Bash)
 resolve_calls = {}   # tool_use_id -> ticket numbers that call resolves
 pending_resolve = set()  # numbers whose resolve call this transcript shows with no result yet
+# A command counts when the program it runs is the action, not when a path or a name is one of its
+# arguments: wrappers, a shell and the hub runner may stand in front of a script, a package manager
+# and its flags in front of an npm script.
+WRAP = r"^(?:(?:nohup|exec|sudo|timeout(?:\s+-\S+)*\s+\d\S*|env(?:\s+-u\s+\S+|\s+-i|\s+\w+=\S*)*)\s+)*"
+SHELL = r"(?:(?:bash|sh|zsh|source|\.)\s+(?:-o\s+\S+\s+|-(?!n\b)[A-Za-z]+\s+)*)?"
+HUB = r"(?:(?:\S*/)?hub-resolve\.sh\s+--run\s+)?"
+PKG = r"(?:npm|pnpm|yarn|bun)\s+(?:(?:--(?:prefix|dir|cwd)(?:=|\s+)\S+|-C\s+\S+|-\S+|run|run-script)\s+)*"
+def script(name):
+    return WRAP + SHELL + HUB + r"(?:\S*/)?(?:%s)(?![\w.-])" % name
+def npm(name):
+    return WRAP + PKG + r"(?:%s)(?![\w-])" % name
 CMD_FACTS = [
-    (r"file-ticket\.sh", "filed", "filed a ticket with file-ticket.sh"),
-    (r"govern:resolve|resolve-ticket\.sh", "resolve", "ran govern:resolve"),
-    (r"govern:ship|govern-ship", "ship", "ran govern:ship"),
-    (r"\bgh\s+pr\s+create\b", "pr", "opened a PR with gh pr create"),
+    (script(r"file-ticket\.sh"), "filed", "filed a ticket with file-ticket.sh"),
+    (npm("govern:resolve") + "|" + script(r"resolve-ticket\.sh"), "resolve", "ran govern:resolve"),
+    (npm("govern:ship") + "|" + script(r"govern-ship(?:\.sh)?"), "ship", "ran govern:ship"),
+    (WRAP + r"gh\s+pr\s+create\b", "pr", "opened a PR with gh pr create"),
 ]
+TICKET_ARGS = r"(?:govern:(?:resolve|ship|dispatch|pre-dispatch)|resolve-ticket\.sh)\s+(?:--\s+)?((?:\d+[, ]*)+)"
+def plain(text):  # a quoted word (a path, a number) reads as itself; a quoted string stays blank
+    text = re.sub(r""""([^"\s]*)"|'([^'\s]*)'""", lambda m: m.group(1) or m.group(2) or "", text)
+    return re.sub(r""""(?:\\.|[^"\\])*"|'[^']*'""", '''""''', text)
 with open(transcript, errors="ignore") as fh:
     for raw in fh:
         if "Stop hook feedback" in raw:
@@ -169,19 +181,24 @@ with open(transcript, errors="ignore") as fh:
                     out, _ = module("govern::ticket_numbers", "-", stdin="\n".join(texts) + "\n")
                     touched.update(out.split())
             elif name == "Bash":
-                cmd = strip_noise(str(inp.get("command") or ""))
-                for rx, key, text in CMD_FACTS:
-                    if re.search(rx, cmd):
-                        facts[key] = text
-                for m in re.finditer(r"(?:govern:(?:resolve|ship|dispatch|pre-dispatch)|resolve-ticket\.sh)\s+(?:--\s+)?((?:\d+[, ]*)+)", cmd):
-                    touched.update(re.findall(r"\d+", m.group(1)))
-                if re.search(r"govern:resolve|resolve-ticket\.sh", cmd):
-                    ns = []
-                    for m in re.finditer(r"(?:govern:resolve|resolve-ticket\.sh)\s+(?:--\s+)?((?:\d+[, ]*)+)", cmd):
-                        ns += re.findall(r"\d+", m.group(1))
-                    if ns:
-                        resolve_calls[str(c.get("id"))] = ns
-                        pending_resolve.update(ns)
+                cmd = str(inp.get("command") or "")
+                # Parsing is per character: skip a command that names none of the actions.
+                if not re.search(r"file-ticket|govern|resolve-ticket|\bgh\b", cmd):
+                    continue
+                ns = []
+                for seg, _ in action_segments(cmd):
+                    run = plain(seg)
+                    hits = [(key, text) for rx, key, text in CMD_FACTS if re.search(rx, run)]
+                    facts.update(hits)
+                    nums = []
+                    for m in re.finditer(TICKET_ARGS, run):
+                        nums += re.findall(r"\d+", m.group(1))
+                    touched.update(nums)
+                    if any(key == "resolve" for key, _ in hits):
+                        ns += nums
+                if ns:
+                    resolve_calls[str(c.get("id"))] = ns
+                    pending_resolve.update(ns)
             elif name == "Agent" and str(inp.get("subagent_type")) in ("worker", "worker-retry", "shiploop:worker", "shiploop:worker-retry"):
                 out, _ = module("govern::spawn_tickets", str(inp.get("prompt") or ""))
                 spawned.update(out.split())
@@ -191,6 +208,7 @@ with open(transcript, errors="ignore") as fh:
 touched |= spawned
 
 tickets_file = os.path.join(main, "queue", "tickets.md")
+done_reports = []
 for n in sorted(spawned, key=int):
     rep = os.path.join(main, "governor", "reports", n + ".json")
     try:
@@ -200,10 +218,22 @@ for n in sorted(spawned, key=int):
     # A resolve for N that is still running makes the nudge a lie (`govern:resolve` waits on CI for
     # minutes): skip the fact while one does, whether the transcript shows it unresolved or a live
     # resolve-ticket.sh process holds it (the bash side filters those too, background starts included).
-    if n in pending_resolve:
-        continue
-    if status == "resolved" and module("govern::ticket_exists", n, tickets_file)[1] == 0:
-        facts["worker:" + n] = "#%s: worker reported resolved (governor/reports/%s.json) but #%s is still headed in queue/tickets.md; `npm run govern:resolve -- %s` lands it" % (n, n, n, n)
+    if status == "resolved" and n not in pending_resolve:
+        done_reports.append(n)
+if done_reports:
+    headed, kept = set(), set()   # kept: landed, with the unmet clauses left open on purpose
+    out, _ = module("govern::tickets_scan", tickets_file)
+    for row in out.split("\n"):
+        f = row.split("\t")
+        if len(f) < 4:
+            continue
+        if f[1] == "H":
+            headed.add(f[0])
+        elif f[1] == "F" and f[2] == "Landed" and f[3].rstrip().endswith("the clauses above remain"):
+            kept.add(f[0])
+    for n in done_reports:
+        if n in headed and n not in kept:
+            facts["worker:" + n] = "#%s: worker reported resolved (governor/reports/%s.json) but #%s is still headed in queue/tickets.md; `npm run govern:resolve -- %s` lands it" % (n, n, n, n)
 
 reported = set(l.strip() for l in open(keyfile, errors="ignore")) if os.path.exists(keyfile) else set()
 for key, text in facts.items():
@@ -213,7 +243,8 @@ for key, text in facts.items():
 for n in sorted(touched, key=int):
     print("TOUCHED\t%s" % n)
 PY
-)"
+}
+scan="$(scan_transcript)"
 
 fact_lines="$(printf '%s\n' "$scan" | awk -F'\t' '$1=="FACT"')"
 [ -n "$fact_lines" ] || exit 0
@@ -248,6 +279,9 @@ worker_rendered="$(printf '%s\n' "$fact_lines" | awk -F'\t' '$2 ~ /^worker:/ {pr
       printf '%s\t%s\n' "$wkey" "$wtext."
     done)"
 worker_lines="$(printf '%s\n' "$worker_rendered" | cut -f2)"
+# The plain facts are recorded here, before the optional checks: a run cut off below stays quiet
+# about them next time. A worker fact is recorded only when shown, at the end.
+printf '%s\n' "$fact_lines" | awk -F'\t' '$2 !~ /^worker:/ {print $2}' >> "$keyfile" 2>/dev/null || true
 reason=""
 [ -z "$plain_facts" ] || reason="Ticket facts this session: ${plain_facts}. Check queue/tickets.md matches."
 [ -z "$worker_lines" ] || reason="${reason:+$reason
@@ -262,32 +296,27 @@ if [ -x "$lint" ] && dups="$("$lint" "$MAIN/queue/tickets.md" 2>/dev/null)" ; th
 fi
 
 # --- a validation-shaped ticket removed from tickets.md this session with no record ---
-# Compares the working tree against origin/main (HEAD with no remote), so it names only a block that
-# is gone from the working copy. Structured fields only (the heading marker): a phrase in
-# Observed/Done-when text never counts. GOVERN_VALIDATION_GATE=0 drops the line.
+# Compares the working tree against the origin/main on disk (HEAD with no remote), so it names only
+# a block that is gone from the working copy. Structured fields only (the heading marker): a phrase
+# in Observed/Done-when text never counts. GOVERN_VALIDATION_GATE=0 drops the line.
 if [ "${GOVERN_VALIDATION_GATE:-1}" != "0" ] && [ -f "$MAIN/queue/tickets.md" ]; then
   gate_out="$(
     GOVERN_WS_ROOT="$MAIN"
     export GOVERN_WS_ROOT GOVERN_TICKETS_FILE
     source "$SELF_ROOT/scripts/govern/lib/common.sh" 2>/dev/null \
       || source "$SELF_ROOT/govern/lib/common.sh" 2>/dev/null || exit 0
-    command -v govern::is_validation_ticket_strict >/dev/null 2>&1 || exit 0
-    command -v govern::ticket_block >/dev/null 2>&1 || exit 0
+    command -v govern::tickets_scan >/dev/null 2>&1 || exit 0
     base_ref="HEAD"
-    if git -C "$MAIN" remote get-url origin >/dev/null 2>&1 \
-       && git -C "$MAIN" fetch -q origin main 2>/dev/null; then
-      base_ref="origin/main"
-    fi
-    base_content="$(git -C "$MAIN" show "${base_ref}:queue/tickets.md" 2>/dev/null || true)"
-    [ -n "$base_content" ] || exit 0
+    git -C "$MAIN" rev-parse -q --verify origin/main >/dev/null 2>&1 && base_ref="origin/main"
     base_tmp="$(mktemp)"
-    printf '%s\n' "$base_content" > "$base_tmp"
     trap 'rm -f "$base_tmp"' EXIT
-    base_ns="$(govern::ticket_numbers "$base_tmp" || true)"
-    for n in $base_ns; do
-      govern::ticket_exists "$n" "$MAIN/queue/tickets.md" && continue
-      block="$(govern::ticket_block "$n" "$base_tmp" 2>/dev/null || true)"
-      govern::is_validation_ticket_strict "$block" || continue
+    git -C "$MAIN" show "${base_ref}:queue/tickets.md" > "$base_tmp" 2>/dev/null || exit 0
+    marked="$(govern::tickets_scan "$base_tmp" \
+      | awk -F'\t' '$2 == "H" && !seen[$1]++ && $3 ~ /VALIDATION|SPIKE/ { print $1 }')"
+    [ -n "$marked" ] || exit 0
+    open_ids=" $(govern::ticket_numbers "$MAIN/queue/tickets.md" | tr '\n' ' ')"
+    for n in $marked; do
+      case "$open_ids" in (*" $n "*) continue ;; esac
       compgen -G "$MAIN/.claude/shiploop/validation/ticket-$n-"'*.md' >/dev/null 2>&1 && continue
       printf '%s\n' "$n"
     done
@@ -307,21 +336,21 @@ if [ -n "${touched_ids// /}" ] && [ -f "$MAIN/queue/tickets.md" ]; then
     export GOVERN_WS_ROOT GOVERN_TICKETS_FILE
     source "$SELF_ROOT/scripts/govern/lib/common.sh" 2>/dev/null \
       || source "$SELF_ROOT/govern/lib/common.sh" 2>/dev/null || exit 0
-    touched=",${touched_csv},"
-    pick() { # filter stdin ids to the touched ones
-      local id out=""
-      while read -r id _; do
-        id="${id#\#}"
-        case "$touched" in *",$id,"*) out="${out:+$out, }#$id" ;; esac
-      done
-      printf '%s' "$out"
-    }
+    command -v govern::tickets_scan >/dev/null 2>&1 || exit 0
+    # The checks read only the touched blocks, cut out of the queue first.
+    touched_file="$(mktemp)"
+    trap 'rm -f "$touched_file"' EXIT
+    govern::tickets_scan "$MAIN/queue/tickets.md" \
+      | awk -F'\t' -v t=",$touched_csv" "$_GOVERN_TICKET_RAW_AWK"'$1 != "" && index(t, "," $1 ",") { print raw() }' \
+      > "$touched_file"
+    [ -s "$touched_file" ] || exit 0
+    join_ids() { sed 's/^/#/' | paste -sd, - | sed 's/,/, /g'; }
     if command -v govern::out_of_scope_tickets >/dev/null 2>&1; then
-      o="$(govern::out_of_scope_tickets "$MAIN/queue/tickets.md" 2>/dev/null | cut -f1 | pick)"
+      o="$(govern::out_of_scope_tickets "$touched_file" 2>/dev/null | cut -f1 | join_ids)"
       [ -z "$o" ] || printf 'Out of scope: %s target neither a sub-repo nor the harness.\n' "$o"
     fi
     if [ "${GOVERN_VALIDATION_NUDGE:-1}" != "0" ] && command -v govern::tickets_missing_validation_doc >/dev/null 2>&1; then
-      v="$(govern::tickets_missing_validation_doc "$MAIN/queue/tickets.md" "$MAIN" 2>/dev/null | pick)"
+      v="$(govern::tickets_missing_validation_doc "$touched_file" "$MAIN" 2>/dev/null | join_ids)"
       [ -z "$v" ] || printf 'Validation record: %s look validation-shaped and open with no .claude/shiploop/validation/ticket-<N>-*.md; /shiploop:validated <N> records a live test.\n' "$v"
     fi
   )"
@@ -333,9 +362,8 @@ fi
 # say, and an empty reason must never block.
 [ -n "$reason" ] || exit 0
 
-# Record the keys before blocking, so the next Stop in this session stays silent. A worker fact
+# Record the shown worker keys, so the next Stop in this session stays silent. A worker fact
 # withheld above (its resolve still running) is not recorded: it must fire on a later Stop.
-printf '%s\n' "$fact_lines" | awk -F'\t' '$2 !~ /^worker:/ {print $2}' >> "$keyfile" 2>/dev/null || true
 [ -z "$worker_rendered" ] || printf '%s\n' "$worker_rendered" | cut -f1 >> "$keyfile" 2>/dev/null || true
 
 python3 -c '
