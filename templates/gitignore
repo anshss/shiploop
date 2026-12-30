@@ -37,6 +37,12 @@ governor/.post-merge-cache/
 governor/dispatch-worktrees/
 # Claude Code settings of this machine only: the worktree base and linked-repo paths are absolute.
 .claude/settings.local.json
+# failures of the plugin's hooks on this machine: runtime state, never source.
+governor/hook-errors.log
+# which tickets were picked for work, one JSON object per line: per-machine runtime state, never source.
+governor/picks.jsonl
+# per-repo markers of commits that have no CI checks: runtime state, never source.
+governor/.ci-checkless/
 # Root lockfile policy — the ROOT uses ONE package manager (ROOT_PM in
 # scripts/lib/workspace.sh). The off-PM root lockfiles are ignored so a stray
 # `npm install` / `pnpm install` in the wrong PM can't commit a divergent root

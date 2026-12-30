@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Harness-repo commit-attribution guard (active via `git config core.hooksPath .githooks`, set by
-# scripts/setup.sh — same wiring as the pre-push guard).
+# Harness-repo commit-attribution guard (active via `git config core.hooksPath .githooks`, set by the
+# scaffold, the same wiring as the pre-push guard).
 #
 # Problem: the `Co-Authored-By: Claude` trailer is a prose-enforced "must remember"
 # rule. `includeCoAuthoredBy:true` only applies when Claude Code makes the commit through its OWN

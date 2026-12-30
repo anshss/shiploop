@@ -8,6 +8,26 @@ set -euo pipefail
 GOVERN_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _govern_here="$(cd "$GOVERN_LIB_DIR/../../.." && pwd)"
 WS_ROOT="${GOVERN_WS_ROOT:-$_govern_here}"
+# A script that sets GOVERN_USE_MAIN_CHECKOUT=1 before sourcing this file works on the MAIN checkout
+# even when it is run from a linked worktree: the queue and the governor records live there, and a
+# worktree's HEAD is detached, so an edit made in it could never be published. A linked worktree's
+# .git is a FILE naming <main>/.git/worktrees/<name>. GOVERN_WS_ROOT moves too, exported, because
+# facts.sh and the helper scripts a caller starts derive their root from it.
+if [[ "${GOVERN_USE_MAIN_CHECKOUT:-0}" == "1" && -f "$WS_ROOT/.git" ]]; then
+  _govern_gitdir="$(sed -n 's/^gitdir: *//p' "$WS_ROOT/.git" 2>/dev/null || true)"
+  case "$_govern_gitdir" in
+    ''|/*) ;;
+    *) _govern_gitdir="$(cd "$WS_ROOT" && cd "$_govern_gitdir" 2>/dev/null && pwd || true)" ;;
+  esac
+  case "$_govern_gitdir" in
+    */.git/worktrees/*)
+      if [[ -d "${_govern_gitdir%/.git/worktrees/*}" ]]; then
+        WS_ROOT="${_govern_gitdir%/.git/worktrees/*}"
+        export GOVERN_WS_ROOT="$WS_ROOT"
+      fi ;;
+  esac
+  unset _govern_gitdir
+fi
 # GOVERN_MECH_DIR: the mechanism tree other mechanism files are looked up in. When the runner
 # (lib/hub-resolve.sh) serves this lib from the plugin, which it marks by exporting
 # SHIPLOOP_PLUGIN_ROOT, and no workspace sits around it, that is the templates/ tree it sits in.
@@ -134,6 +154,36 @@ govern::die() { printf '[govern ERROR] %s\n' "$*" >&2; exit 1; }
 
 govern::require() {
   command -v "$1" >/dev/null 2>&1 || govern::die "missing required tool: $1"
+}
+
+# govern::read_stdin_bounded <varname>: read all of stdin into the variable, without trailing
+# newlines. An agent's shell can hand a script a stdin that is open and never written or closed, so
+# the FIRST line gets a bounded wait (GOVERN_RESOLVE_STDIN_WAIT_S seconds, default 10). Once a line
+# has arrived a writer is there, and the rest is read to its end, however slow. Returns 0 with the
+# text, or with "" at end of input; 1 on a timeout, with the variable empty. Never exits or prints:
+# the caller words the message, and decides whether a terminal is worth reading.
+govern::read_stdin_bounded() { # <varname>
+  local _rsb_first="" _rsb_rest="" _rsb_rc=0 _rsb_t0=$SECONDS
+  local _rsb_wait="${GOVERN_RESOLVE_STDIN_WAIT_S:-10}"
+  [[ "$_rsb_wait" =~ ^[1-9][0-9]*$ ]] || _rsb_wait=10
+  printf -v "$1" '%s' ""
+  IFS= read -r -t "$_rsb_wait" _rsb_first || _rsb_rc=$?
+  if [[ "$_rsb_rc" -eq 0 ]]; then
+    _rsb_rest="$(cat)"
+    if [[ -n "$_rsb_rest" ]]; then
+      printf -v "$1" '%s\n%s' "$_rsb_first" "$_rsb_rest"
+    else
+      printf -v "$1" '%s' "$_rsb_first"
+    fi
+    return 0
+  fi
+  # bash 4 and later report a timeout as a status above 128. bash 3.2 returns 1 for a timeout and for
+  # end of input alike, but keeps a last line with no newline only at end of input; with nothing read,
+  # the elapsed time tells the two apart.
+  [[ "$_rsb_rc" -le 128 ]] || return 1
+  if [[ -n "$_rsb_first" ]]; then printf -v "$1" '%s' "$_rsb_first"; return 0; fi
+  if (( BASH_VERSINFO[0] < 4 && SECONDS - _rsb_t0 >= _rsb_wait )); then return 1; fi
+  return 0
 }
 
 # ── queue-folder location helpers ────────────────────────────────────────────
@@ -1922,40 +1972,114 @@ govern::pull_rebase_autostash() { # <repo-dir> -> 0 synced/recovered | 1 genuine
   return 1
 }
 
-# ── commit a tracked meta/runtime file to main ──────────────────────────────────────────────────
-# Stage ONE tracked meta/runtime file, commit it (pathspec-scoped — never sweeps up unrelated staged
-# changes), and publish to origin/main, keeping local main == origin/main. Used by the WRITER of a
-# tracked governor runtime artifact (governor/escalations.md, governor/improvements.md) so it never lingers
-# UNCOMMITTED — an uncommitted tracked file makes a later `git pull --rebase` on the main checkout
-# (e.g. land-resolution.sh's pre-edit origin sync, step 0) abort with "cannot pull with rebase: You
-# have unstaged changes", a failure easily misread as a merge conflict. Mirrors land-resolution's commit+CAS-
-# push: if origin advanced under us, rebase our append-only commit and retry; NEVER force-push (the
-# ff-only/no-force invariant that test-no-force-push.sh locks). Guarded + non-fatal — no-op
-# outside a git repo or when there's nothing to commit; commits locally but skips the push under
-# GOVERN_NO_PUSH=1 or with no origin (tests / offline). Always returns 0.
-# the retry-loop's `pull --rebase` runs with `-c rebase.autoStash=true` so a co-tenant
-# session's unrelated dirty tracked files (e.g. .claude/context/** WIP) never block it — git
-# transiently stashes/restores them byte-identically around the rebase. A genuine content conflict
-# on $rel itself still fails the rebase (autostash only covers UNRELATED dirty files) and falls
-# through to the abort + break, unchanged.
-# the rebase is done through govern::pull_rebase_autostash so an OVERLAPPING-same-file autostash
-# POP conflict (origin advanced a file a co-tenant is editing) can NEVER wedge the shared index — that
-# case is rc 0 but leaves unmerged entries, which the helper detects and recovers (co-tenant WIP parked
-# in the preserved stash). A genuine content conflict on $rel still returns 1 → abort + break, unchanged.
-# Usage: govern::commit_meta_to_main <repo-dir> <relpath> <msg>
+# ── publish to main ─────────────────────────────────────────────────────────────────────────────
+# The one way a govern script commits meta files and pushes them. The functions take no lock: the
+# caller holds its own. Under `set -e` or an ERR trap call them as
+#   rc=0; govern::publish_main ... || rc=$?
+
+# govern::publish_guard <dir>: may a commit made in <dir> be pushed as main?
+#   0   <dir> is not a git repo, or its HEAD is the branch main
+#   18  HEAD is another branch or detached; stderr names it
+# On any other HEAD the commit would land beside main, and a push of it would publish that branch's
+# unmerged work.
+govern::publish_guard() { # <dir>
+  local d="${1:-}" head
+  [[ -n "$d" ]] && git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  head="$(git -C "$d" symbolic-ref -q --short HEAD 2>/dev/null || true)"
+  [[ "$head" != "main" ]] || return 0
+  if [[ -n "$head" ]]; then
+    head="on branch '$head'"
+  else
+    head="detached at $(git -C "$d" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  fi
+  printf '[govern ERROR] %s is %s, not on main: nothing was committed or pushed. Switch it to main (git -C %q switch main) and re-run.\n' "$d" "$head" "$d" >&2
+  return 18
+}
+
+# govern::push_main <dir>: push main when it is ahead of origin/main, for commits already made.
+#   0   nothing is left unpushed, or there is no origin, or GOVERN_NO_PUSH=1
+#   18  as publish_guard
+#   10  the push failed after five attempts; the commits are on local main only
+# A rejected push means origin advanced: rebase the local commits and try again. Never a force-push.
+# "Ahead" is read from origin/main as last seen here; with no such ref yet, it pushes.
+govern::push_main() { # <dir>
+  local d="${1:-}" ahead err="" _a
+  govern::publish_guard "$d" || return $?
+  [[ -n "$d" ]] && git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  [[ "${GOVERN_NO_PUSH:-0}" != "1" ]] || return 0
+  git -C "$d" remote get-url origin >/dev/null 2>&1 || return 0
+  git -C "$d" rev-parse -q --verify refs/heads/main >/dev/null 2>&1 || return 0
+  ahead="$(git -C "$d" rev-list --count refs/remotes/origin/main..refs/heads/main 2>/dev/null || echo unknown)"
+  [[ "$ahead" != "0" ]] || return 0
+  for _a in 1 2 3 4 5; do
+    if err="$(git -C "$d" push origin main:main 2>&1)"; then return 0; fi
+    govern::pull_rebase_autostash "$d" || break
+  done
+  [[ -z "$err" ]] || tail -n 3 <<<"$err" >&2
+  printf "[govern ERROR] push to origin/main failed after 5 rebase-retries: the commit is on local main only. Reconcile ('git pull --rebase origin main && git push') before the next ticket.\n" >&2
+  return 10
+}
+
+# govern::publish_main <dir> <message> <path>...: commit ONLY the named paths (relative to <dir>, or
+# absolute) and push main. Whatever else is staged stays staged and uncommitted.
+#   0   the paths are committed or had nothing to commit, and nothing is left unpushed
+#   18  as publish_guard; nothing was committed
+#   19  git could not commit, or no path was given; stderr carries git's last lines and the edit
+#       stays in the tree
+#   10  committed locally, but the push failed
+# The push half runs even when there was nothing to commit, so a re-run after a 10 publishes the
+# commit that was left behind.
+govern::publish_main() { # <dir> <message> <path>...
+  local d="${1:-}" msg="${2:-}" p err
+  local paths=()
+  govern::publish_guard "$d" || return $?
+  if [[ $# -lt 3 ]]; then
+    printf '[govern ERROR] publish_main: no path was given, so nothing was committed.\n' >&2
+    return 19
+  fi
+  shift 2
+  [[ -n "$d" ]] && git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  for p in "$@"; do
+    if ! err="$(LC_ALL=C git -C "$d" add -- "$p" 2>&1)" \
+       && ! govern::_publish_skippable "$d" "$p" "$err"; then
+      tail -n 5 <<<"$err" >&2
+      printf '[govern ERROR] git could not stage %s in %s: nothing was committed, the edit is still in the tree.\n' "$p" "$d" >&2
+      return 19
+    fi
+    # `git commit -- <path>` fails on a path git does not know, so name only one it tracks or one
+    # with a staged change (a deletion is staged but no longer tracked).
+    if git -C "$d" ls-files --error-unmatch -- "$p" >/dev/null 2>&1; then
+      paths+=("$p")
+    elif [[ -n "$(git -C "$d" diff --cached --name-only -- "$p" 2>/dev/null || true)" ]]; then
+      paths+=("$p")
+    fi
+  done
+  if [[ "${#paths[@]}" -gt 0 ]] && ! git -C "$d" diff --cached --quiet -- "${paths[@]}" 2>/dev/null; then
+    if ! err="$(git -C "$d" commit -q -m "$msg" -- "${paths[@]}" 2>&1)"; then
+      tail -n 5 <<<"$err" >&2
+      printf '[govern ERROR] git commit failed in %s: nothing was committed, the edit is still in the tree.\n' "$d" >&2
+      return 19
+    fi
+  fi
+  govern::push_main "$d"
+}
+
+# Did `git add` refuse <path> because there is nothing of it to publish: gitignored, outside the
+# repo, or neither on disk nor tracked? Any other refusal (a locked index, an unreadable file) is an
+# edit that would be lost in silence.
+govern::_publish_skippable() { # <dir> <path> <git-add stderr>
+  case "$3" in *"outside repository"*|*"did not match any file"*) return 0 ;; esac
+  git -C "$1" check-ignore -q -- "$2" 2>/dev/null
+}
+
+# govern::commit_meta_to_main <repo-dir> <relpath> <msg>: publish_main for the writer of ONE tracked
+# runtime file (governor/escalations.md and its kind) that has nothing better to do about a failure.
+# Such a file must not linger uncommitted: a dirty tracked file is what the next sync trips over.
+# Always returns 0; a failure is logged.
 govern::commit_meta_to_main() {
-  local d="$1" rel="$2" msg="$3" _a
-  git -C "$d" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  ( cd "$d"
-    git add -- "$rel" 2>/dev/null || true
-    git diff --cached --quiet -- "$rel" 2>/dev/null && exit 0   # nothing staged for $rel → no commit
-    git commit -q -m "$msg" -- "$rel" || exit 0
-    if [[ "${GOVERN_NO_PUSH:-0}" != "1" ]] && git remote get-url origin >/dev/null 2>&1; then
-      for _a in 1 2 3 4 5; do
-        git push origin HEAD:main >/dev/null 2>&1 && break
-        govern::pull_rebase_autostash "$d" || break
-      done
-    fi )
+  local rc=0
+  govern::publish_main "$1" "$3" "$2" || rc=$?
+  [[ "$rc" -eq 0 ]] || govern::log "commit_meta_to_main: $2 was not published (rc $rc): $3"
   return 0
 }
 

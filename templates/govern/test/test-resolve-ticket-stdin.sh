@@ -5,7 +5,9 @@
 #   2. the same stdin with no saved report is a refusal, not a hang;
 #   3. a report piped in after a pause shorter than the wait is used, and wins over the saved one;
 #   4. a multi-line report whose later lines come after the wait is read to its end;
-#   5. an empty stdin falls straight through to the saved report.
+#   5. an empty stdin falls straight through to the saved report;
+#   6. govern::read_stdin_bounded, the read behind all of these, on its own;
+#   7. the resolve flags parse, and rt_record_history takes a ticket and extra fields.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -72,6 +74,47 @@ rm -rf "$CASE_T"
 setup_case "$OK"; run_case 10 'true'
 assert_eq "$(queued)" "0" "5. an empty stdin uses the saved report"
 assert_eq "$(yes_no test "$CASE_S" -lt 9)" "yes" "5. without waiting (took ${CASE_S}s)"
+rm -rf "$CASE_T"
+
+# ── 6. the bounded read ──────────────────────────────────────────────────────────────────────────
+R="$(mktemp -d)"; mk_ws_stub "$R"; mkfifo "$R/in"
+# rsb <wait> <feeder> -> "<rc>|<text>", the variable preset so a stale value would show
+rsb() {
+  local feeder
+  bash -c "$2" > "$R/in" & feeder=$!
+  GOVERN_RESOLVE_STDIN_WAIT_S="$1" "$BASH" -c 'source "$1"; v=stale; rc=0; govern::read_stdin_bounded v || rc=$?; printf "%s|%s" "$rc" "$v"' \
+    _ "$DIR/../lib/common.sh" < "$R/in" 2>&1
+  kill "$feeder" 2>/dev/null; wait "$feeder" 2>/dev/null
+}
+t0=$SECONDS
+assert_eq "$(rsb 1 'exec sleep 30')" "1|" "6. open and silent: 1 after the wait, empty, nothing printed"
+assert_eq "$(yes_no test $((SECONDS - t0)) -lt 25)" "yes" "6. ...without waiting for the writer"
+assert_eq "$(rsb 1 "printf 'a\n'; sleep 2; printf 'b\n\nc\n'")" "0|a
+b
+
+c" "6. a slow writer is read to its end"
+assert_eq "$(rsb 10 "printf 'no newline'")" "0|no newline" "6. one line without a newline"
+assert_eq "$(rsb 10 true)" "0|" "6. end of input at once: 0, empty"
+rm -rf "$R"
+
+# ── 7. flags and the history row ─────────────────────────────────────────────────────────────────
+setup_case ""; run_case 10 "printf '%s' '$OK'"
+assert_eq "$(jq -c '[.ticket, .status]' "$CASE_T/governor/ticket-history.jsonl")" '[1,"resolved"]' "7. fixture: a resolve writes its row"
+rm -rf "$CASE_T"
+setup_case ""
+out="$( cd "$CASE_T" && printf '%s' "$OK" | bash "$CASE_T/bin/resolve-ticket.sh" 1 --migration-applied --no-merge --accept-unmet 2>&1 )"; rc=$?
+assert_eq "$rc $(queued)" "0 0" "7. the flags combine with --no-merge and the ticket lands"
+out="$( cd "$CASE_T" && bash "$CASE_T/bin/resolve-ticket.sh" 1 --nope 2>&1 </dev/null )"
+assert_contains "$out" "[--no-merge] [--migration-applied] [--accept-unmet]" "7. the usage line lists them"
+sed -n '/^rt_subagent_usage()/,/^# ── 1\. PR-hygiene/p' "$RT" > "$CASE_T/history.sh"
+rows="$( N=1; report="$OK"; source "$CASE_T/bin/lib/common.sh"; set +e; rm -f "$TICKET_HISTORY_FILE"; source "$CASE_T/history.sh"
+  rt_record_history parked "why"
+  RT_HISTORY_EXTRA='{"mode":"direct"}'; rt_record_history failed "" 7
+  RT_HISTORY_EXTRA='not json'; rt_record_history failed
+  jq -c '[.ticket, .status, .mode, has("tokens")]' "$TICKET_HISTORY_FILE" )"
+assert_eq "$rows" '[1,"parked",null,true]
+[7,"failed","direct",true]
+[1,"failed",null,true]' "7. the third argument names the ticket, the extra object is merged, a bad one is ignored"
 rm -rf "$CASE_T"
 
 assert_done
