@@ -89,7 +89,11 @@ assert_eq "$(grep -vE '^[[:space:]]*#' "$VF" | grep -cE '(^|[^a-zA-Z_-])claude([
   "verify-filter.sh invokes claude ZERO times"
 
 # ── a signal: the captured tail is shown and the exit code is 128 plus the signal ────────────────
-for sig in TERM:143 HUP:129 INT:130; do
+# A background job starts with SIGINT ignored, and an ignored signal cannot be trapped: INT is only
+# asserted where it can be delivered.
+sigs="TERM:143 HUP:129"
+if [[ -z "$(bash -c 'kill -INT $$; echo ignored' 2>/dev/null)" ]]; then sigs="$sigs INT:130"; fi
+for sig in $sigs; do
   name="${sig%:*}"; want="${sig#*:}"
   set +e
   # The command signals its parent (the wrapper) and then ends normally.
