@@ -201,6 +201,8 @@ printf 'node_modules\nmy-own-dir/' > "$W8/.gitignore"      # no trailing newline
 bash "$SCAFFOLD" --workspace-dir "$W8" --templates "$TEMPLATES" \
   --component gitignore --yes >"$ROOT/scaf-cfg-w8.log" 2>&1
 g8="$(cat "$W8/.gitignore")"
+own8=$'node_modules\nmy-own-dir/'
+assert_eq "$(head -c "${#own8}" "$W8/.gitignore")" "$own8" "8. the operator's bytes are unchanged"
 assert_eq "$(sed -n '1,2p' "$W8/.gitignore")" $'node_modules\nmy-own-dir/' "8. the operator's own lines stay first, unbroken"
 for pat in 'logs/' 'governor/agents/' 'governor/reports/' '.claude/settings.local.json' '.worktrees/*' '!.worktrees/.gitkeep' \
            '.wt/' 'worktree.env' '.dispatch-packet.md' '.governor-notes.md'; do

@@ -189,8 +189,8 @@ The seed rule is the load-bearing one: a real workspace's `CLAUDE.md` accumulate
 lesson, so an upgrade is gated on a sha256 hit against `seed-hashes.txt`. Byte-identity is the
 whole safety argument; anything else is left untouched and silent.
 
-**Never run a WHOLE-FILE writer without the operator's explicit ask**: `workspace-sh`,
-`package-json` and `settings` regenerate rather than merge. Force one with e.g.
+**Never run a WHOLE-FILE writer without the operator's explicit ask**: `workspace-sh` and
+`package-json` regenerate rather than merge. Force one with e.g.
 `bash "$HUB/scaffold.sh" --workspace-dir . --component workspace-sh --yes` after saving your edits.
 
 A `workspace.sh` knob append can change runtime behavior (`GOVERN_AUTONOMY` decides whether PRs

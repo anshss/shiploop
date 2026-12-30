@@ -19,7 +19,7 @@
 #   7. The "This project" text: --project-file fills the marked section once; a second run never
 #      overwrites it; a seed upgrade keeps it; a seed from before the markers is still upgraded; a
 #      file edited anywhere else is left alone.
-#   8. A folder with its own settings.json, .gitignore, CLAUDE.md and pre-commit hook keeps all of them;
+#   8. A folder with its own package.json, settings.json, .gitignore, CLAUDE.md and pre-commit hook keeps all of them;
 #      --no-claude-section leaves CLAUDE.md byte-identical; a hook with nowhere to move stops the run
 #      before anything is written.
 # Asserts on the hub's scaffold.sh and wrap.sh, so it runs from a hub checkout.
@@ -189,7 +189,10 @@ own() { # <dir>: a folder with a repo in it and a setup of its own
   printf 'mine/\n' > "$1/.gitignore"
   printf '# My rules\n\n- never deploy on Friday' > "$1/CLAUDE.md"      # no trailing newline
 }
-K="$T/own"; own "$K"; hooks_was="$(jq -c .hooks "$K/.claude/settings.json")"
+cp_pkg() { # <dir>: a package.json with a life of its own, one script under a shiploop name
+  printf '{ "name": "mine", "version": "3.1.0", "type": "module", "scripts": { "dev": "node my-dev.js", "deploy": "./deploy.sh", "test": "my-test" }, "dependencies": { "left-pad": "1.3.0" } }\n' > "$1/package.json"
+}
+K="$T/own"; own "$K"; cp_pkg "$K"; hooks_was="$(jq -c .hooks "$K/.claude/settings.json")"
 scaf "$K" "api::" --project-file "$T/p1"; assert_eq "$?" "0" "8. setup over an existing setup exits 0"
 assert_eq "$(jq -c .hooks "$K/.claude/settings.json")" "$hooks_was" "8. both of the owner's hooks stay"
 assert_eq "$(jq -r '[.env.MINE, .permissions.allow[0], .env.BASH_MAX_TIMEOUT_MS] | join(",")' "$K/.claude/settings.json")" "1,Bash(ls),3600000" \
@@ -201,9 +204,28 @@ assert_contains "$(between "$K/CLAUDE.md")" "Only the owner uses this" "8. the s
 assert_contains "$(between "$K/CLAUDE.md")" "## Working rules" "8. ... and the working rules"
 assert_contains "$(between "$K/CLAUDE.md")" '| `api/` |' "8. ... and the repo table"
 assert_eq "$(tail -1 "$K/CLAUDE.md")" "$E" "8. the section is the end of the file"
-kept="$(cat "$K/CLAUDE.md")"
+assert_eq "$(jq -c '[.name, .version, .type, .dependencies["left-pad"], .scripts.dev, .scripts.deploy, .scripts.test]' "$K/package.json")" \
+  '["mine","3.1.0","module","1.3.0","node my-dev.js","./deploy.sh","my-test"]' "8. the owner's package.json fields and scripts survive setup with --yes"
+assert_eq "$(jq -r '.scripts.doctor' "$K/package.json")" "bash scripts/lib/hub-resolve.sh --run doctor.sh" "8. ... and shiploop's missing scripts are added"
+assert_contains "$(cat "$T/scaf.log")" "under these names, kept: dev." "8. ... and the one clashing name is reported, a test script is not"
+kept="$(cat "$K/CLAUDE.md")"; pkg_was="$(cat "$K/package.json")"
 scaf "$K" "api::" --project-file "$T/p2"
 assert_eq "$(cat "$K/CLAUDE.md")" "$kept" "8. a second run adds nothing"
+assert_eq "$(cat "$K/package.json")" "$pkg_was" "8. ... to package.json either"
+printf '{ "name": "mine", oops\n' > "$K/package.json"; cp "$K/package.json" "$T/bad.json"
+scaf "$K" "api::"; assert_eq "$?" "0" "8. an invalid package.json does not stop setup"
+cmp -s "$K/package.json" "$T/bad.json"; assert_eq "$?" "0" "8. ... and is left alone"
+assert_contains "$(cat "$T/scaf.log")" "package.json is not valid JSON" "8. ... and named"
+cp_pkg "$K"
+bash "$HUB/scaffold.sh" --workspace-dir "$K" --component package-json --yes >"$T/force.log" 2>&1
+assert_eq "$(jq -r '[.scripts.dev, (.dependencies | tostring)] | join(" ")' "$K/package.json")" "bash scripts/lib/hub-resolve.sh --run dev.sh null" \
+  "8. --component package-json --yes is still the forced rewrite"
+# The same folder set up with no option at all: nothing of the owner's is lost by default.
+K5="$T/own5"; own "$K5"; cp_pkg "$K5"
+scaf "$K5" "api::"; assert_eq "$?" "0" "8. a plain setup run over an existing setup exits 0"
+assert_eq "$(jq -c '[.name, .dependencies["left-pad"], .scripts.dev, .scripts.deploy]' "$K5/package.json")" \
+  '["mine","1.3.0","node my-dev.js","./deploy.sh"]' "8. plain run: the owner's package.json survives"
+assert_eq "$(jq -c .hooks "$K5/.claude/settings.json")" "$hooks_was" "8. plain run: the owner's settings hooks survive"
 K2="$T/own2"; own "$K2"; cp "$K2/CLAUDE.md" "$T/own2.md"
 scaf "$K2" "api::" --project-file "$T/p1" --no-claude-section
 cmp -s "$K2/CLAUDE.md" "$T/own2.md"; assert_eq "$?" "0" "8. --no-claude-section leaves CLAUDE.md byte-identical"

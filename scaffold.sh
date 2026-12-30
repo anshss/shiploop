@@ -1038,8 +1038,15 @@ harness_scripts() {
   return 0
 }
 
+# component_package_json: write the root package.json. In a full setup run an existing one is the
+# owner's, with scripts, dependencies and a name of its own, so it only gains the script keys it lacks,
+# whatever --yes says. Only `--component package-json --yes` rewrites the file.
 component_package_json() {
   log "component: package.json"
+  if [ "$COMPONENT" = "all" ] && [ -f package.json ]; then
+    component_package_json_merge
+    return 0
+  fi
   local key cmd kept lines=""
   while IFS=$'\t' read -r key cmd; do
     [ -n "$key" ] || continue
@@ -1080,19 +1087,22 @@ EOF
 # component_package_json_merge — add the harness's npm-script entrypoints that are
 # MISSING from an existing package.json, touching nothing else.
 #
-# component_package_json is all-or-nothing (rewrites the file, refuses without --yes),
-# so /shiploop:update has always skipped it — and a hub release that adds a new script
-# could never reach an
-# already-installed fleet. Measured on 5 local workspaces: every one was missing at
-# least one, and a full successful /update left them missing.
+# Setup over a folder that has a package.json, and every /shiploop:update, come through here: a script
+# a newer plugin adds reaches a workspace this way.
 #
 # Rules: never overwrite a key the operator already defines (theirs may point at a
-# wrapper), never remove keys, never reorder. Only absent keys are added.
+# wrapper), never remove keys, never reorder. Only absent keys are added. A key of ours the operator
+# runs something else under is named, since that shiploop command is then not reachable by it; a test
+# key is theirs by design and is not named.
 component_package_json_merge() {
   log "component: package-json-merge (add missing harness scripts to existing package.json)"
-  command -v jq >/dev/null 2>&1 || { warn "package-json-merge needs jq — skipping"; return 0; }
+  command -v jq >/dev/null 2>&1 || { warn "jq is not installed: package.json left as it is, without shiploop's scripts (install jq, then run --component package-json-merge)"; return 0; }
   if [ ! -f package.json ]; then
     warn "package.json absent — nothing to merge into; run --component package-json to create it"
+    return 0
+  fi
+  if ! jq -e 'type == "object" and ((.scripts // {}) | type) == "object"' package.json >/dev/null 2>&1; then
+    warn "package.json is not valid JSON, or its scripts are not an object: left as it is, without shiploop's scripts (fix it, then run --component package-json-merge)"
     return 0
   fi
   hydrate_from_workspace_sh
@@ -1112,6 +1122,16 @@ component_package_json_merge() {
      | [$want | keys[]] | map(. as $k | select($have | has($k) | not)) | join(", ")' \
     package.json 2>/dev/null)" || true
 
+  local taken
+  taken="$(jq -r --argjson want "$desired" \
+    '(.scripts // {}) as $have
+     | [$want | to_entries[] | select(.key | test("^test(:|$)") | not)
+        | select(.key as $k | $have | has($k)) | select($have[.key] != .value) | .key] | join(", ")' \
+    package.json 2>/dev/null)" || true
+  if [ -n "$taken" ]; then
+    warn "package.json already has its own script(s) under these names, kept: $taken. The shiploop command of that name is not wired; to use it, add it under another name (bash scripts/lib/hub-resolve.sh --run <path>)"
+  fi
+
   local tmp; tmp="$(mktemp)"
   # Append ONLY the absent keys, after the operator's existing ones. Preserving their
   # order is what makes this idempotent — `$want + $have` would rewrite the file on
@@ -1124,12 +1144,12 @@ component_package_json_merge() {
       rm -f "$tmp"
       info "package.json already carries every harness script — no changes (idempotent)"
     else
-      mv "$tmp" package.json
+      cat "$tmp" > package.json; rm -f "$tmp"
       info "added missing script(s): ${added:-<none named>}"
     fi
   else
     rm -f "$tmp"
-    warn "package.json is not valid JSON — skipping merge (fix it, then re-run /shiploop:update)"
+    warn "jq could not add shiploop's scripts to package.json: left as it is"
   fi
   return 0
 }

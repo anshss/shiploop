@@ -102,7 +102,9 @@ One short message, then the question. It holds:
   `prepare-commit-msg` adds a co-author line to an agent's commits, and `pre-commit` does nothing until a
   lint-fix command is set (an existing `pre-commit` is left alone).
 - Only when it applies: the workspace folder already has its own `CLAUDE.md`, so a shiploop section
-  goes at its end; its `.claude/settings.json` and `.gitignore` only gain what they lack.
+  goes at its end; its `package.json`, `.claude/settings.json` and `.gitignore` only gain what
+  they lack. A script it already runs under one of shiploop's names is kept: repeat scaffold's line
+  naming those in the report.
 - Last line: **"Say what to change, or go."**
 
 What an answer sets, for the flags below:
@@ -490,7 +492,7 @@ Handles: `workspace.sh` placeholder fills (the profile among them), the bootstra
 profile's set), `.claude/settings.json` (env) and the untracked `.claude/settings.local.json` (this
 machine's paths), the native path rules (thin), seed
 files rendered with the repo names and commands (only if absent), the first-session marker, initial
-commit. A folder that already has a `CLAUDE.md`, `.claude/settings.json` or `.gitignore` keeps it: each
+commit. A folder that already has a `package.json`, `CLAUDE.md`, `.claude/settings.json` or `.gitignore` keeps it: each
 only gains what it lacks. No mechanism file is copied: the plugin serves them. `--verify` runs `bash -n` over
 `scripts/` and `.githooks` + sources `workspace.sh`.
 
