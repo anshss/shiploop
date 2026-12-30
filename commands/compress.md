@@ -1,5 +1,5 @@
 ---
-description: Compress every file a session loads in this workspace (root, sub-repo and directory CLAUDE.md, appendices, rule packs; reports MEMORY.md and the user-global file) without losing a rule. Directory rules move next to their code, repo-wide rules keep a summary that points at their verbatim original, and an audit proves every original paragraph survived. Operator-triggered, never automatic.
+description: Compress the files a session loads (CLAUDE.md, appendices, rule packs; reports MEMORY.md) without losing a rule. Operator-triggered, never automatic.
 allowed-tools: Bash, Read, Edit, Write, Agent
 ---
 
@@ -126,8 +126,12 @@ file path), follow the fix the guard prints; never `--no-verify`.
 ## Step 6 - Audit, and do not commit without it
 
 ```bash
-$TRIM --audit <repo> --base <pre-change ref> --allow <allow-file>
+$TRIM --audit <repo> --dir <tree> --base <pre-change ref> --allow <allow-file>
 ```
+
+`--dir` is the root of the tree holding the change: the worktree's root, the folder the repo sits in (for
+`.`, the root repo itself). Without it the audit reads the main checkout, not your change. `git add` every new
+`CLAUDE.md` or appendix first: only tracked files count.
 
 The allow file holds one distinctive substring per DEAD paragraph and per listed fix. The audit must exit 0:
 every other paragraph of the base version is verbatim somewhere, and every backticked identifier in a

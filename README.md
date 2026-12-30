@@ -34,14 +34,19 @@ cd ~/code/your-project && claude   # then run: /shiploop:setup
 Setup adapts to the folder. A folder that holds your repos, or an empty folder, becomes the
 workspace root. Inside a single existing repo, the default leaves the repo exactly where it is: the
 workspace is a new folder beside it, `<name>-workspace/`, with the repo linked in as its sub-repo;
-nothing in the repo moves and nothing is committed to it. You then open Claude in the workspace
-folder, and the pull requests it opens go to the repo's own remote. Wrapping is the other choice, made only when you
-pick it: the folder becomes the workspace root and **the repo's contents move into a `<name>/`
-subfolder under it**, still its own Git repo with its history verified byte for byte; tools that
-pointed at the repo's files by their old location need the subfolder added, and a `.wrap-undo.sh` is
-written first. Either way any failure rolls back. Setup detects each repo's dev, test and run
-commands, ports, and package manager, asks every question in one batch, then finishes. It never overwrites README.md,
-CLAUDE.md, config, or governor files without `--yes`.
+nothing in the repo's files moves and nothing is committed to it. You then open Claude in the workspace
+folder, and the pull requests it opens go to the repo's own remote. Wrapping is the other choice, made
+only when you pick it: the folder becomes the workspace root and **the repo's contents move into a
+`<name>/` subfolder under it**, still its own Git repo with its history verified byte for byte; tools
+that pointed at the repo's files by their old location need the subfolder added, and a `.wrap-undo.sh`
+is written first. Either way any failure rolls back.
+
+Setup reads the repo first (its `CLAUDE.md`, README, deploy config, CI and recent history), then shows
+one short summary: the repos, ports and commands it found, what it learned about the project, and the
+defaults (`pr-only` autonomy, no workspace remote, the thin profile, two git hooks, which you can
+leave out). It asks one question, "Set it up as shown?", and you change anything by saying it in plain
+words. A `CLAUDE.md` you already have keeps its content, and setup adds its own marked section at the
+end.
 
 ## What a new workspace runs
 
@@ -116,6 +121,23 @@ How a named item ships, in one pass:
 - **Runaway protection.** A fleet monitor alerts the advisor to a subagent that goes silent or repeats
   a failing command, and a stopped worker's worktree is preserved so work can resume.
 
+## Writing a work item
+
+Ask your session to file it, or add a block to `queue/tickets.md` in this shape:
+
+```
+## #7 — Export button gives an empty file on an empty report
+
+**Severity:** Medium
+**Where:** `web/src/export.ts`
+**Observed:** Exporting a report with no rows downloads a zero-byte file.
+**Proposed solution:** Write the header row even when there are no rows.
+**Done when:** An empty report exports a file holding the header row.
+```
+
+`**Proposed solution:**` is the change the worker makes, and dispatch refuses an item without it.
+Then say "work on 7".
+
 ## Dispatch flow
 
 You name the items, and the coordination happens almost entirely outside Claude. A check runs before
@@ -130,9 +152,9 @@ changes, and recent failures.
   </picture>
 </p>
 
-- **Inside the worktree.** Branches are named after the item in every in-scope sub-repo; out-of-scope sub-repos stay detached and read-only. A worker's prompt is built from a fixed skeleton, `governor/preferences.md`, the item's text, and, on a retry, the prior attempt's handoff. It can act without asking permission at each step, but only inside that worktree, on the branch it pushes, and only when the session that dispatched it runs in bypassPermissions or auto: the plugin serves the worker, and Claude Code ignores `permissionMode` in a plugin agent ([Frontmatter fields in plugin agents](https://code.claude.com/docs/en/plugins/components#frontmatter-fields-in-plugin-agents)), so a worker runs in its dispatching session's permission mode.
+- **Inside the worktree.** Branches are named after the item in every in-scope sub-repo; out-of-scope sub-repos stay detached and read-only. A worker starts from the plugin's worker definition and a packet written into its worktree: the item's text, the worktree path, each touched repo's `CLAUDE.md` path, and recorded gotchas and earlier validation records for the files it names. `governor/preferences.md` goes into the packet only once an answered escalation has added a rule to it. A retry also reads the notes the earlier attempt left in the preserved worktree. It can act without asking permission at each step, but only inside that worktree, on the branch it pushes, and only when the session that dispatched it runs in bypassPermissions or auto: the plugin serves the worker, and Claude Code ignores `permissionMode` in a plugin agent ([Frontmatter fields in plugin agents](https://code.claude.com/docs/en/plugins/components#frontmatter-fields-in-plugin-agents)), so a worker runs in its dispatching session's permission mode.
 
-- **Hard stops.** A hard stop parks the item and reports why; with escalations on, it also lands in `governor/escalations.md`.
+- **Hard stops.** A hard stop parks the item and reports why, and resolving the report prints it.
 
 - **Harness improvement follows discipline.** Fixes to the mechanism itself go to `governor/improvements.md` through observe, propose, triage, and never auto-apply to safety rails. A workspace improves a plugin file as an override (`.shiploop/overrides/<path>`) and never edits the plugin dir; `/shiploop:update` pulls hub fixes in and `/shiploop:push` sends overrides upstream, always through a human-reviewed PR.
 
@@ -155,7 +177,7 @@ agents". In shiploop they mean exactly this:
 
 | Command | What it does |
 |---|---|
-| `/shiploop:setup` | Scaffold or upgrade a workspace: from a folder of repos, or around an existing repo (which moves into a subfolder) |
+| `/shiploop:setup` | Scaffold or upgrade a workspace: from a folder of repos, or beside an existing repo, which stays where it is (moving it into a subfolder is a choice you make) |
 | *(say "work on 42")* | Ship the items you name: natural language onto the session lane (`npm run govern:dispatch -- <N>[,<N>] [--model <id>]` → a worker → `govern:resolve`, which the advisor runs in the background), end to end |
 | `/shiploop:compress` | Compress this workspace's `CLAUDE.md` by moving mechanically-triggered rules into just-in-time rule packs, deleting none of them (operator-triggered, never automatic) |
 | `/shiploop:update` | Converge this workspace's seeds, config and native rules with the installed plugin, and once move it off copied scripts (`workspace.sh` is never overwritten) |

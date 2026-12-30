@@ -70,4 +70,13 @@ EMPTY="$T/empty-plugin"; mkdir -p "$EMPTY"
 out="$(bash "$DIGEST" "$LEARN" "$CLAUDE" "$EMPTY" 2>&1)"
 assert_not_contains "$out" "plugin manifest" "plugin dir without SKILL.md: never fabricates a manifest-size warning"
 
+# ── the hub's own manifest fits the budget ────────────────────────────────────
+# Only a hub checkout has these files; the scaffolded layout stops at the fixtures above.
+if [ -f "$HUB/SKILL.md" ] && [ -d "$HUB/commands" ]; then
+  out="$(env -u SHIPLOOP_MANIFEST_MAX_CHARS bash "$DIGEST" "$LEARN" "$CLAUDE" "$HUB")"
+  assert_not_contains "$out" "plugin manifest" "SKILL.md and commands/*.md descriptions together are under budget"
+  out="$(SHIPLOOP_MANIFEST_MAX_CHARS=1300 bash "$DIGEST" "$LEARN" "$CLAUDE" "$HUB")"
+  assert_not_contains "$out" "plugin manifest" "with room to spare: the real total is at most 1300"
+fi
+
 assert_done

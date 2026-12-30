@@ -1003,17 +1003,25 @@ govern::is_validation_ticket_strict() { # ticket-block -> rc 0 only on the headi
 # pointing at /shiploop:validated <N>, never a block. Always exits 0 (a reusable helper must never abort a
 # caller through the "while read hit EOF" exit-status gotcha, hard rule #1).
 govern::tickets_missing_validation_doc() { # [tickets-file] [meta-root] -> "N" lines
-  local f="${1:-$TICKETS_FILE}" meta="${2:-}" n block
+  local f="${1:-$TICKETS_FILE}" meta="${2:-}" n
   [[ -n "$meta" ]] || meta="$(govern::meta_root)"
-  if [[ -f "$f" ]]; then
-    while read -r n; do
-      [[ -n "$n" ]] || continue
-      block="$(govern::ticket_block "$n" "$f" 2>/dev/null || true)"
-      govern::is_validation_ticket "$block" || continue
-      compgen -G "$meta/.claude/shiploop/validation/ticket-$n-"'*.md' >/dev/null 2>&1 && continue
-      printf '%s\n' "$n"
-    done < <(govern::ticket_numbers "$f" | awk '!seen[$0]++')
-  fi
+  [[ -f "$f" ]] || return 0
+  # One scan decides every ticket (the heading marker or the prose tells, the first block of a
+  # repeated number), so the cost does not grow with a parse per ticket.
+  while read -r n; do
+    [[ -n "$n" ]] || continue
+    compgen -G "$meta/.claude/shiploop/validation/ticket-$n-"'*.md' >/dev/null 2>&1 && continue
+    printf '%s\n' "$n"
+  done < <(govern::tickets_scan "$f" | _GV_PROSE_RE="$GOVERN_VALIDATION_PROSE_RE" awk -F'\t' "$_GOVERN_TICKET_RAW_AWK"'
+    BEGIN { re = ENVIRON["_GV_PROSE_RE"] }
+    $2 == "H" {
+      cur = ($1 in seen) ? "" : $1
+      seen[$1] = 1
+      if (cur != "") order[++k] = cur
+      if (cur != "" && $3 ~ /VALIDATION|SPIKE/) hit[cur] = 1
+    }
+    cur != "" && raw() ~ re { hit[cur] = 1 }
+    END { for (i = 1; i <= k; i++) if (order[i] in hit) print order[i] }')
   return 0
 }
 

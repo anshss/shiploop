@@ -76,7 +76,7 @@ being off means no hook or seed points at it.
 | `GOVERN_WORKTREE_CMD` | empty | The worktree command the dispatch gates and resolve call. Empty: the workspace's own `npm run worktree`. A harness under test points it elsewhere |
 | `GOVERN_GH_BIN` | `gh` | Binary `ci-log.sh` and `sync-port.sh` shell out to (a wrapper or a test double) |
 | `GOVERN_LESSON_MAX_CHARS` | `600` | Char cap on a single lesson promoted into `CLAUDE.md`; overflow keeps the lead rule inline and parks the full text in `CLAUDE-APPENDIX.md` |
-| `GOVERN_LESSON_EVICT` | `1` (on) | Forced eviction at budget: once root `CLAUDE.md` is at/over `GOVERN_LESSON_BUDGET_CHARS`, a new always-on lesson must name the existing entry it displaces (`lessonPatch.evicts`, matching exactly one heading/rule line) or it is routed to `CLAUDE-APPENDIX.md` instead of growing the always-on file. `0` restores the old always-insert-into-`CLAUDE.md` behaviour |
+| `GOVERN_LESSON_EVICT` | `1` (on) | Forced eviction at budget: once root `CLAUDE.md` is at/over `GOVERN_LESSON_BUDGET_CHARS`, a new always-on lesson must name the existing entry it displaces (`lessonPatch.evicts`, text found in exactly one paragraph or bullet, which goes whole with its wrapped lines; a heading is never evicted) or it is routed to `CLAUDE-APPENDIX.md` instead of growing the always-on file. `0` restores the old always-insert-into-`CLAUDE.md` behaviour |
 | `SHIPLOOP_CLAUDEMD_MAX_CHARS` | `14000` | Total budget for root `CLAUDE.md` (alias `GOVERN_LESSON_BUDGET_CHARS`); checked by `doctor`. Past the ceiling the evidence-based trim CLASSIFIES and PROPOSES candidates: it never edits `CLAUDE.md`, automatically or otherwise. `/shiploop:compress` is the operator path |
 | `GOVERN_CLAUDEMD_SUGGEST` | `1` (on) | Emit the one-line `trim: CLAUDE.md <size>/<budget> chars, <N> compression candidate(s) - run /shiploop:compress` suggestion when root `CLAUDE.md` is over budget. `0` silences the line; the ranked candidates are still written to `governor/claudemd-trim-proposals.md`. Nothing automatic ever edits `CLAUDE.md` either way |
 | `WSP_LINT_FIX_CMD` | empty | Pre-commit lint/format fix across sub-repos |
@@ -87,7 +87,7 @@ being off means no hook or seed points at it.
 | `GOVERN_EXTERNALIZE_SUBREPO` | empty | The short sub-repo name matched against each low-severity ticket's `**Where:**` line; only tickets targeting it are staged. A sibling repo whose name merely contains it (`myproject-website` for `myproject`) is excluded |
 | `GOVERN_EXTERNALIZE_LABELS` | empty | Manual label override applied verbatim to filed issues. Empty means auto-decide: the lane fetches the target repo's existing labels and picks from them per issue |
 | `GOVERN_UPSTREAM_HARNESS_REPO` | empty | Short repo name of your hub fork (or the canonical hub) that the `/shiploop:push` sync channel opens its port PR against. Empty together with `GOVERN_UPSTREAM_HARNESS_DIR` leaves the channel inert |
-| `GOVERN_UPSTREAM_HARNESS_DIR` | empty | Local clone of the hub or your fork of it: `/shiploop:push` (`sync-port.sh`) cuts its port branch there and opens the PR from it. `doctor` and `/shiploop:update` also use it to find the hub when `CLAUDE_PLUGIN_ROOT` is unset |
+| `GOVERN_UPSTREAM_HARNESS_DIR` | empty | Local clone of the hub or your fork of it: `/shiploop:push` (`sync-port.sh`) cuts its port branch from that clone's `origin/main`, in a worktree under its own log directory, and opens the PR from it. The clone's checkout is never touched, so it may be dirty or on any branch. `doctor` and `/shiploop:update` also use it to find the hub when `CLAUDE_PLUGIN_ROOT` is unset |
 | `WSP_PR_FOOTER` | on | "shipped by shiploop" attribution line on worker PRs (`off` to suppress) |
 | `GOVERN_VF_NUDGE` | `1` (on) | Driver-session advisory: an unwrapped test/build command (`npm test`, `pytest`, `go test`, `cargo test`, `vitest`, `jest`, `tsc`, ...) gets a one-line nudge toward `npm run vf -- <cmd>`. The runner must be the command word of a pipeline stage (quoted text, heredoc bodies and `echo`/`printf` payloads never match) and its output not already bounded (`| tail`, `| head`, `| grep`, a redirect to a file). Advisory only, capped per session, silent for workers and sub-agents; `0` disables it |
 | `GOVERN_POST_MERGE_CMD` | empty | Post-merge check command: after `resolve-ticket.sh` merges a PR, `post-merge-check.sh` runs it in a fresh temp checkout of the freshly fetched merged `origin/main`, and a failure (or an unbuildable merged checkout) refuses to book the ticket as landed, since the merge itself already happened. A fresh checkout has no `node_modules`, so use a dependency-free command or one that installs its own. Empty means nothing to run and the gate passes |
@@ -138,7 +138,7 @@ it.
 | `GOVERN_SKIP_BASE_CHECK` | `0` (off) | `1` skips the base-branch CI refusal in `preflight-base-ci.sh` (the ticket being worked IS the fix for the red base) |
 | `GOVERN_BASE_BRANCH` | `main` | Branch name `preflight-base-ci.sh` treats as the base |
 | `GOVERN_RESOLVE_TICKET` | `1` (on) | Kill switch for `resolve-ticket.sh` entirely: `0` refuses to run before any landing |
-| `GOVERN_RESOLVE_STDIN_WAIT_S` | `10` | Seconds `resolve-ticket.sh` waits for the first line of a report on stdin before it uses `governor/reports/<N>.json`. An open stdin that never sends anything no longer blocks it |
+| `GOVERN_RESOLVE_STDIN_WAIT_S` | `10` | Seconds `resolve-ticket.sh` waits for the first line of a report on stdin before it uses `governor/reports/<N>.json`. An open stdin that never sends anything no longer blocks it. `file-ticket.sh` and `ticket-set.sh` wait the same time for the first line of the ticket body or field value, then write nothing and say so |
 | `GOVERN_SESSION_RECONCILE` | `1` (on; off in thin) | Kill switch for the escalations component: the SessionStart reconcile hook (`templates/hooks/session-reconcile.sh`), and the escalations a gate files. `0` disables it |
 | `GOVERN_SEQ_PEEK` | unset | Read-only contract for `govern::next_ticket_number`: set to `1`, the allocator computes and prints the next number WITHOUT bumping `governor/.ticket-seq` (health probes must never mutate the operator's tree) |
 
@@ -280,7 +280,7 @@ operator use, and a test seam is marked as one.
 | `_GOVERN_OWN_LOGIN` | Test seam: pre-seeds `govern::own_login`'s memo so a 100-PR pass never re-queries `gh api user` |
 | `GOVERN_WORKER_ALERTS_STATE` | Where `worker-alerts.sh` keeps its per-session alert state (default under `$TMPDIR`) |
 | `GOVERN_VALIDATION_RECORD` | Kill switch for `validation-record.sh`: `0` refuses to write a record |
-| `GOVERN_SYNC_PORT_LOCK` / `GOVERN_SYNC_PORT_LOGDIR` / `GOVERN_SYNC_PORTER_PROMPT` / `GOVERN_TEMPLATE_REPO_DIR` / `GOVERN_TEMPLATE_DIR` / `GOVERN_OVERRIDES_DIR` / `GOVERN_SCAFFOLD_TEST_CMD` | `sync-port.sh`'s own seams: lock path, log directory, the porter prompt override, and where the template tree, a template repo, the workspace overrides and the scaffold test command resolve |
+| `GOVERN_SYNC_PORT_LOCK` / `GOVERN_SYNC_PORT_LOGDIR` / `GOVERN_SYNC_PORTER_PROMPT` / `GOVERN_TEMPLATE_REPO_DIR` / `GOVERN_OVERRIDES_DIR` / `GOVERN_SCAFFOLD_TEST_CMD` | `sync-port.sh`'s own seams: lock path, log directory (the port's worktree is `port-<digest>` inside it), the porter prompt override, and where the hub clone, the workspace overrides and the scaffold test command resolve |
 | `GOVERN_SUITE_NO_ORPHANS` / `GOVERN_SUITE_RUN_STAMPS` | The govern test-suite runner's own knobs (`tools/run-suite.sh`): orphan-process detection (`0` skips it) and where run stamps are written |
 | `GOVERN_SOME_SESSION_KNOB` / `GOVERN_TEST_AMBIENT_KNOB` / `GOVERN_ZOMBIE_KNOB` / `GOVERN_FIX_CI` / `GOVERN_ADVISOR` | Test fixtures that deliberately sit IN the `GOVERN_` namespace: the first three prove the env-strip, sandbox sweep and doctor drift checks see a `GOVERN_` name; the last two are marker strings in fixture prose and doctrine checks |
 
@@ -315,7 +315,7 @@ installed at user level, not a workspace file.
 |---|---|---|
 | Identity and repos | `scripts/lib/workspace.sh`: `META_NAME`, `GITHUB_ORG`, `REPOS`, ports and the knobs in this file's tables | `templates/lib/workspace.sh` |
 | Repo helpers | any of `wsp_repo_slug`, `wsp_repo_localdir`, `wsp_repo_port`, `wsp_repo_cmd`, `wsp_is_merge_repo`, `wsp_is_local_first_repo` defined in `workspace.sh`; the plugin's default stands aside | `templates/lib/workspace-lib.sh` |
-| Own hooks | a file `scripts/hooks/<name>.sh` whose header declares `# event:` and optionally `# matcher:`, `# timeout:`, `# component:` (the switch that turns it off) and `# what:`. `/shiploop:update` registers it in `.claude/settings.json`, the hook runner switches it by its component, and `npm run doctor` lists it with every hand-written entry it finds | `scaffold.sh` (settings-merge), `templates/lib/hub-resolve.sh`, `templates/lib/profile.sh` |
+| Own hooks | a file `scripts/hooks/<name>.sh` whose header declares `# event:` and optionally `# matcher:`, `# timeout:`, `# component:` (a switch name: the hook is on unless it is set to `0`) and `# what:`. `/shiploop:update` registers it in `.claude/settings.json`, the hook runner switches it by its component, and `npm run doctor` lists it with every hand-written entry it finds | `scaffold.sh` (settings-merge), `templates/lib/hub-resolve.sh`, `templates/lib/profile.sh` |
 | Dispatch gate | `wsp_pre_dispatch_gate <N>` in `workspace.sh`, called after the hub's gates: return 0 to proceed, 1 to skip or 2 to refuse, the reason on stdout | `templates/govern/pre-dispatch-check.sh` |
 | Session-scoped hook state | a hook sources the plugin's `lib/session-state.sh` and calls `govern::hook_payload_once` (the payload, read once) and `govern::session_marker <dir> <session_id> [<hours>] [--touch]` (`seen` or `new`) | `templates/lib/session-state.sh` |
 | Rules on touch | `scripts/rules-on-touch.local.sh`, defining `rules_local_triggers` and the text each trigger delivers | `templates/hooks/rules-on-touch.sh` |
@@ -327,9 +327,16 @@ installed at user level, not a workspace file.
 
 Recipes, one line each:
 
-- A hook: write the script, put its header at the top, run `/shiploop:update` (or
-  `scaffold.sh --component settings-merge`), then `npm run doctor` shows it. Deleting the file and
-  updating again removes its entry.
+- A hook: write the script, put its header at the top, run `/shiploop:update` (or, from the plugin
+  folder, `bash scaffold.sh --workspace-dir <workspace> --component settings-merge`), then `npm run
+  doctor` shows it. Deleting the file and updating again removes its entry.
+- A hook's switch: a `# component:` name of your own is on unless set to `0`, in the environment or by
+  an assignment in the workspace config (`export MY_HOOK=0`). A hook with no `# component:` line always runs.
+- Test a hook by hand from the workspace root, the way Claude Code runs it, with its payload on stdin:
+  `echo '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | bash scripts/lib/hub-resolve.sh --hook scripts/hooks/my-hook.sh; echo $?`.
+  It prints nothing and exits `0` when its switch is off.
+- Commit the hook, the workspace config and `.claude/settings.json` together: the settings entry
+  without the file does nothing, and the file without the entry never runs.
 - A gate: define the function, then `npm run govern:pre-dispatch -- <N>` prints the verdict it
   produces. `govern:dispatch` prints no spawn call on a skip or refuse; a direct worker spawn gets
   the verdict as context.
