@@ -99,4 +99,45 @@ mkdir -p "$W/.shiploop/overrides/govern"; printf 'echo new\n' > "$W/.shiploop/ov
 out="$(plugin_hook)"
 assert_contains "$out" "unpushed override: govern/new.sh" "4. an override for a file the plugin lacks is unpushed"
 
+# 8. a file added to the plugin after the overlay exists is served; overlays go only when unused
+ago() { date -v-"$1"H +%Y%m%d%H%M 2>/dev/null || date -d "$1 hours ago" +%Y%m%d%H%M; }
+stale() { [ -z "$(find "$1/" -maxdepth 0 -mmin +60 2>/dev/null)" ] && echo fresh || echo stale; }
+first="$(shiploop_templates_root "$W" "$P")"
+first_dir="$(readlink "$first")"
+assert_eq "$([ -n "$first_dir" ] && echo overlay || echo none)" "overlay" "8. fixture: the workspace is served from an overlay"
+mkdir -p "$P/templates/govern/test"; printf 'x\n' > "$P/templates/govern/test/t.sh"
+assert_eq "$(shiploop_templates_root "$W" "$P")" "$first" "8. a plugin test file does not rebuild the overlay"
+printf 'echo added\n' > "$P/templates/govern/added.sh"
+r="$(SHIPLOOP_PLUGIN_ROOT="$P" shiploop_resolve "$W" govern/added.sh)"
+assert_eq "$(bash "$r" 2>&1)" "added" "8. a file added to the plugin after the overlay exists resolves"
+assert_eq "$([ -d "$first_dir" ] && echo kept || echo gone)" "kept" "8. a build keeps the older overlay while it was used within a day"
+second="$(shiploop_templates_root "$W" "$P")"
+touch -t "$(ago 2)" "$second/"
+shiploop_templates_root "$W" "$P" >/dev/null
+assert_eq "$(stale "$second")" "fresh" "8. use refreshes a time stamp over an hour old"
+touch -t "$(ago 2)" "$first_dir"
+touch -t "$(ago 3)" "$second/"
+printf 'echo more\n' > "$P/templates/govern/more.sh"
+shiploop_templates_root "$W" "$P" >/dev/null
+assert_eq "$([ -d "$first_dir" ] && [ -d "$second" ] && echo kept || echo gone)" "kept" "8. overlays hours old stay"
+touch -t "$(ago 30)" "$first_dir"
+printf 'echo most\n' > "$P/templates/govern/most.sh"
+third="$(shiploop_templates_root "$W" "$P")"
+assert_eq "$([ -e "$first_dir" ] || [ -L "$first" ] && echo kept || echo gone)" "gone" "8. an overlay unused for a day is removed with its link"
+assert_eq "$([ -d "$second" ] && echo kept || echo gone)" "kept" "8. a younger one is kept"
+third_dir="$(readlink "$third")"; rm -rf "$third_dir"
+again="$(shiploop_templates_root "$W" "$P")"
+assert_eq "$([ -f "$again/govern/most.sh" ] && echo served || echo broken)" "served" "8. a link whose folder is gone is rebuilt"
+
+# 9. a baseline whose override is gone is dropped
+mkdir -p "$W/.shiploop/override-base/govern"; printf 'echo old\n' > "$W/.shiploop/override-base/govern/orphan.sh"
+shiploop_overrides_reconcile "$W" "$P" --dry >/dev/null
+assert_eq "$([ -f "$W/.shiploop/override-base/govern/orphan.sh" ] && echo kept || echo gone)" "kept" "9. --dry keeps an orphan baseline"
+plugin_hook >/dev/null
+assert_eq "$([ -f "$W/.shiploop/override-base/govern/orphan.sh" ] && echo kept || echo gone)" "gone" "9. a baseline with no override is dropped"
+rm -rf "$W/.shiploop/overrides"; mkdir -p "$W/.shiploop/override-base/govern"
+printf 'echo old\n' > "$W/.shiploop/override-base/govern/orphan.sh"
+plugin_hook >/dev/null
+assert_eq "$([ -f "$W/.shiploop/override-base/govern/orphan.sh" ] && echo kept || echo gone)" "gone" "9. also when the whole overrides folder is gone"
+
 assert_done
