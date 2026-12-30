@@ -130,6 +130,9 @@ scaf "$T/rung-bad" "api::" --autonomy yolo; assert_eq "$?" "1" "6. an unknown ru
 A="$T/rung-auto"
 bash "$HUB/scaffold.sh" --workspace-dir "$A" --component workspace-sh --repos "api::,web::" --yes >"$T/rewrite.log" 2>&1
 assert_eq "$(rung "$A")|$(sed -n 's/^GITHUB_ORG="\([^"]*\)".*/\1/p' "$A/scripts/lib/workspace.sh")" "auto|acme" "6. a rewrite keeps the rung and the org"
+assert_contains "$(cat "$T/rewrite.log")" 'kept GITHUB_ORG="acme"' "6. ... and says it kept the org"
+bash "$HUB/scaffold.sh" --workspace-dir "$A" --component workspace-sh --repos "api::" --org "" --yes >"$T/rewrite0.log" 2>&1
+assert_eq "$(sed -n 's/^GITHUB_ORG="\([^"]*\)".*/[\1]/p' "$A/scripts/lib/workspace.sh")" "[]" "6. an explicit empty --org clears it"
 sed -i.bak '/^export GOVERN_AUTONOMY=/d' "$A/scripts/lib/workspace.sh" && rm -f "$A/scripts/lib/workspace.sh.bak"
 bash "$HUB/scaffold.sh" --workspace-dir "$A" --component workspace-sh-merge --yes >"$T/rmerge.log" 2>&1
 assert_eq "$(rung "$A")" "unset" "6. the merge tier adds no rung to a workspace.sh without one"

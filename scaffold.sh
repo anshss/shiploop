@@ -374,6 +374,9 @@ component_workspace_sh() {
   local meta_name; meta_name="$(workspace_name)"
   local org; org="$(github_org)"
   local rung; rung="$(autonomy_rung)"
+  if [ "$ORG_EXPLICIT" -eq 0 ] && [ -n "$org" ]; then
+    info "kept GITHUB_ORG=\"$org\" from the existing workspace.sh (--org \"\" clears it)"
+  fi
   [ -n "$org" ] || info "no GitHub org (no repo has a remote yet): a worker cannot open a PR until one does"
 
   # Build quoted arrays for placeholders.
