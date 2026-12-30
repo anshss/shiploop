@@ -110,7 +110,7 @@ while [ "$dir" != "/" ]; do
     # orchestrator would never be killed — the exact zombie/billing leak this hook exists to
     # prevent. Kill every port this worktree's slot owns (derived generically from REPO_PORTS
     # + WORKTREE_SLOT set in worktree.env).
-    for repo in "${REPOS[@]}"; do
+    for repo in ${REPOS[@]+"${REPOS[@]}"}; do
       # Use the WORKTREE_<UPPER>_PORT vars written by new.sh if present;
       # fall back to computing from REPO_PORTS so the hook works even if
       # worktree.env predates the per-repo export format.
@@ -137,7 +137,7 @@ done
 # hook budget before the local orchestrator/dev-servers are killed. Sessions share this checkout and
 # its ports, so the stack goes down only with the last of them.
 if ! other_session_open "$ROOT"; then
-  for repo in "${REPOS[@]}"; do
+  for repo in ${REPOS[@]+"${REPOS[@]}"}; do
     port=$(wsp_repo_port "$repo" 0)
     kill_port "$port" "$ROOT"   # only if cwd under the main checkout
   done
