@@ -24,6 +24,8 @@
 # Through the monitor:
 #  12. the line reaches stdout once across polls, and the three silent conditions above print
 #      nothing through the monitor
+#  13. more alerts in one poll than the rate limit -> the excess is one line naming each subagent,
+#      printed in that same poll
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -276,5 +278,21 @@ run_mon "$T/mon4.log" "$WS" GOVERN_WORKER_ALERTS=0
 sleep 3
 assert_not_contains "$(cat "$T/mon4.log")" "Monitor visible" "12. GOVERN_WORKER_ALERTS=0: the monitor raises no alert"
 kill "$MPID" 2>/dev/null; wait "$MPID" 2>/dev/null
+
+# ── 13. past the rate limit every alert is still delivered ──────────────────────────────────────
+reset_fixture
+for n in 1 2 3 4; do
+  new_agent "o$n" "Overflow $n"
+  tool_use t1 Bash '{"command":"npm run slow-suite","timeout":60000}' $((NOW-200)); settime "$F" $((NOW-200))
+done
+run_mon "$T/mon5.log" "$WS" GOVERN_MONITOR_MAX_PER_MIN=1
+sleep 4
+out="$(cat "$T/mon5.log")"
+kill "$MPID" 2>/dev/null; wait "$MPID" 2>/dev/null
+assert_eq "$(lines "$out")" "2" "13. four alerts at a limit of one are one alert line and one joined line"
+for n in 1 2 3 4; do
+  assert_contains "$out" "\"Overflow $n\" (o$n)" "13. subagent o$n is named"
+done
+assert_contains "$out" "3 more stuck-subagent alert(s)" "13. the joined line counts the other three"
 
 assert_done

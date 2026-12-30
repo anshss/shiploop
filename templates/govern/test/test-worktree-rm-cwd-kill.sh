@@ -16,23 +16,17 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
 set +e
 
-# A process's ps comm is its executable basename, so the test compiles a trivial sleeper
-# and NAMES the output after allowlisted binaries; the same trick the stack-kill test
-# uses with python, extended to control the NAME. A compiled helper, not a copied system
-# binary: macOS kills a copied platform binary on launch (SIGKILL from AMFI), which would
-# make every spawned "process" dead before the function under test ever ran.
-command -v cc >/dev/null 2>&1 || { echo "SKIP - cc unavailable (needed to build a helper binary with a controlled comm name)"; exit 0; }
+# A process's ps comm is the basename it was exec'd by, so a symlink to `sleep` named after an
+# allowlisted binary is a process with that name. A symlink, not a copy (macOS kills a copied
+# platform binary on launch) and not a compiled helper (no compiler or linker needed). A `sleep`
+# that dispatches on its own name refuses the alias, and then nothing below can run.
 BIN="$(mktemp -d)"
-cat > "$BIN/sleeper.c" <<'EOF'
-#include <stdlib.h>
-#include <unistd.h>
-int main(int argc, char **argv) {
-  int n = argc > 1 ? atoi(argv[1]) : 60;
-  while (n-- > 0) sleep(1);
-  return 0;
-}
-EOF
-cc -o "$BIN/node" "$BIN/sleeper.c" || { echo "SKIP - cc failed to build the helper binary"; exit 0; }
+SLEEP_BIN="$(type -P sleep)"
+ln -s "$SLEEP_BIN" "$BIN/node"
+ln -s "$SLEEP_BIN" "$BIN/python3"
+if ! "$BIN/node" 0 >/dev/null 2>&1 || ! "$BIN/python3" 0 >/dev/null 2>&1; then
+  echo "SKIP - sleep does not run under another name here"; rm -rf "$BIN"; exit 77
+fi
 T="$(mktemp -d)"
 T="$(cd "$T" && pwd -P)"   # pwd -P: lsof reports the PHYSICAL cwd (macOS /var → /private/var)
 trap 'kill -9 "${SPAWNED_PIDS:-}" 2>/dev/null; rm -rf "$T" "$BIN"' EXIT
@@ -64,14 +58,11 @@ KWT="$KT/wt"; KOUT="$KT/outside"
 mkdir -p "$KWT" "$KOUT"
 start_named "$KWT"; owned_pid="$LAST_PID"       # allowlisted, cwd UNDER the worktree → killed
 start_named "$KOUT"; foreign_pid="$LAST_PID"    # allowlisted, cwd OUTSIDE → survives (scoping)
-# A non-allowlisted process INSIDE the tree must also survive; same helper compiled
-# under a name outside STACK_KILL_NAMES:
-inside_pid=""
-if cc -o "$BIN/python3" "$BIN/sleeper.c" 2>/dev/null; then
-  ( cd "$KWT" && exec "$BIN/python3" 60 >/dev/null 2>&1 ) &
-  inside_pid=$!
-  SPAWNED_PIDS="$SPAWNED_PIDS $inside_pid"
-fi
+# A non-allowlisted process INSIDE the tree must also survive: the same symlink under a name
+# outside STACK_KILL_NAMES.
+( cd "$KWT" && exec "$BIN/python3" 60 >/dev/null 2>&1 ) &
+inside_pid=$!
+SPAWNED_PIDS="$SPAWNED_PIDS $inside_pid"
 for p in $owned_pid $foreign_pid; do kill -0 "$p" 2>/dev/null; done   # sanity: all up
 
 kill_worktree_cwd_procs "$KWT" >/dev/null 2>&1
@@ -86,7 +77,7 @@ if ! kill -0 "$foreign_pid" 2>/dev/null; then
 else
   printf 'ok   - cwd kill: foreign cwd survives (ownership scoping)\n'
 fi
-if [ -n "$inside_pid" ] && ! kill -0 "$inside_pid" 2>/dev/null; then
+if ! kill -0 "$inside_pid" 2>/dev/null; then
   printf 'FAIL - cwd kill: non-allowlisted process inside the tree was killed\n'; ASSERT_FAILS=$((ASSERT_FAILS + 1))
 else
   printf 'ok   - cwd kill: non-allowlisted process inside the tree survives\n'
