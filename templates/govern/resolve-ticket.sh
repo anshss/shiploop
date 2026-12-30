@@ -749,7 +749,7 @@ rt_land_call() { # <who, for messages> <report body> <land-resolution args>...
   case "$rc" in
     10) echo "resolve-ticket #$N: $who is committed on local main, but its push to origin/main failed: origin does not show it yet. Reconcile ('git pull --rebase origin main && git push') before the next ticket." >&2
         exit 16 ;;
-    12) echo "resolve-ticket #$N: PR merged; queue not booked: the tickets file gained uncommitted changes after the pre-flight. Clean it, then $again." >&2
+    12) echo "resolve-ticket #$N: PR merged; queue not booked: the tickets file has uncommitted changes this run did not make. Clean it, then $again." >&2
         exit 12 ;;
     18) echo "resolve-ticket #$N: $who NOT booked: the main checkout is not on main (named above). Any PR merged above stays merged. Switch it to main, then $again." >&2
         exit 18 ;;
@@ -776,7 +776,14 @@ rt_land_ticket() { # <ticket> <who, for messages>
     echo "resolve-ticket #$N: could not prepare the report for $who, NOT booked." >&2
     exit 8
   }
-  unmet="$(jq '[(.doneWhen // []) | arrays | .[] | select(.verdict == "not met")] | length' <<<"$body")" || unmet=0
+  # Read as land-resolution.sh reads it (any case and spacing): a grade it would keep the block for
+  # must never be missed here, or the flag is not passed and the block is deleted.
+  unmet="$(jq '[(.doneWhen // []) | arrays | .[]
+    | select(.verdict | tostring | gsub("[[:space:]]+"; " ") | sub("^ "; "") | sub(" $"; "") | ascii_downcase == "not met")]
+    | length' <<<"$body")" || {
+    echo "resolve-ticket #$N: could not read the doneWhen verdicts for $who, NOT booked." >&2
+    exit 8
+  }
   if [[ "$unmet" -gt 0 && "$ACCEPT_UNMET" -eq 0 ]]; then
     flags=(--keep-unmet)
     RT_HISTORY_EXTRA="{\"unmet\":$unmet}"
@@ -820,7 +827,8 @@ if [[ "$_is_group" -eq 1 ]]; then
     esac
   done < <(jq -r '.tickets[].ticket // empty' <<<"$report" 2>/dev/null || true)
   # No member landed, so none carried the group's findings: file them on their own.
-  _new_n="$(jq -r '(.newTickets // []) | arrays | length' <<<"$report" 2>/dev/null || true)"
+  # A newTickets of the wrong shape counts too, so land-resolution.sh refuses it out loud.
+  _new_n="$(jq -r '(.newTickets // []) | if type == "array" then length else 1 end' <<<"$report" 2>/dev/null || true)"
   if [[ -z "$LANDED" && "${_new_n:-0}" -gt 0 ]]; then
     rt_land_call "the report's newTickets" "$report" "$N" --new-tickets-only
     echo "resolve-ticket #$N: no group member landed; the report's $_new_n new ticket(s) were filed on their own. Take them out of the report before any re-run." >&2

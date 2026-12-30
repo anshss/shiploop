@@ -259,6 +259,8 @@ assert_eq "$rc/$(calls)" "15/40 --new-tickets-only" "11. newTickets are filed th
 assert_contains "$(cat "$T/land-body-40.json")" "group-wide finding" "11b. ...with the report's newTickets on stdin"
 run_group "{$G,\"tickets\":[{\"ticket\":40,\"status\":\"parked\"},{\"ticket\":41,\"status\":\"failed\"}]}"
 assert_eq "$rc/$(calls)" "15/" "11c. no newTickets, no call"
+run_group "{$G,\"newTickets\":{\"title\":\"x\"},\"tickets\":[{\"ticket\":40,\"status\":\"parked\"}]}"
+assert_eq "$(calls)" "40 --new-tickets-only" "11d. a newTickets of the wrong shape still reaches land-resolution.sh, which refuses it"
 
 # 12. land-resolution's codes, for a group member and for a single ticket
 both="{$G,\"tickets\":[{\"ticket\":40,\"status\":\"resolved\"},{\"ticket\":41,\"status\":\"resolved\"}]}"
@@ -283,6 +285,8 @@ run_group "{$G,$dw}" --no-merge --accept-unmet
 assert_eq "$rc/$(calls)/$(merged_count)" "0/40/0" "13c. ...also with --no-merge"
 run_group "{$G,\"doneWhen\":[{\"clause\":\"a\",\"verdict\":\"met\"},{\"clause\":\"c\",\"verdict\":\"not applicable\"}]}"
 assert_eq "$(calls)" "40" "13d. met and not applicable never hold a ticket"
+run_group "{$G,\"doneWhen\":[{\"clause\":\"a\",\"verdict\":\" Not  met \"}]}"
+assert_eq "$(calls)" "40 --keep-unmet" "13d. case and spacing of the grade do not close a ticket"
 gdw='"doneWhen":[{"clause":"p","verdict":"met"},{"clause":"q","verdict":"not met","ticket":41},{"clause":"r","verdict":"not met","ticket":41}]'
 run_group "{$G,$gdw,\"tickets\":[{\"ticket\":40,\"status\":\"resolved\"},{\"ticket\":41,\"status\":\"resolved\"}]}"
 assert_eq "$(calls)/$(rows)" "40|41 --keep-unmet/40 resolved -|41 resolved 2" "13e. in a group a clause holds only the ticket it names"
