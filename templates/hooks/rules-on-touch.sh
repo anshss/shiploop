@@ -77,15 +77,23 @@ payload="$(cat 2>/dev/null || true)"
 [ -n "$payload" ] || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0
 
-# One python3 pass, one field per line (macOS bash 3.2: no mapfile).
+# action_segments, the parser for what a Bash command runs, lives in lib/session-state.sh: beside
+# hooks/ in the plugin, in the lib/ next to this file in a workspace's scripts/.
+SHIPLOOP_ACTIONS_PY=""
+_rot_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/session-state.sh
+. "$_rot_lib/../lib/session-state.sh" 2>/dev/null || . "$_rot_lib/lib/session-state.sh" 2>/dev/null || true
+
+# One python3 pass, one field per line (macOS bash 3.2: no mapfile). The text of every command that
+# runs is joined with a unit separator and matched by the action packs.
 {
   IFS= read -r tool_name
   IFS= read -r session_id
   IFS= read -r file_path
   IFS= read -r command
   IFS= read -r action_probe
-} < <(printf '%s' "$payload" | python3 -c '
-import sys, json, re
+} < <(printf '%s' "$payload" | python3 -c "$SHIPLOOP_ACTIONS_PY"'
+import sys, json
 try:
     d = json.load(sys.stdin)
 except Exception:
@@ -95,41 +103,8 @@ def g(k):
     v = ti.get(k)
     return "" if v is None else str(v)
 
-# The command split into segments on && || ; | and newline (quoted text is masked first, so a
-# separator inside quotes never splits), each stripped of leading `cd <dir>`, VAR=value, `command`
-# and the loop/conditional keywords. A loop or conditional HEADER (`for x in a b`, `while ...`,
-# `if ...`) is dropped whole. What remains is the text that actually runs: the segments whose
-# command word is not a searcher are joined with a unit separator and matched by the action packs.
-SEARCHERS = {"grep", "rg", "egrep", "fgrep", "echo", "printf", "cat", "sed", "awk", "wc", "head",
-             "tail", "ls", "find", "comm", "diff", "sort", "uniq", "jq", "command"}
-KEYWORDS = {"do", "then", "else", "elif", "{", "}", "!"}
-def action_segments(cmd):
-    cut = cmd.split("<<", 1)[0]
-    masked = re.sub(r"\x27[^\x27]*\x27|\"(?:\\.|[^\"\\])*\"", lambda m: "_" * len(m.group(0)), cut)
-    out, pos = [], 0
-    for m in re.finditer(r"&&|\|\||;|\||\n", masked):
-        out.append(cut[pos:m.start()]); pos = m.end()
-    out.append(cut[pos:])
-    acts = []
-    for seg in out:
-        w = seg.split()
-        while w:
-            t = w[0]
-            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t) or t in KEYWORDS or t == "command":
-                w = w[1:]
-            elif t == "cd":
-                w = w[2:]
-            else:
-                break
-        if not w or w[0] in ("for", "while", "until", "if", "done", "fi", "esac", "case", "select"):
-            continue
-        prog = w[0].rsplit("/", 1)[-1]
-        if prog in SEARCHERS and not (prog == "cat" and re.search(r">\s*[^&\s>]", seg)):
-            continue
-        acts.append(" ".join(w))
-    return acts
 cmd = g("command")
-acts = action_segments(cmd) if d.get("tool_name") == "Bash" else []
+acts = [t for t, _ in action_segments(cmd)] if d.get("tool_name") == "Bash" else []
 for f in (d.get("tool_name") or "", d.get("session_id") or "", g("file_path"), cmd, "\x1f".join(acts)):
     print(f.replace("\t", " ").replace("\n", " "))
 ' 2>/dev/null)
@@ -204,9 +179,9 @@ else
   probe="${probe%%<<*}"
   [ -n "$probe" ] || exit 0
 
-  # The python pass above split the command per segment (&&, ||, ;, |, newline) and kept only the
-  # segments whose command word is not a searcher, after stripping `cd <dir>`, VAR=value, `command`
-  # and loop/conditional keywords. $action_probe holds those, one per unit separator; empty means
+  # The python pass above split the command into the commands it runs and kept only those whose
+  # command word is not a searcher, after stripping `cd <dir>`, VAR=value and shell keywords.
+  # $action_probe holds those, one per unit separator; empty means
   # every segment only searches or reads. A pack keyed on a governed action matches there, so
   # `cd x && grep -n "prod:ship" notes.md` and `for p in a; do command grep -l "git push" "$p"; done`
   # fire nothing while `cd sub && git push` still does.
