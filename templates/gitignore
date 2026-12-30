@@ -35,6 +35,12 @@ governor/.repo-visibility
 governor/.post-merge-cache/
 # per-ticket worktree stamps the dispatch writes and resolve reads: runtime state, never source.
 governor/dispatch-worktrees/
+# failures of the plugin's hooks on this machine: runtime state, never source.
+governor/hook-errors.log
+# which tickets were picked for work, one JSON object per line: per-machine runtime state, never source.
+governor/picks.jsonl
+# per-repo markers of commits that have no CI checks: runtime state, never source.
+governor/.ci-checkless/
 # Root lockfile policy — the ROOT uses ONE package manager (ROOT_PM in
 # scripts/lib/workspace.sh). The off-PM root lockfiles are ignored so a stray
 # `npm install` / `pnpm install` in the wrong PM can't commit a divergent root
