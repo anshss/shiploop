@@ -81,6 +81,33 @@ check_silent "a relative path is silent" "$(run s7 Read "alpha/src/main.go")"
 out="$(printf 'not json' | GOVERN_WS_ROOT="$WS" CLAUDE_PROJECT_DIR="$WS" GOVERN_RULES_STATE_DIR="$STATE" bash "$HOOK" 2>&1)"; rc=$?
 [ "$rc" = "0" ] && [ -z "$out" ] && ok "garbage on stdin exits 0, silent" || bad "garbage on stdin (rc=$rc, out=${out:0:60})"
 
+echo "once per agent, and again for the session after a compaction"
+# as <agent_id> <transcript> [env...]: one Read in session ag -> additionalContext, or ""
+as() {
+  local aid="$1" tp="$2"; shift 2
+  python3 -c '
+import json, sys
+d = {"tool_name": "Read", "session_id": "ag", "transcript_path": sys.argv[2], "tool_input": {"file_path": sys.argv[3]}}
+if sys.argv[1]: d["agent_id"] = sys.argv[1]
+print(json.dumps(d))' "$aid" "$tp" "$BASE/t1/alpha/src/main.go" \
+  | env GOVERN_WS_ROOT="$WS" CLAUDE_PROJECT_DIR="$WS" GOVERN_RULES_STATE_DIR="$STATE" "$@" bash "$HOOK" 2>/dev/null
+}
+rearm() { printf '{"hook_event_name":"SessionStart","source":"compact","session_id":"ag"}' | env GOVERN_RULES_STATE_DIR="$STATE" "$@" bash "$DIR/rules-rearm.sh"; }
+check_has "the session gets the chain" "$(as "" /p/ag.jsonl)" "src-marker"
+check_has "a first subagent gets it too" "$(as a1 /p/ag.jsonl)" "src-marker"
+check_has "a second subagent, named by its transcript, gets it too" "$(as "" /p/ag/subagents/agent-a2.jsonl)" "src-marker"
+check_silent "each only once" "$(as "" /p/ag.jsonl)$(as a1 /p/ag.jsonl)$(as a2 /p/ag.jsonl)"
+rearm
+check_has "after a compaction the session gets it again" "$(as "" /p/ag.jsonl)" "src-marker"
+check_silent "a subagent does not" "$(as a1 /p/ag.jsonl)"
+
+echo "where the stamps go"
+mkdir -p "$ROOT/cmd" "$ROOT/tmp"
+check_has "GOVERN_CMD_STATE_DIR from outside is used" "$(as "" /p/ag.jsonl GOVERN_CMD_STATE_DIR="$ROOT/cmd")" "src-marker"
+[ -n "$(ls -A "$ROOT/cmd")" ] && ok "its stamps are there" || bad "GOVERN_CMD_STATE_DIR was overwritten"
+check_has "with neither set the chain arrives" "$(as "" /p/ag.jsonl GOVERN_RULES_STATE_DIR= TMPDIR="$ROOT/tmp")" "src-marker"
+[ "$(ls -A "$ROOT/tmp")" = "shiploop-ag" ] && ok "and is stamped inside the session's state dir" || bad "stamps misplaced: $(ls -A "$ROOT/tmp" | tr '\n' ' ')"
+
 echo "size limits"
 python3 -c 'print("# big rules\n\n- big-marker\n" + "x" * 9600)' > "$BASE/t1/alpha/big/CLAUDE.md"
 out="$(run s8 Read "$BASE/t1/alpha/big/x.go")"

@@ -407,10 +407,25 @@ fi
 # else is advisory.
 section "govern config"
 _gov_problems=0
-for _k in META_NAME GITHUB_ORG ROOT_PM WORKTREE_BASE; do
+for _k in META_NAME ROOT_PM WORKTREE_BASE; do
   eval "_v=\${$_k:-}"
   if [ -z "$_v" ]; then fail "required knob '$_k' is empty"; _gov_problems=1; fi
 done
+# A workspace whose repos have no remote is a working one: everything but opening a PR runs.
+if [ -z "${GITHUB_ORG:-}" ]; then
+  info "GITHUB_ORG is empty: a worker cannot open a PR until the repo has a remote (add one, then set GITHUB_ORG in scripts/lib/workspace.sh)"
+fi
+# The rung, resolved the way the merge gate resolves it (govern/lib/common.sh): anything but the
+# three names, an absent line included, is auto.
+case "${GOVERN_AUTONOMY:-}" in observe|pr-only|auto) _rung="$GOVERN_AUTONOMY" ;; *) _rung="auto" ;; esac
+case "$_rung" in
+  observe) ok "autonomy: observe (workers open draft PRs, nothing merges)" ;;
+  pr-only) ok "autonomy: pr-only (workers open PRs, you merge)" ;;
+  auto)    ok "autonomy: auto (merge allowlist: ${GOVERN_MERGE_REPOS:-none})" ;;
+esac
+if [ -n "${GOVERN_MERGE_REPOS:-}" ] && [ "$_rung" != "auto" ]; then
+  warn "GOVERN_MERGE_REPOS lists '$GOVERN_MERGE_REPOS' but GOVERN_AUTONOMY is $_rung, so nothing auto-merges: set GOVERN_AUTONOMY to auto in scripts/lib/workspace.sh, or empty the list"
+fi
 [ "${#REPOS[@]}" -gt 0 ] || { fail "REPOS is empty (no sub-repos configured)"; _gov_problems=1; }
 
 # Named-but-missing scripts (hard problems, two live shapes):

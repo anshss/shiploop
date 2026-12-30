@@ -11,7 +11,7 @@
 #   * the same Bash command, whitespace-normalized, run SHIPLOOP_ABILITY_REPEAT times (default 3).
 #     A command that already is a one-word entry point (`npm run x`, `make x`, `bash scripts/x.sh`,
 #     `./x`), a plain git porcelain call, or anything under three words is not counted: it is either
-#     already an ability or too small to be one.
+#     already an ability or too small to be one. A leading `cd <dir> &&` is set aside for that test.
 #   * the same file edited SHIPLOOP_ABILITY_EDITS times (default 6). Markdown and the workspace's
 #     own knowledge files (CLAUDE.md, learnings.md, queue/, .claude/) are not counted: editing those
 #     is the habit at work, not a sign of a missing rule.
@@ -73,7 +73,7 @@ if [ "$event" = "SessionStart" ]; then
   marker="$WS/.git/shiploop-first-session"
   [ -n "$WS" ] && [ -f "$marker" ] || exit 0
   rm -f "$marker" 2>/dev/null || exit 0
-  printf '%s\n' "[ABILITY] First session with shiploop in this workspace. Once the user's first request is handled, ask which action they repeat most by hand and offer to turn one into a script or a skill (the ability habit in CLAUDE.md). Offer it once."
+  printf '%s\n' "[ABILITY] First session with shiploop in this workspace. Once the user's first request is handled, ask which action they repeat most by hand and offer to turn one into a script or a skill. Offer it once."
   exit 0
 fi
 
@@ -105,8 +105,12 @@ case "$tool_name" in
   Bash)
     cmd="$command"
     [ -n "$cmd" ] || exit 0
-    # Already an entry point, too small, or plain git porcelain: not counted.
-    set -f; set -- $cmd; set +f
+    # Already an entry point, too small, or plain git porcelain: not counted. Where the command runs
+    # does not change what it is, so a leading `cd <dir> &&` is left out of the test.
+    core="$cmd"
+    cd_re='^cd [^&;|]+&& *(.*)$'
+    while [[ "$core" =~ $cd_re ]]; do core="${BASH_REMATCH[1]}"; done
+    set -f; set -- $core; set +f
     [ "$#" -ge 3 ] || exit 0
     case "$1" in
       npm|pnpm|yarn|bun)
@@ -118,7 +122,7 @@ case "$tool_name" in
         esac ;;
       ./*|scripts/*|*/scripts/*|bin/*|./bin/*) exit 0 ;;
       git)
-        case "$cmd" in *'|'*|*'&&'*|*';'*) ;; *) exit 0 ;; esac ;;
+        case "$core" in *'|'*|*'&&'*|*';'*) ;; *) exit 0 ;; esac ;;
     esac
     case "$cmd" in *hub-resolve.sh*) exit 0 ;; esac
     ledger="$state/ability-habit-commands"

@@ -39,6 +39,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/rules-rearm.sh 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -97,12 +107,22 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Read|Bash|Agent",
+        "matcher": "Read|Bash",
         "hooks": [
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/router-posture-guard.sh 2>/dev/null || true",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/templates/lib/hub-resolve.sh\" --hook hooks/router-posture-guard.sh 2>/dev/null || true",
+            "timeout": 120
           }
         ]
       },

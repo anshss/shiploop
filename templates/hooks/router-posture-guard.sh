@@ -21,7 +21,9 @@
 #     `.dispatch-packet.md` named in the prompt is reused. With none, the hook runs the pre-dispatch
 #     gates read-only (GOVERN_PDC_NO_RECORD=1, so recomputing a verdict never bumps a counter or
 #     files an escalation) and cuts a packet with dispatch-packet.sh regardless of the verdict.
-#     The context carries the verdict lines and the packet path, never the ticket blocks.
+#     The context carries the verdict lines and the packet path, never the ticket blocks; when no
+#     packet could be cut it says so, and when another worker is live on a ticket it names it.
+#     Cutting a packet may create a worktree, so hooks.json gives Agent calls a longer timeout.
 #     GOVERN_DISPATCH_GATE=0 turns the preparer off. More than MAX_WORKERS_PER_SESSION worker
 #     spawns in one session adds the count (GOVERN_WORKER_FANOUT_NUDGE=0 silences it).
 #   • Other Agent children (not worker, not a read-only `lookup`/`investigator`): when the call is
@@ -35,7 +37,7 @@
 #     (quoted text, heredoc bodies and echo/printf payloads never match), and a stage whose output
 #     is already bounded (piped into tail/head/grep/wc, or redirected to a file) is silent.
 #     GOVERN_VF_NUDGE=0 silences the verify-filter half.
-#   • Read: a Read spanning READ_LINE_THRESHOLD lines or more.
+#   • Read: a Read spanning READ_LINE_THRESHOLD lines or more, counted from its offset and limit.
 #   The Read and Bash advisories share a per-session cap (MAX_WARNS_PER_SESSION), then go quiet.
 #
 # Output contract: {"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"..."}}
@@ -110,6 +112,7 @@ declare -f session_state_dir >/dev/null 2>&1 \
   IFS= read -r session_id
   IFS= read -r file_path
   IFS= read -r limit
+  IFS= read -r offset
   IFS= read -r command
   IFS= read -r subagent_type
   IFS= read -r agent_prompt
@@ -249,6 +252,7 @@ fields = [
     d.get("session_id") or "",
     g("file_path"),
     g("limit"),
+    g("offset"),
     cmd,
     g("subagent_type"),
     g("prompt"),
@@ -265,7 +269,7 @@ for f in fields:
 ' 2>/dev/null)
 tool_name="${tool_name:-}"; transcript_path="${transcript_path:-}"
 session_id="${session_id:-}"; file_path="${file_path:-}"
-limit="${limit:-}"; command="${command:-}"
+limit="${limit:-}"; offset="${offset:-}"; command="${command:-}"
 subagent_type="${subagent_type:-}"; agent_prompt="${agent_prompt:-}"
 agent_desc="${agent_desc:-}"; agent_name="${agent_name:-}"
 agent_type="${agent_type:-}"; agent_id="${agent_id:-}"
@@ -413,6 +417,19 @@ if [ "$tool_name" = "Agent" ]; then
             done <<< "$(printf '%s' "$dp_picker" | tr '|' '\n')"
           fi
         fi
+        # A worker already at work on one of these tickets, asked before a fresh packet skips the
+        # gates below: that is the usual shape of a second dispatch. Reported, never blocked.
+        dp_live="$(
+          export GOVERN_WS_ROOT="$HOOK_WS"
+          # shellcheck source=/dev/null
+          source "$dp_gdir/lib/common.sh" >/dev/null 2>&1 || exit 0
+          set +e
+          declare -F govern::ticket_worker_live >/dev/null 2>&1 || exit 0
+          for dp_n in $dp_nums; do
+            dp_row="$(govern::ticket_worker_live "$dp_n" 2>/dev/null)" && [ -n "$dp_row" ] || continue
+            printf '[DISPATCH] A worker on #%s is already live: active %s min ago in %s. This spawn proceeds; two workers on one ticket overwrite each other.\n' "$dp_n" "${dp_row%% *}" "${dp_row#* }"
+          done
+        )"
         dp_packet="$(govern::prompt_packet "$agent_prompt" 2>/dev/null || true)"
         dp_fresh=0
         if [ -n "$dp_packet" ] && [ -f "$dp_packet" ]; then
@@ -441,7 +458,11 @@ if [ "$tool_name" = "Agent" ]; then
         fi
         if [ -n "$dp_packet" ] && [ -f "$dp_packet" ]; then
           dp_ctx="[DISPATCH] Packet for #${dp_csv//,/, #}: ${dp_packet}"
+        else
+          dp_ctx="[DISPATCH] No packet was cut for #${dp_csv//,/, #}, so this worker starts without one. \`npm run govern:dispatch -- ${dp_csv}\` cuts it and shows why it failed."
         fi
+        [ -z "$dp_live" ] || dp_ctx="${dp_live}
+${dp_ctx}"
         if [ -n "$dp_verdict" ] && [ "$dp_verdict" != "proceed" ]; then
           dp_ctx="${dp_ctx:+${dp_ctx}
 }[DISPATCH] Pre-dispatch gates (the spawn proceeds):
@@ -538,9 +559,9 @@ case "$tool_name" in
       total_lines="$(wc -l < "$file_path" 2>/dev/null | tr -d ' ')"
       [ -n "$total_lines" ] || total_lines=0
       span="$total_lines"
-      if [ -n "$limit" ]; then
-        case "$limit" in (*[!0-9]*) ;; (*) span="$limit" ;; esac
-      fi
+      # What the call can return: the lines from offset (1-based) to the end, at most limit of them.
+      case "$offset" in (''|0|*[!0-9]*) ;; (*) span=$((total_lines - 10#$offset + 1)) ;; esac
+      case "$limit" in (''|*[!0-9]*) ;; (*) [ "$limit" -ge "$span" ] 2>/dev/null || span="$limit" ;; esac
       if [ "$span" -ge "$READ_LINE_THRESHOLD" ] 2>/dev/null; then
         reason="a ${span}-line inline Read of $(basename "$file_path")"
       fi

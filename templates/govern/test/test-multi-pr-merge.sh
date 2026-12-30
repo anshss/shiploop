@@ -60,8 +60,9 @@ STUB
 MERGE_ORDER="$T/merge-order.log"
 cat > "$T/bin/merge-pr.sh" <<'STUB'
 #!/usr/bin/env bash
-printf '%s#%s\n' "$1" "$2" >> "$MERGE_ORDER_LOG"
 [[ "$1" == "web" ]] && exit 2
+[[ "${4:-}" == "--check" ]] && exit 0   # the gates pass; only a real merge is logged
+printf '%s#%s\n' "$1" "$2" >> "$MERGE_ORDER_LOG"
 exit 0
 STUB
 chmod +x "$T/bin"/*.sh

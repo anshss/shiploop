@@ -50,6 +50,8 @@ cat > "$T/bin/land-resolution.sh" <<'STUB'
 body="$(cat)"
 printf '%s' "$body" > "$LAND_BODY_DIR/land-body-${1:-0}.json"
 printf 'landed %s\n' "${1:-}" >> "$LANDED_LOG"
+[[ -z "${LAND_ARGS_LOG:-}" ]] || printf '%s\n' "$*" >> "$LAND_ARGS_LOG"
+[[ "${STUB_LAND_FAIL:-}" != "${1:-}" ]] || exit "${STUB_LAND_RC:-1}"
 exit 0
 STUB
 cat > "$T/bin/await-ci.sh" <<'STUB'
@@ -59,6 +61,7 @@ exit 0
 STUB
 cat > "$T/bin/merge-pr.sh" <<'STUB'
 #!/usr/bin/env bash
+[[ "${4:-}" == "--check" ]] && exit 0   # the gates pass; only a real merge is logged
 printf '%s %s\n' "$1" "$2" >> "$MERGED_LOG"
 exit "${STUB_MERGE_RC:-0}"
 STUB
@@ -172,8 +175,7 @@ assert_contains "$(cat "$hist")" '"status":"resolved"' "7d. a resolved history r
 # ── 8. a non-empty array that parses to nothing refuses BEFORE ANY MERGE ──────────────────────────
 # Cases: a bare number that is NOT this ticket, a string, an object without .ticket. Each must exit
 # non-zero with no merge call, no land call, no "landed"/bookkeeping output, no new history row, and
-# the queue block byte-identical (the 6e pre-flight fires before the merge gate; the landing
-# classifier behind it is defense-in-depth only).
+# the queue block byte-identical (the shape check runs before every merge gate).
 TICKETS_BEFORE="$(cat "$T/queue/tickets.md")"
 hist_case() { # <report> <label-prefix>
   : > "$LANDED"; : > "$MERGED"; : > "$hist"
@@ -220,5 +222,100 @@ assert_eq "$(landed_count)" "0" "9b. nothing lands"
 assert_contains "$out" "booked nothing" "9c. the tail says so honestly"
 assert_not_contains "$out" "resolve-ticket #40: landed" "9d. no landed line"
 assert_not_contains "$(cat "$hist")" '"status":"resolved"' "9e. no resolved history row"
+
+# ── 10 to 13 read the exact land-resolution.sh calls, the history rows and the per-ticket records ──
+export LAND_ARGS_LOG="$T/land-args.log"
+run_group() { # <report> [flag]... -> sets out, rc; fresh logs, reports and agent records each time
+  local rep="$1" n; shift
+  : > "$LANDED"; : > "$MERGED"; : > "$hist"; : > "$LAND_ARGS_LOG"; rm -f "$T"/land-body-*.json
+  for n in 40 41; do
+    mkdir -p "$T/governor/reports" "$T/governor/agents/$n"
+    echo '{}' > "$T/governor/reports/$n.json"; echo '{}' > "$T/governor/agents/$n/a$n.json"
+  done
+  rc=0
+  out="$( cd "$T" && printf '%s' "$rep" | bash "$T/bin/resolve-ticket.sh" 40 "$@" 2>&1 )" || rc=$?
+}
+calls() { paste -sd'|' - < "$LAND_ARGS_LOG"; }
+rows() { jq -r '"\(.ticket) \(.status) \(.unmet // "-")"' "$hist" | paste -sd'|' -; }
+kept() { [[ -e "$T/governor/reports/$1.json" && -e "$T/governor/agents/$1/a$1.json" ]] && echo kept || echo gone; }
+G='"status":"resolved","pr":{"repo":"alpha","number":22,"url":"u"},"prs":[]'
+NT='"newTickets":[{"title":"group-wide finding","severity":"Low","body":"b"}]'
+
+# 10. a parked primary: its row, its findings and its records are not the landed member's
+run_group "{$G,$NT,\"tickets\":[{\"ticket\":40,\"status\":\"parked\",\"note\":\"n\"},{\"ticket\":41,\"status\":\"resolved\"}]}"
+assert_eq "$rc" "0" "10. a parked primary does not stop the other member landing"
+assert_eq "$(rows)" "40 parked -|41 resolved -" "10a. each member's row carries its own number"
+assert_contains "$(cat "$T/land-body-41.json")" "group-wide finding" "10b. the first member that lands carries newTickets"
+assert_eq "$(kept 40)/$(kept 41)" "kept/gone" "10c. only the landed member's report and agent records are cleaned up"
+run_group "{$G,\"tickets\":[{\"ticket\":40,\"status\":\"resolved\"},{\"ticket\":41,\"status\":\"failed\"}]}"
+assert_eq "$(rows)" "40 resolved -|41 failed -" "10d. a failed secondary is not recorded against the primary"
+assert_eq "$(kept 40)/$(kept 41)" "gone/kept" "10e. ...and keeps its records"
+run_group "{$G,\"tickets\":[40,{\"ticket\":41,\"status\":\"resolved\"}]}"
+assert_eq "$rc/$(calls)" "0/40|41" "10f. a bare number beside objects is this ticket, reported resolved"
+
+# 11. nobody lands: the findings are filed on their own
+run_group "{$G,$NT,\"tickets\":[{\"ticket\":40,\"status\":\"parked\"},{\"ticket\":41,\"status\":\"failed\"}]}"
+assert_eq "$rc/$(calls)" "15/40 --new-tickets-only" "11. newTickets are filed through --new-tickets-only, then exit 15"
+assert_contains "$(cat "$T/land-body-40.json")" "group-wide finding" "11b. ...with the report's newTickets on stdin"
+run_group "{$G,\"tickets\":[{\"ticket\":40,\"status\":\"parked\"},{\"ticket\":41,\"status\":\"failed\"}]}"
+assert_eq "$rc/$(calls)" "15/" "11c. no newTickets, no call"
+run_group "{$G,\"newTickets\":{\"title\":\"x\"},\"tickets\":[{\"ticket\":40,\"status\":\"parked\"}]}"
+assert_eq "$(calls)" "40 --new-tickets-only" "11d. a newTickets of the wrong shape still reaches land-resolution.sh, which refuses it"
+
+# 12. land-resolution's codes, for a group member and for a single ticket
+both="{$G,\"tickets\":[{\"ticket\":40,\"status\":\"resolved\"},{\"ticket\":41,\"status\":\"resolved\"}]}"
+for pair in "18 18" "19 19" "12 12" "10 16" "9 8"; do
+  export STUB_LAND_FAIL=41 STUB_LAND_RC="${pair% *}"
+  run_group "$both"
+  assert_eq "$rc/$(rows)" "${pair#* }/40 resolved -" "12. group: land-resolution ${pair% *} exits ${pair#* }, and the member booked before it has its row"
+  [[ "$STUB_LAND_RC" != 18 ]] || assert_contains "$out" "already booked in this run, with the report's newTickets: 40" "12b. a half-landed group says what a re-run must leave out"
+  export STUB_LAND_FAIL=40
+  run_group "{$G}"
+  assert_eq "$rc/$(rows)/$(kept 40)" "${pair#* }//kept" "12. single: land-resolution ${pair% *} exits ${pair#* } with nothing recorded or cleaned up"
+done
+unset STUB_LAND_FAIL STUB_LAND_RC
+
+# 13. unmet clauses keep the block, per ticket, unless --accept-unmet
+dw='"doneWhen":[{"clause":"a","verdict":"met"},{"clause":"b","verdict":"not met"},{"clause":"c","verdict":"not applicable"}]'
+run_group "{$G,$dw}"
+assert_eq "$rc/$(calls)/$(rows)" "0/40 --keep-unmet/40 resolved 1" "13. one unmet clause: --keep-unmet, a resolved row, the count on it"
+run_group "{$G,$dw}" --accept-unmet
+assert_eq "$rc/$(calls)/$(rows)" "0/40/40 resolved -" "13b. --accept-unmet lands it whole"
+run_group "{$G,$dw}" --no-merge --accept-unmet
+assert_eq "$rc/$(calls)/$(merged_count)" "0/40/0" "13c. ...also with --no-merge"
+run_group "{$G,\"doneWhen\":[{\"clause\":\"a\",\"verdict\":\"met\"},{\"clause\":\"c\",\"verdict\":\"not applicable\"}]}"
+assert_eq "$(calls)" "40" "13d. met and not applicable never hold a ticket"
+run_group "{$G,\"doneWhen\":[{\"clause\":\"a\",\"verdict\":\" Not  met \"}]}"
+assert_eq "$(calls)" "40 --keep-unmet" "13d. case and spacing of the grade do not close a ticket"
+gdw='"doneWhen":[{"clause":"p","verdict":"met"},{"clause":"q","verdict":"not met","ticket":41},{"clause":"r","verdict":"not met","ticket":41}]'
+run_group "{$G,$gdw,\"tickets\":[{\"ticket\":40,\"status\":\"resolved\"},{\"ticket\":41,\"status\":\"resolved\"}]}"
+assert_eq "$(calls)/$(rows)" "40|41 --keep-unmet/40 resolved -|41 resolved 2" "13e. in a group a clause holds only the ticket it names"
+assert_eq "$(jq -c '[.doneWhen[] | [.clause, .ticket]]' "$T/land-body-40.json" "$T/land-body-41.json" | paste -sd'|' -)" \
+  '[["p",40]]|[["q",41],["r",41]]' "13f. each call gets its own clauses, stamped; an unnamed one is the primary's"
+
+# 14. a lesson that did not fully land: the line says whether it reached its file, so nobody writes it
+#     twice, and the ticket is booked whatever happened
+printf '#!/usr/bin/env bash\ncat >/dev/null\nexit "${STUB_LESSON_RC:-0}"\n' > "$T/bin/lesson-route.sh"; chmod +x "$T/bin/lesson-route.sh"
+lesson="{$G,\"lessonPatch\":{\"file\":\"CLAUDE.md\",\"anchor\":\"## Misc\",\"text\":\"the rule\"}}"
+lesson_case() { # <lesson-route rc> <expected text>
+  export STUB_LESSON_RC="$1"
+  run_group "$lesson"
+  assert_eq "$rc/$(rows)" "0/40 resolved -" "14. lesson-route exit $1: the ticket is booked"
+  assert_contains "$out" "$2" "14. lesson-route exit $1: says what happened"
+}
+lesson_case 10 "LESSON NOT PUSHED: it is committed on local main"
+assert_contains "$out" "do not apply the lesson again" "14. exit 10: ...and not to apply it again"
+lesson_case 18 "LESSON NOT WRITTEN: the main checkout is not on main"
+assert_contains "$out" '{"lessonPatch":{"file":"CLAUDE.md","anchor":"## Misc","text":"the rule"}}' "14. exit 18: ...and prints the lesson to re-run with"
+lesson_case 19 "LESSON NOT COMMITTED: it is written in its file"
+assert_contains "$out" "do not apply the lesson again" "14. exit 19: ...and not to apply it again"
+for n in 10 18 19; do
+  export STUB_LESSON_RC="$n"; run_group "$lesson"
+  assert_not_contains "$out" "nothing landed" "14. exit $n never claims the refusal of other codes"
+done
+lesson_case 1 "LESSON ROUTING FAILED (nothing landed"
+export STUB_LESSON_RC=0; run_group "$lesson"
+assert_not_contains "$out" "LESSON" "14. a routed lesson prints no failure line"
+unset STUB_LESSON_RC
 
 assert_done

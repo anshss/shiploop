@@ -83,4 +83,34 @@ assert_eq "$f" "yes" "2. a refused resolve keeps the agents dir"
 assert_eq "$f" "yes" "2. a refused resolve keeps the ledger entries"
 rm -rf "$T2"
 
+# 3. saved reports of earlier attempts (reports/<N>.<epoch>.json) go with the ticket that landed, and
+#    nothing else does: not another ticket's, not a file whose middle part is not a number.
+# These cases stub land-resolution.sh: which flag it gets is asserted in test-resolve-ticket-group.sh.
+stub_land() { printf '#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n' > "$1/bin/land-resolution.sh"; }
+names() { ( cd "$1/governor/reports" && for f in *; do echo "$f"; done | LC_ALL=C sort | paste -sd' ' - ); }
+setup_case; T3="$CASE_T"; stub_land "$T3"
+for f in 9.1700000001 9.1700000002 9.1700000001x 9.note 90.1700000001 8.1700000001; do echo '{}' > "$T3/governor/reports/$f.json"; done
+run_rt "$T3" >/dev/null; rc=$?
+assert_eq "$rc/$(names "$T3")" "0/8.1700000001.json 9.1700000001x.json 9.note.json 90.1700000001.json" \
+  "3. a landed ticket's archived reports are removed, digits only, no other ticket's touched"
+rm -rf "$T3"
+
+# 4. a parked member keeps its archived reports; the member that landed does not.
+setup_case; T4="$CASE_T"; stub_land "$T4"
+for f in 9.1700000001 10 10.1700000001; do echo '{}' > "$T4/governor/reports/$f.json"; done
+echo '{"status":"resolved","tickets":[{"ticket":9,"status":"resolved"},{"ticket":10,"status":"parked"}]}' > "$T4/governor/reports/9.json"
+run_rt "$T4" >/dev/null; rc=$?
+assert_eq "$rc/$(names "$T4")" "0/10.1700000001.json 10.json" "4. a parked member's saved and archived reports stay"
+rm -rf "$T4"
+
+# 5. a ticket kept open by an unmet clause gets another attempt: its earlier reports stay and the one
+#    just landed joins them, so nothing is left as reports/9.json for the next resolve to read as new.
+setup_case; T5="$CASE_T"; stub_land "$T5"
+echo '{"status":"failed"}' > "$T5/governor/reports/9.1700000001.json"
+echo '{"status":"resolved","doneWhen":[{"clause":"c","verdict":"not met","evidence":"why not"}]}' > "$T5/governor/reports/9.json"
+run_rt "$T5" >/dev/null; rc=$?
+assert_eq "$rc/$(names "$T5" | sed -E 's/9\.[0-9]+\.json/A/g')" "0/A A" "5. a ticket kept open keeps the earlier report and archives the landed one"
+assert_contains "$(cat "$T5"/governor/reports/9.*.json)" "why not" "5. ...with the evidence for the unmet clause"
+rm -rf "$T5"
+
 assert_done

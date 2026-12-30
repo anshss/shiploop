@@ -89,9 +89,9 @@ expect_text "pr pack: the projectCards hard-fail"  "projectCards"       t10 Bash
 expect_text "pr pack: the gh api replacement"      "gh api -X PATCH"    t11 Bash "" "gh pr view 1"
 expect_text "release pack: ask before minor/major" "ASK the operator"   t12 Bash "" "npm version minor"
 expect_text "release pack: never x.0.0 alone"      "x.0.0"              t13 Bash "" "npm version minor"
-expect_text "govern pack: cached --help probe"     'CACHED `--help` probe' t14 Edit "/ws/scripts/govern/x.sh" ""
+expect_text "govern pack: cached parse probe"     'CACHED parse probe: run `claude -p <flag> <value> </dev/null`' t14 Edit "/ws/scripts/govern/x.sh" ""
 expect_text "govern pack: change it as an override" ".shiploop/overrides/<path>" t15 Edit "/ws/scripts/govern/x.sh" ""
-expect_text "govern pack: fires on an override"   'CACHED `--help` probe' t15b Edit "/ws/.shiploop/overrides/govern/x.sh" ""
+expect_text "govern pack: fires on an override"   'CACHED parse probe: run `claude -p <flag> <value> </dev/null`' t15b Edit "/ws/.shiploop/overrides/govern/x.sh" ""
 
 echo "negative: no pack fires on unrelated work"
 expect_silent "plain ts edit"                n1 Edit  "/ws/backend/src/index.ts" ""
@@ -114,6 +114,61 @@ echo "once-per-session: a pack fires once, then goes quiet"
 expect_tag    "first .sh write fires"   "[RULES/shell]" rep Write "/a.sh" ""
 expect_silent "second .sh write quiet"                  rep Write "/b.sh" ""
 expect_tag    "different session fires" "[RULES/shell]" rep2 Write "/c.sh" ""
+
+echo "once per agent: subagents share the session id, each has its own context"
+# agent_call <hook> <session> <agent_id> <transcript> <path> [env...] -> additionalContext, or ""
+agent_call() {
+  local hook="$1" sid="$2" aid="$3" tp="$4" fp="$5"; shift 5
+  python3 -c '
+import json, sys
+sid, aid, tp, fp = sys.argv[1:5]
+d = {"tool_name": "Write", "session_id": sid, "transcript_path": tp, "tool_input": {"file_path": fp}}
+if aid: d["agent_id"] = aid
+print(json.dumps(d))' "$sid" "$aid" "$tp" "$fp" \
+  | env "$@" bash "$hook" 2>/dev/null \
+  | python3 -c 'import sys,json
+try: d=json.load(sys.stdin)
+except Exception: print(""); raise SystemExit
+print(d.get("hookSpecificOutput",{}).get("additionalContext",""))' 2>/dev/null
+}
+fires()  { case "$2" in *"[RULES/shell]"*) ok "$1" ;; *) bad "$1 (expected [RULES/shell], got: ${2:0:60})" ;; esac; }
+silent() { [ -z "$2" ] && ok "$1" || bad "$1 (expected silence, got: ${2:0:60})"; }
+S="GOVERN_RULES_STATE_DIR=$STATE"; MT=/p/ag.jsonl
+fires  "the session gets the pack"                   "$(agent_call "$HOOK" ag "" $MT /a.sh "$S")"
+fires  "a first subagent gets it too"                "$(agent_call "$HOOK" ag a1 $MT /a.sh "$S")"
+fires  "a second subagent gets it too"               "$(agent_call "$HOOK" ag a2 $MT /a.sh "$S")"
+fires  "an agent named only by its transcript gets it" "$(agent_call "$HOOK" ag "" /p/ag/subagents/agent-a3.jsonl /a.sh "$S")"
+silent "the session gets it once"                    "$(agent_call "$HOOK" ag "" $MT /b.sh "$S")"
+silent "the first subagent gets it once"             "$(agent_call "$HOOK" ag a1 $MT /b.sh "$S")"
+silent "the second subagent gets it once"            "$(agent_call "$HOOK" ag a2 $MT /b.sh "$S")"
+silent "both spellings of one agent are one agent"   "$(agent_call "$HOOK" ag a3 $MT /b.sh "$S")"
+
+echo "a compaction re-arms the session, not its subagents"
+REARM="$DIR/rules-rearm.sh"
+rearm() { local src="$1" sid="$2"; shift 2; printf '{"hook_event_name":"SessionStart","source":"%s","session_id":"%s"}' "$src" "$sid" | env "$@" bash "$REARM" 2>/dev/null; }
+rearm resume ag "$S"
+silent "a start that is not a compaction re-arms nothing" "$(agent_call "$HOOK" ag "" $MT /c.sh "$S")"
+agent_call "$HOOK" ag9 "" $MT /a.sh "$S" >/dev/null
+out="$(rearm compact ag "$S")"; rc=$?
+[ "$rc" = 0 ] && [ -z "$out" ] && ok "rules-rearm.sh exits 0 and prints nothing" || bad "rules-rearm.sh rc=$rc out=${out:0:60}"
+fires  "the session gets the pack again"             "$(agent_call "$HOOK" ag "" $MT /c.sh "$S")"
+silent "a subagent does not"                         "$(agent_call "$HOOK" ag a1 $MT /c.sh "$S")"
+silent "another session does not"                    "$(agent_call "$HOOK" ag9 "" $MT /c.sh "$S")"
+
+echo "stamps live in the session's state dir by default"
+mkdir -p "$STATE/tmp"
+fires  "the pack fires with no override"             "$(agent_call "$HOOK" dd "" $MT /a.sh -u GOVERN_RULES_STATE_DIR TMPDIR="$STATE/tmp")"
+[ -n "$(ls -A "$STATE/tmp/shiploop-dd" 2>/dev/null)" ] && [ "$(ls -A "$STATE/tmp")" = "shiploop-dd" ] \
+  && ok "its stamp is inside shiploop-<session>/ and nowhere else" || bad "stamp misplaced: $(ls -A "$STATE/tmp" | tr '\n' ' ')"
+rearm compact dd -u GOVERN_RULES_STATE_DIR TMPDIR="$STATE/tmp"
+fires  "a compaction re-arms it there too"           "$(agent_call "$HOOK" dd "" $MT /b.sh -u GOVERN_RULES_STATE_DIR TMPDIR="$STATE/tmp")"
+
+echo "an action only mentioned inside quotes is not performed"
+q1="$(run q1 Bash "" 'git commit -m "explain why gh pr edit fails"')"
+case "$q1" in *"[RULES/pr]"*) bad "a commit message mentioning gh pr fired the pr pack" ;; *"[RULES/git]"*) ok "a commit message mentioning gh pr fires git, not pr" ;; *) bad "git pack missing (got: ${q1:0:60})" ;; esac
+expect_silent "a script argument mentioning git tag"  q2 Bash "" "node notify.js 'run git tag v1 and npm version'"
+expect_tag    "gh pr inside \$(...) in quotes runs"   "[RULES/pr]"    q3 Bash "" 'node notify.js "$(gh pr view 1)"'
+expect_tag    "a quoted target of cat > still counts" "[RULES/shell]" q4 Bash "" 'mkdir -p s && cat > "s/setup.sh"'
 
 echo "search-only commands never fire an action pack (regression: the coverage audit misfire)"
 expect_silent "grep -n for a git string"        so1 Bash "" "grep -n 'git commit' notes.md"

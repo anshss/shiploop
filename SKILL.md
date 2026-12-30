@@ -48,7 +48,7 @@ switch overrides it (`templates/lib/profile.sh` holds the table, the hook runner
 | Spend record | `SHIPLOOP_SPEND_AWARENESS` | on | on |
 | Lesson pipeline | `SHIPLOOP_LESSONS` | off | on |
 | Main-checkout check | `SHIPLOOP_MAIN_CHECK` | off | on |
-| Post-merge gate | `GOVERN_POST_MERGE_GATE` | off | as configured |
+| Post-merge gate (checks the merged tree before the merge) | `GOVERN_POST_MERGE_GATE` | off | as configured |
 | Externalize lane | `GOVERN_EXTERNALIZE_LANE` | off | as configured |
 | Worktree bootstrap | the file `scripts/lib/worktree-bootstrap.sh` | absent; worktree:new prints the install commands | as configured |
 
@@ -208,7 +208,7 @@ Dispatch requires a live session: a worker is a subagent, not a separate process
 headless or unattended path.
 
 **Autonomy is a ladder — observe → pr-only → auto**, set by `GOVERN_AUTONOMY` in
-`scripts/lib/workspace.sh`. A new workspace starts on **pr-only**: workers open normal PRs but
+`scripts/lib/workspace.sh`. A new workspace starts on **pr-only** (setup writes another rung only when the operator says so): workers open normal PRs but
 `resolve-ticket.sh` never merges them. In **observe**, workers push a `ticket-<N>` branch but open
 the PR as **draft**. **auto** needs both `GOVERN_AUTONOMY=auto` (global rung) *and* the repo listed
 in `GOVERN_MERGE_REPOS` (per-repo allowlist, empty by default), only then does that repo's tickets
@@ -271,6 +271,8 @@ component is off.
   (under a model profile, print the family and its models, highest first) · `ability-habit.sh` (the
   first session after setup is asked to offer one repeated action as a script or skill) · optional
   project drift check.
+- **SessionStart (compact):** `rules-rearm.sh` (after a compaction the session gets the rules of
+  `rules-on-touch.sh` and `claudemd-on-touch.sh` again on its next touch; no switch).
 - **UserPromptSubmit:** `focus-digest.sh` (prints again only when `queue/focus.md` changed since this
   session last saw it) · `router-posture-reminder.sh` (prime delegate-heavy-work-to-a-child posture
   once per session) · `child-usage-line.sh` (a prompt carrying a `<task-notification>` from a
@@ -281,13 +283,15 @@ component is off.
   tokens).
 - **PostToolUse (Bash|Edit|Write|MultiEdit):** `ability-habit.sh` (the same command run three times,
   or the same file edited six times, adds one `[ABILITY]` note per session; never blocks).
-- **PreToolUse (Read|Bash|Agent):** `router-posture-guard.sh`. Workers: it DENIES a worker spawning
-  another worker and prepares a worker spawn's packet (`SHIPLOOP_WORKERS=0` turns both off). Router
+- **PreToolUse (Read|Bash, and Agent with a longer timeout, since cutting a packet may create a
+  worktree):** `router-posture-guard.sh`. Workers: it DENIES a worker spawning another worker and
+  prepares a worker spawn's packet, naming a worker already live on the ticket and saying so when no
+  packet came out (`SHIPLOOP_WORKERS=0` turns both off). Router
   posture: it adds the fan-out count, the ticket-route line (`GOVERN_TICKET_ROUTE_GUARD=0`), and the
   verify-filter and inline-work advisories (`SHIPLOOP_ROUTER_POSTURE=0` silences them all).
 - **PreToolUse (Write|Edit|Bash):** `rules-on-touch.sh` (deliver the rule pack for the surface being
   touched, so a rule that only matters while editing a shell script is not resident in `CLAUDE.md`
-  for every session that never opens one; advisory only, at most 2 packs per call, kill switch
+  for every session that never opens one; advisory only, once per agent, at most 2 packs per call, kill switch
   `GOVERN_RULES_ON_TOUCH=0`). It deliberately fires in workers too: a worker loads the main checkout's root
   `CLAUDE.md`, not its worktree's copy, the appendix or a sub-repo's `CLAUDE.md`, and a pack carries
   text that lives outside the root file, at the moment of the touch. A workspace adds its own packs in `scripts/rules-on-touch.local.sh` without editing the
@@ -296,7 +300,7 @@ component is off.
   edits a matching file.
 - **PreToolUse (Read|Edit|Write|MultiEdit|NotebookEdit):** `claudemd-on-touch.sh` (a file under a
   worktree base that sits outside the workspace root gets no sub-repo or directory `CLAUDE.md` from
-  Claude Code, so the hook emits each one on the file's path once per session, top-down, and again
+  Claude Code, so the hook emits each one on the file's path once per agent, top-down, and again
   when the branch changed it; a file under `$CLAUDE_PROJECT_DIR` is never served, and a file read only
   through Bash is not seen). `govern:trim --targets` lists every file a session loads with its budget,
   `--loaded` reports what recent sessions loaded, `--audit` proves a compression lost no rule.
@@ -307,8 +311,9 @@ component is off.
   is still unreported is held until the task finishes) · `worker-report-capture.sh` (write the
   worker's structured JSON report to `governor/reports/<N>.json`).
 - **TeammateIdle:** `agent-progress-guard.sh` (the same wait guard, reason to stderr).
-- **SessionEnd:** `worktree/session-end-cleanup.sh` (project cleanup, then kill this worktree's
-  stack ports).
+- **SessionEnd:** `worktree/session-end-cleanup.sh` (kill the servers listening on this worktree's
+  stack ports, then project cleanup; in the main checkout the servers go only with the last session
+  open there, and `/clear` or a resume ends nothing).
 
 ## CLIs and MCPs — built for autonomy
 
@@ -348,8 +353,8 @@ Invoke **`/shiploop:setup`**. Detects the mode (`wrap.sh --detect`), idempotent:
   tracked) so a session opened in the repo gets one SessionStart line naming the workspace. Every
   script joins `$ROOT/<repo>` through the link, so worktrees are linked worktrees of the real repo
   and PRs go to its own remote. Claude Code resolves the link before its working-directory check, so
-  `.claude/settings.json` grants the repo's physical path in `permissions.additionalDirectories`
-  (applied once the workspace folder is trusted). Rollback removes only the workspace folder and
+  the untracked `.claude/settings.local.json` grants the repo's physical path in
+  `permissions.additionalDirectories` (applied once the workspace folder is trusted). Rollback removes only the workspace folder and
   the pointer.
 - **Inside an existing repo (wrap, when picked):** the folder stays where it is and becomes the
   workspace root; the repo's contents move into a `<name>/` subfolder under it, so the `cd` path is
@@ -357,13 +362,13 @@ Invoke **`/shiploop:setup`**. Detects the mode (`wrap.sh --detect`), idempotent:
   rename-only move → byte-identical verify → scaffold with the repo pre-registered → final verify,
   with a `trap` rollback and a manifest-based `.wrap-undo.sh` written first and removed only once
   verified.
-- **Fresh folder:** detects sub-repos (`.git/` folders), ports, dev commands; asks the root PM; writes
+- **Fresh folder:** detects sub-repos (`.git/` folders), ports, dev commands and the root PM, shows them with what it learned about the project, and asks one question; writes
   `package.json` (every harness key runs through the resolver; `test:<repo>` runs a repo's detected
   test command and, with one repo, `test` runs it, each added only when absent), `.gitignore`, `scripts/lib/workspace.sh` (with
   `SHIPLOOP_PROFILE="thin"`, or `full` when chosen), the bootstrap `scripts/lib/hub-resolve.sh`,
   one-line `.githooks` stubs, seeds `queue/tickets.md`/`learnings.md`/`CLAUDE.md` (rendered with the
   repo's name and its detected dev, test and run commands; the workspace takes the name of its one
-  repo), the native path rules in thin; writes `.claude/settings.json` (env and worktree keys, no
+  repo), the native path rules in thin; writes `.claude/settings.json` (env keys; this machine's paths go to the untracked `.claude/settings.local.json`; no
   hook entries); optionally installs + runs doctor. No mechanism file is copied: the plugin serves them.
 - **Existing meta-repo (bump):** `/shiploop:update` converges the seeds and config, and once retires
   the copied mechanism files an older scaffold installed (`templates/migration/migrate.sh`: unedited

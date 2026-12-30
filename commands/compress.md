@@ -25,7 +25,7 @@ Every decision below rests on these mechanics. Do not compress a file before you
 | a sub-repo's `CLAUDE.md`, or any `CLAUDE.md` deeper in a repo | in full, the first time the session reads, writes or edits a file in that directory, and it stays until compaction; only for paths under the directory the session was launched in |
 | the same files inside a worktree outside the workspace root | never by Claude Code; `claudemd-on-touch.sh` delivers the chain on Read/Edit/Write (not on a Bash `cat`), and a file over 9,500 chars arrives as a pointer to read it, not as its text |
 | `CLAUDE-APPENDIX.md` (root or sub-repo) | never; read when a line points at it |
-| a rule pack | by `rules-on-touch` on Write/Edit/Bash (never Read), once per session. A hook string over 10,000 chars reaches the model only as a file path plus a 2,000-char preview, so a pack stays at or under 4,500 chars (two can fire on one call) |
+| a rule pack | by `rules-on-touch` on Write/Edit/Bash (never Read), once per agent (the session and each subagent), and again for the session after a compaction. A hook string over 10,000 chars reaches the model only as a file path plus a 2,000-char preview, so a pack stays at or under 4,500 chars (two can fire on one call) |
 | project `MEMORY.md`, `~/.claude/CLAUDE.md` | every turn; the operator's files, report only |
 
 So a sub-repo file is paid by every session that touches that repo for any reason, and a rule about one

@@ -245,4 +245,34 @@ assert_contains "$out" "take the labelled form." "9b. a labelled real proposal b
 assert_contains "$out" "(none found)" "9c. a placeholder-only ticket prints none found"
 assert_contains "$out" "(ambiguous: more than one real Proposed solution" "9d. two real proposals print the gate's ambiguous verdict"
 
+# 10. a live worker on the ticket is named, also when a fresh packet skips the gates; never a block.
+#     The liveness fact is a stub here: this asserts the call and what the hook does with its answer.
+cp "$FAKE/scripts/govern/lib/facts.sh" "$T/facts.real"
+cat >> "$FAKE/scripts/govern/lib/facts.sh" <<EOF2
+govern::ticket_worker_live() { echo "\$*" >> "$FAKE/live.calls"; [ "\$1" = 7 ] || return 1; echo "3 /wt/some dir/t7"; }
+EOF2
+mk_packet "$PK7" "#7" "sonnet" "$(date +%s)"
+before="$(cuts)"
+out="$(spawn "Resolve #7. Read your packet at $PK7 first and follow it.")"
+assert_eq "$(decision "$out")" "allow" "10. a live worker does not block the spawn"
+assert_eq "$(cuts)" "$before" "10. the fresh packet is still reused"
+assert_contains "$(ctx "$out")" "A worker on #7 is already live: active 3 min ago in /wt/some dir/t7." "10. the live worker is named beside a fresh packet"
+assert_contains "$(ctx "$out")" "Packet for #7" "10. with the packet path"
+assert_eq "$(cat "$FAKE/live.calls")" "7" "10. asked once, with the ticket number alone"
+out="$(spawn "Resolve #8. Do the work.")"
+assert_not_contains "$(ctx "$out")" "already live" "10. no line for a ticket with no live worker"
+cp "$T/facts.real" "$FAKE/scripts/govern/lib/facts.sh"
+printf '\nunset -f govern::ticket_worker_live 2>/dev/null || true\n' >> "$FAKE/scripts/govern/lib/facts.sh"
+out="$(spawn "Resolve #7. Read your packet at $PK7 first and follow it.")"
+assert_contains "$(ctx "$out")" "Packet for #7" "10. without that function the spawn is prepared as usual"
+assert_not_contains "$(ctx "$out")" "already live" "10. and says nothing about live workers"
+
+# 11. no packet came out: the context says so
+printf '#!/usr/bin/env bash\nexit 1\n' > "$FAKE/scripts/govern/dispatch-packet.sh"
+rm -f "$PK7"
+out="$(spawn "Resolve #7. Do the work.")"
+assert_eq "$(decision "$out")" "allow" "11. a failed cut does not block the spawn"
+assert_contains "$(ctx "$out")" "No packet was cut for #7" "11. the context says there is no packet"
+assert_contains "$(ctx "$out")" "npm run govern:dispatch -- 7" "11. and how to cut one"
+
 assert_done

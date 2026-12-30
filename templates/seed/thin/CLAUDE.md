@@ -3,12 +3,26 @@
 > Loaded into every session here. Keep it to what a session must not miss, and put reference
 > material in files a session opens when it needs them.
 
+<!-- This project: start. Text between these two lines survives upgrades. -->
+<!-- This project: end -->
+
 ## Repos and commands
 
 __REPO_TABLE__
 
 `npm run dev` starts every repo's dev server, each on its own port (a worktree gets its own port
 band). Run tests with each repo's test command above.
+
+## Working rules
+
+- Decide engineering questions yourself and say what you did. Ask the owner only for product calls,
+  sign-ins and facts only they know.
+- When the owner decides something, write it in the right `CLAUDE.md` in the same turn, with what it
+  allows. Do not ask it again.
+- After starting something, watch it until the result lands. Do not ask the owner whether it worked.
+- Check a number or result against its source before calling it right.
+- When a way of testing for real works, write it under "This project" (between the marker
+  comments in this file) and delete the one that failed.
 
 ## The ability habit
 
