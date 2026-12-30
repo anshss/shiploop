@@ -19,7 +19,8 @@
 # List dependencies DECLARED in <pkgdir>/package.json (dependencies +
 # devDependencies) that are absent from <pkgdir>/node_modules. Echoes the missing
 # names space-separated (empty when all satisfied), or the sentinel
-# `__NO_NODE_MODULES__` when node_modules itself is absent. Returns 2 (caller
+# `__NO_NODE_MODULES__` when node_modules itself is absent and something is
+# declared: a package with no dependencies has nothing to install. Returns 2 (caller
 # should skip) when it can't check — node missing or no package.json. A
 # declared-but-uninstalled dep is exactly what makes `require()` throw
 # "Cannot find module" at runtime.
@@ -27,7 +28,6 @@ preflight_missing_deps() {
   local pkgdir="$1"
   [ -f "$pkgdir/package.json" ] || return 2
   command -v node >/dev/null 2>&1 || return 2
-  [ -d "$pkgdir/node_modules" ] || { echo "__NO_NODE_MODULES__"; return 0; }
   node -e '
     const fs = require("fs");
     const path = require("path");
@@ -39,7 +39,12 @@ preflight_missing_deps() {
       process.exit(0);
     }
     const declared = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
-    const missing = Object.keys(declared).filter(
+    const names = Object.keys(declared);
+    if (names.length && !fs.existsSync(path.join(dir, "node_modules"))) {
+      console.log("__NO_NODE_MODULES__");
+      process.exit(0);
+    }
+    const missing = names.filter(
       (d) => !fs.existsSync(path.join(dir, "node_modules", d, "package.json"))
     );
     if (missing.length) console.log(missing.join(" "));

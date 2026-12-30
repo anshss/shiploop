@@ -10,9 +10,11 @@ decision (`escalations.md`).
 
 ## Completion & testing
 - Fully complete a ticket over deferring/splitting it.
-- Validate locally before opening a PR — compile-clean + unit tests are NOT sufficient. Run the real
-  local loop end-to-end (`<pm> run dev -- --only ...`, drive the UI, watch logs).
-- Prefer a "real" test env (e.g. prod-like DB) over throwaway local, only if safe/non-destructive.
+- Validate locally before opening a PR: compile-clean plus unit tests are NOT sufficient. Run the real
+  local loop end to end (the root `dev` script, scoped with `--only`; drive the UI, watch the logs). The
+  repo's own `CLAUDE.md` says how to validate that repo; follow it.
+- Never test against production data or a production database. Use a prod-like environment only when
+  the workspace names one, and only for safe, non-destructive actions.
 - Billable/real-resource test action → minimal (one small action per ticket), always clean up after
   (project's cleanup command/hook).
 

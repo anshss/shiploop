@@ -184,4 +184,15 @@ done
 out="$(bash "$DIGEST" "$T2/learnings.md" "$T2/CLAUDE.md" 2>&1)"
 assert_not_contains "$out" "CLAUDE.md over budget" "7. the digest prints no CLAUDE.md budget line"
 
+# ── a repo with no dependencies has nothing to install ──────────────────────────────────────────
+PRE="$DIR/../../lib/preflight.sh"
+if command -v node >/dev/null 2>&1 && [[ -f "$PRE" ]]; then
+  source "$PRE"
+  mkdir -p "$T/nodeps" "$T/deps"
+  printf '{"name":"a","scripts":{"dev":"echo dev"}}\n' > "$T/nodeps/package.json"
+  printf '{"name":"b","devDependencies":{"vite":"5"}}\n' > "$T/deps/package.json"
+  assert_eq "$(preflight_missing_deps "$T/nodeps")" "" "no declared dependency: absent node_modules is not reported"
+  assert_eq "$(preflight_missing_deps "$T/deps")" "__NO_NODE_MODULES__" "a declared dependency with no node_modules is reported"
+fi
+
 assert_done

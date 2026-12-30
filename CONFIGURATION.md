@@ -314,7 +314,7 @@ installed at user level, not a workspace file.
 |---|---|---|
 | Identity and repos | `scripts/lib/workspace.sh`: `META_NAME`, `GITHUB_ORG`, `REPOS`, ports and the knobs in this file's tables | `templates/lib/workspace.sh` |
 | Repo helpers | any of `wsp_repo_slug`, `wsp_repo_localdir`, `wsp_repo_port`, `wsp_repo_cmd`, `wsp_is_merge_repo`, `wsp_is_local_first_repo` defined in `workspace.sh`; the plugin's default stands aside | `templates/lib/workspace-lib.sh` |
-| Own hooks | a file `scripts/hooks/<name>.sh` whose header declares `# event:` and optionally `# matcher:`, `# timeout:`, `# component:` (the switch that turns it off) and `# what:`. `/shiploop:update` registers it in `.claude/settings.json`, the hook runner switches it by its component, and `npm run doctor` lists it with every hand-written entry it finds | `scaffold.sh` (settings-merge), `templates/lib/hub-resolve.sh`, `templates/lib/profile.sh` |
+| Own hooks | a file `scripts/hooks/<name>.sh` whose header declares `# event:` and optionally `# matcher:`, `# timeout:`, `# component:` (a switch name: the hook is on unless it is set to `0`) and `# what:`. `/shiploop:update` registers it in `.claude/settings.json`, the hook runner switches it by its component, and `npm run doctor` lists it with every hand-written entry it finds | `scaffold.sh` (settings-merge), `templates/lib/hub-resolve.sh`, `templates/lib/profile.sh` |
 | Dispatch gate | `wsp_pre_dispatch_gate <N>` in `workspace.sh`, called after the hub's gates: return 0 to proceed, 1 to skip or 2 to refuse, the reason on stdout | `templates/govern/pre-dispatch-check.sh` |
 | Session-scoped hook state | a hook sources the plugin's `lib/session-state.sh` and calls `govern::hook_payload_once` (the payload, read once) and `govern::session_marker <dir> <session_id> [<hours>] [--touch]` (`seen` or `new`) | `templates/lib/session-state.sh` |
 | Rules on touch | `scripts/rules-on-touch.local.sh`, defining `rules_local_triggers` and the text each trigger delivers | `templates/hooks/rules-on-touch.sh` |
@@ -326,9 +326,16 @@ installed at user level, not a workspace file.
 
 Recipes, one line each:
 
-- A hook: write the script, put its header at the top, run `/shiploop:update` (or
-  `scaffold.sh --component settings-merge`), then `npm run doctor` shows it. Deleting the file and
-  updating again removes its entry.
+- A hook: write the script, put its header at the top, run `/shiploop:update` (or, from the plugin
+  folder, `bash scaffold.sh --workspace-dir <workspace> --component settings-merge`), then `npm run
+  doctor` shows it. Deleting the file and updating again removes its entry.
+- A hook's switch: a `# component:` name of your own is on unless set to `0`, in the environment or by
+  an assignment in the workspace config (`export MY_HOOK=0`). A hook with no `# component:` line always runs.
+- Test a hook by hand from the workspace root, the way Claude Code runs it, with its payload on stdin:
+  `echo '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | bash scripts/lib/hub-resolve.sh --hook scripts/hooks/my-hook.sh; echo $?`.
+  It prints nothing and exits `0` when its switch is off.
+- Commit the hook, the workspace config and `.claude/settings.json` together: the settings entry
+  without the file does nothing, and the file without the entry never runs.
 - A gate: define the function, then `npm run govern:pre-dispatch -- <N>` prints the verdict it
   produces. `govern:dispatch` prints no spawn call on a skip or refuse; a direct worker spawn gets
   the verdict as context.
