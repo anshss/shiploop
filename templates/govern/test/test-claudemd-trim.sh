@@ -601,4 +601,57 @@ out="$(GOVERN_WS_ROOT="$T" bash "$CT" --preflight alpha/app/x/CLAUDE.md 2>&1)"
 assert_contains "$out" "next alpha/next.config.js: pageExtensions" "S11: a Next.js pageExtensions config under app/ is flagged"
 rm -rf "$T"
 
+# ── T: --audit --dir reads the tree that holds the change ──────────────────────────────────────
+T="$(mktemp -d)"; mk_ws "$T"; WT="$(mktemp -d)"
+RULE='Never run `git reset --hard` here.'
+( cd "$T/alpha" && git init -q -b main && mkdir -p sub \
+  && printf '# alpha\n\n## Git\n%s\n\nKeep the lockfile.\n' "$RULE" > CLAUDE.md \
+  && printf '# sub: rules\n\nNested rule.\n' > sub/CLAUDE.md && git add -A && git commit -qm base \
+  && git worktree add -q -b change "$WT/alpha" ) >/dev/null 2>&1
+audit_wt() { rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --dir "$WT" --base main 2>&1)" || rc=$?; }
+audit_wt
+assert_eq "$rc" "1" "T1: a tree with no change is refused"
+assert_contains "$out" "nothing changed: is this the right folder?" "T2: and says why"
+printf '# alpha\n\n## Git\n\nKeep the lockfile.\n' > "$WT/alpha/CLAUDE.md"
+audit_wt
+assert_eq "$rc" "1" "T3: a rule removed only in the worktree fails the audit"
+assert_contains "$out" "NOT verbatim: $RULE" "T4: a short rule directly under a heading is named"
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --base main 2>&1)" || rc=$?
+assert_contains "$out" "nothing changed" "T5: without --dir the untouched main checkout is refused, not passed"
+printf '# alpha\n\n## Git\n\nUnless asked: %s\n\nKeep the lockfile.\n' "$RULE" > "$WT/alpha/CLAUDE.md"
+audit_wt
+assert_eq "$rc" "1" "T6: a short rule found only inside a longer line does not count"
+printf '# alpha\n\n## Git\n\n- %s\n- Keep the lockfile.\n' "$RULE" > "$WT/alpha/CLAUDE.md"
+audit_wt
+assert_eq "$rc" "0" "T7: a short rule kept as a whole bullet counts"
+git -C "$WT/alpha" show main:CLAUDE.md > "$WT/alpha/CLAUDE.md"
+printf '# sub: rules\n\nNested rule.\n\nAnother nested rule.\n' > "$WT/alpha/sub/CLAUDE.md"
+audit_wt
+assert_eq "$rc" "0" "T8: a change to nested files alone is a change"
+rc=0; out="$(GOVERN_WS_ROOT="$T" bash "$CT" --audit alpha --dir "$WT/alpha" --base main 2>&1)" || rc=$?
+assert_contains "$out" "no checkout of 'alpha'" "T9: --dir pointing at the repo itself is refused"
+# A `#` line in a code fence is code, and a short line of a long paragraph is matched whole too.
+LONG='A long first line of a wrapped paragraph that runs well past the short limit for matching.'
+( cd "$T/alpha" && printf '# alpha\n\n```sh\n# set up\n```\n\nDo not push.\n%s\n' "$LONG" > CLAUDE.md \
+  && git add -A && git commit -qm fence ) >/dev/null 2>&1
+printf '# alpha\n\n```sh\n```\n\nDo not push. Unless you want to.\n%s\n' "$LONG" > "$WT/alpha/CLAUDE.md"
+audit_wt
+assert_contains "$out" "line: # set up" "T10: a comment inside a fence is checked, not read as a heading"
+assert_contains "$out" "line: Do not push." "T11: a short line inside a long paragraph needs a whole line"
+rm -rf "$T" "$WT"
+
+# ── U: --apply moves a rule whole and keeps the file's mode ────────────────────────────────────
+T="$(mktemp -d)"; mk_ws "$T"
+printf '# ws\n\n- apply rule about `alpha/lib/real.sh`.\n\n  Exception: not on Fridays.\n\n  ```sh\nmake release\n  ```\n\n  After the fence.\n\nNext paragraph stays.\n' > "$T/CLAUDE.md"
+chmod 644 "$T/CLAUDE.md"
+GOVERN_WS_ROOT="$T" SHIPLOOP_CLAUDEMD_MAX_CHARS=10 bash "$CT" >/dev/null 2>&1 || true
+h="$(grep -oE '[0-9a-f]{64}' "$T/governor/claudemd-trim-proposals.md" | head -n 1)"
+rc=0; GOVERN_WS_ROOT="$T" bash "$CT" --apply "$h" >/dev/null 2>&1 || rc=$?
+assert_eq "$rc" "0" "U1: --apply succeeds"
+assert_eq "$(cat "$T/CLAUDE.md")" "$(printf '# ws\n\nNext paragraph stays.')" "U2: the exception and the fence leave with their rule"
+assert_contains "$(cat "$T/CLAUDE-APPENDIX.md")" "$(printf 'real.sh`.\n\n  Exception: not on Fridays.\n\n  ```sh\nmake release\n  ```\n\n  After the fence.')" "U3: and land together"
+f="$(find "$T/CLAUDE.md" -perm 644 | grep -c .)" || true
+assert_eq "$f" "1" "U4: CLAUDE.md keeps its mode"
+rm -rf "$T"
+
 assert_done

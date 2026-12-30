@@ -55,3 +55,4 @@ test-ws-hooks-registry
 test-configuration-specialize
 test-skill-arg-collision
 test-seed-size-budget
+test-manifest-size-trigger

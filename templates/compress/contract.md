@@ -65,8 +65,11 @@ never against your own commits.
 
    one line per directory file and one for `CLAUDE-APPENDIX.md` if it exists.
 6. Verify, from the workspace root:
-   - `npm run -s govern:trim -- --audit <repo> --base <base> --allow <your allow file>` exits 0. The allow file holds one
-     distinctive substring per DEAD paragraph and per listed fix. Put the audit's full output in your report.
+   - `git add` every new `CLAUDE.md` or appendix (the audit counts tracked files only), then
+     `npm run -s govern:trim -- --audit <repo> --dir <tree> --base <base> --allow <your allow file>` exits 0.
+     `<tree>` is your worktree's root, the folder the repo sits in (for `.`, the root repo itself). The allow
+     file holds one distinctive substring per DEAD paragraph and per listed fix. Put the audit's full output in
+     your report.
    - Every summary states no rule its long form lacks.
    - `npm run -s govern:trim -- --targets`: every file you touched, against its budget.
 7. Commit with whatever git identity the repo resolves, push, open a PR against `main`. PR body: a table
