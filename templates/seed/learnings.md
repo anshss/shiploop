@@ -22,12 +22,12 @@ and a new date rather than adding a second entry next to it — two entries disa
 either alone, because the reader cannot tell which is current.
 
 **When an entry stops being transient, route it by the cheapest rung that works:** make it impossible
-(a guard) > make it caught (a lint or a test) > make it retrievable (`CLAUDE-APPENDIX.md`, the default
-sink — costs nothing until opened) > make it always-on (`CLAUDE.md`). The always-on slot is charged to
+(a guard) > make it caught (a lint or a test) > make it retrievable (a reference file a session opens on
+demand: the default sink, costing nothing until opened) > make it always-on (`CLAUDE.md`). The always-on slot is charged to
 **every** session on **every** turn, so its bar is **frequency × severity**, never frequency alone:
 something that fires rarely still earns it when missing it fails *silently* or *irreversibly*. Fixed,
 superseded, or now covered by a guard/lint/test → **delete it** — the mechanism is the record. Moving a
-dead entry to the appendix does not retire it, it only hides it.
+dead entry to a reference file does not retire it, it only hides it.
 
 Entry format — the digest finds entries by this heading shape and injects the newest few:
 
@@ -47,7 +47,7 @@ ever shows the newest few entries, and a worker dispatched into a sub-repo never
 `learnings.md` (or the root one) on its own. Add a `**Paths:**` line (space-separated globs) right
 under the heading and a ticket naming those files gets the entry INLINED into its dispatch prompt,
 regardless of how old it is or which repo it lives in. The same `### <title>` + `**Paths:**` shape
-works in `CLAUDE.md` too (see `CLAUDE-APPENDIX.md`) — one convention for both files. Leave it off for
+works in `CLAUDE.md` too: one convention for both files. Leave it off for
 anything that isn't file-specific; an untagged entry only ever reaches a session through the recency
 digest above.
 

@@ -78,13 +78,18 @@
 #   claudemd-trim.sh --loaded [--days N]  read-only: what the last N days (default 7) of transcripts
 #                                         loaded: nested CLAUDE.md files by path, hook context by
 #                                         hook, and the worktree CLAUDE.md load count
-#   claudemd-trim.sh --audit <repo> [--base <ref>] [--allow <file>]
-#                                         read-only: every 80+ char paragraph of <repo>'s CLAUDE.md at
-#                                         <ref> (default origin/main) must still exist in a tracked
-#                                         CLAUDE.md or appendix, verbatim or line by line; a paragraph
-#                                         that does not exits 1 unless <file> (one distinctive
-#                                         substring per line) names it. A `Long form: <path> (<title>)`
-#                                         summary must still contain the identifiers it cites.
+#   claudemd-trim.sh --audit <repo> [--dir <path>] [--base <ref>] [--allow <file>]
+#                                         read-only: every non-heading paragraph of <repo>'s CLAUDE.md
+#                                         at <ref> (default origin/main) must still exist in a tracked
+#                                         CLAUDE.md or appendix, verbatim or line by line; text under
+#                                         80 chars must be a whole line or bullet there, not part of
+#                                         one. A paragraph that does not exits 1 unless <file> (one
+#                                         distinctive substring per line) names it. A
+#                                         `Long form: <path> (<title>)` summary must still contain the
+#                                         identifiers it cites. --dir names the root of the tree to
+#                                         read (a worktree), and <repo> is looked up inside it; the
+#                                         default is this workspace. Refused when no CLAUDE.md or
+#                                         appendix differs from <ref>.
 #   claudemd-trim.sh --preflight <path>   read-only: what a new CLAUDE.md at <path> would trip (CI path
 #                                         filters, go:embed, Next.js routes, change-detection scripts)
 # Env:
@@ -125,8 +130,9 @@ ct::sha() { # stdin -> sha256 hex on stdout
 # Parse <file> into block files under <outdir>: one NNNN.block per block plus ranges.tsv rows of
 # "idx<TAB>kind<TAB>startline<TAB>endline" (kind: heading|fence|bullet|para). Fence-aware: a fenced
 # code block is ONE block and is never split. A flush-left bullet owns its indented continuation
-# lines and stops at the next flush-left line (the same span rule govern_bk::evict_entry uses).
-# Contiguous flush-left prose, tables included, is one paragraph. Blank lines separate blocks.
+# lines, including those after a blank line and any fence among them, and stops at the next
+# flush-left line. Contiguous flush-left prose, tables included, is one paragraph. Blank lines
+# separate all other blocks.
 ct::parse() { # <file> <outdir>
   local file="$1" out="$2"
   mkdir -p "$out"
@@ -140,8 +146,26 @@ ct::parse() { # <file> <outdir>
       printf "%d\t%s\t%d\t%d\n", bidx, bkind, bstart, bprev >> (out "/ranges.tsv")
       bidx++; inb = 0
     }
-    BEGIN { bidx = 0; inb = 0; infence = 0 }
+    # Blank lines inside a bullet are held until the next line says whether the bullet goes on.
+    function flushblank(   i) { for (i = 1; i <= nb; i++) print blank[i] > bfile(); nb = 0 }
+    function keep() { flushblank(); print $0 > bfile(); bprev = NR }
+    BEGIN { bidx = 0; inb = 0; infence = 0; nb = 0; bfence = "" }
     {
+      if (bfence != "") {
+        keep()
+        if ($0 ~ bfence) bfence = ""
+        next
+      }
+      if (inb && bkind == "bullet") {
+        if ($0 ~ /^[ \t]*$/) { blank[++nb] = $0; next }
+        if ($0 ~ /^[ \t]/) {
+          keep()
+          if ($0 ~ /^[ \t]+(```|~~~)/) bfence = ($0 ~ /^[ \t]+~~~/) ? "^[ \t]*~~~" : "^[ \t]*```"
+          next
+        }
+        nb = 0
+        closeb()
+      }
       if (infence) {
         print $0 > bfile(); bprev = NR
         if ($0 ~ fcloser) { infence = 0; closeb() }
@@ -384,7 +408,8 @@ ct::remove_ranges() { # <file> <s-e> [<s-e> ...]
       for (i = 1; i <= NR; i++) if (!del[i]) print L[i]
     }
   ' "$file" > "$tmpf"
-  mv "$tmpf" "$file"
+  # Written in place so the file keeps its mode.
+  cat "$tmpf" > "$file"
   return 0
 }
 
@@ -718,14 +743,38 @@ ct::repo_dir() { # <repo name or .> -> directory
   return 0
 }
 
-ct::audit() { # <repo> <base ref or ""> <allow file or "">
-  local repo="$1" base="${2:-origin/main}" allow="${3:-}" dir
+# The same repo inside another tree of this workspace (a worktree): its path below the workspace
+# root, taken below <tree>. It must be a checkout of its own, or git would answer from the one above.
+ct::repo_in_tree() { # <repo name or .> <tree root> -> directory
+  local r="$1" tree="$2" d
+  [[ -d "$tree" ]] || govern::die "trim: no directory '$tree'"
+  tree="$(cd "$tree" && pwd)"
+  if [[ "$r" == "." ]]; then
+    d="$tree"
+  else
+    d="$(wsp_repo_localdir "$r" 2>/dev/null || true)"
+    case "$d" in
+      "$WS_ROOT"/*) d="$tree/${d#"$WS_ROOT"/}" ;;
+      *) d="$tree/$r" ;;
+    esac
+  fi
+  [[ -e "$d/.git" ]] || govern::die "trim: no checkout of '$r' at $d (--dir takes the root of the tree, not the repo inside it)"
+  printf '%s' "$d"
+  return 0
+}
+
+ct::audit() { # <repo> <base ref or ""> <allow file or ""> <tree root or "">
+  local repo="$1" base="${2:-origin/main}" allow="${3:-}" tree="${4:-}" dir
   command -v python3 >/dev/null 2>&1 || govern::die "trim: --audit needs python3"
-  dir="$(ct::repo_dir "$repo")"
+  if [[ -n "$tree" ]]; then dir="$(ct::repo_in_tree "$repo" "$tree")"; else dir="$(ct::repo_dir "$repo")"; fi
   [[ -z "$allow" || -f "$allow" ]] || govern::die "trim: no allow file $allow"
   git -C "$dir" rev-parse --verify -q "$base^{commit}" >/dev/null 2>&1 || govern::die "trim: $repo has no ref '$base'"
   local old="$CT_WORK/audit-old.md" files="$CT_WORK/audit-files.txt" rc=0
   git -C "$dir" show "$base:CLAUDE.md" > "$old" 2>/dev/null || govern::die "trim: $base has no CLAUDE.md in $repo"
+  # An audit of an untouched tree passes whatever the real change dropped.
+  if git -C "$dir" diff --quiet "$base" -- ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE-APPENDIX.md'; then
+    govern::die "trim: nothing changed: is this the right folder? No CLAUDE.md or appendix in $dir differs from $base"
+  fi
   git -C "$dir" ls-files | { grep -E '(^|/)(CLAUDE|CLAUDE-APPENDIX)\.md$' || true; } > "$files"
   python3 -I - "$repo" "$dir" "$old" "$files" "$allow" <<'PY' || rc=$?
 import sys, os, re, difflib
@@ -751,7 +800,47 @@ if allowp:
 def norm(s):
     return " ".join(s.split())
 allow = [norm(a) for a in allow]
-paras = [p.strip() for p in re.split(r"\n[ \t]*\n", old) if len(p.strip()) >= 80]
+# Blank lines and headings separate paragraphs. A `#` line inside a code fence is code, not a
+# heading. Text with no letter or digit (a rule line, a lone fence) states nothing.
+def paragraphs(text):
+    out, cur, fence = [], [], None
+    for l in text.split("\n") + [""]:
+        m = re.match(r"^\s*(```(?=[^`]*$)|~~~)", l)
+        heading = fence is None and re.match(r"^ {0,3}#{1,6}(\s|$)", l)
+        if m and fence is None:
+            fence = m.group(1)
+        elif m and m.group(1) == fence:
+            fence = None
+        if heading or not l.strip():
+            p = "\n".join(cur).strip()
+            if any(c.isalnum() for c in p):
+                out.append(p)
+            cur = []
+        else:
+            cur.append(l)
+    return out
+paras = paragraphs(old)
+# Short text is found almost anywhere as a substring ("never push" sits inside "never push to
+# main"), so it counts only as a whole line, bullet or paragraph.
+SHORT = 80
+units = set()
+def unit(s):
+    s = norm(s)
+    units.add(s)
+    units.add(re.sub(r"^([-*+]|[0-9]+\\?[.)]) ", "", s))
+for part in parts:
+    for p in paragraphs(part):
+        unit(p)
+        item = []
+        for l in p.split("\n"):
+            unit(l)
+            if re.match(r"^([-*+]|[0-9]+\\?[.)])\s", l) and item:
+                unit(" ".join(item))
+                item = []
+            item.append(l)
+        unit(" ".join(item))
+def present(s):
+    return norm(s) in units if len(s.strip()) < SHORT else s in corpus
 v = lv = nv = nvchars = 0
 fail = False
 def worddiff(a, b):
@@ -762,11 +851,11 @@ def worddiff(a, b):
         elif tok.startswith("  "): out.append(tok[2:])
     return " ".join(out)
 for p in paras:
-    if p in corpus:
+    if present(p):
         v += 1
         continue
-    lines = [l.rstrip() for l in p.split("\n") if l.strip()]
-    missing = [l for l in lines if l not in corpus]
+    lines = [l.rstrip() for l in p.split("\n") if any(c.isalnum() for c in l)]
+    missing = [l for l in lines if not present(l)]
     if not missing:
         lv += 1
         continue
@@ -953,9 +1042,9 @@ PY
 }
 
 # ── argument parsing ────────────────────────────────────────────────────────
-CT_MODE="run"; CT_DRY=0; CT_ARG=""; CT_FILEARG=""; CT_DAYS=7; CT_BASE=""; CT_ALLOW=""
+CT_MODE="run"; CT_DRY=0; CT_ARG=""; CT_FILEARG=""; CT_DAYS=7; CT_BASE=""; CT_ALLOW=""; CT_TREE=""
 CT_TARGET="$CT_CLAUDE"; CT_TLABEL="CLAUDE.md"; CT_TKIND="claude"; CT_PKG_DIR="$WS_ROOT"
-CT_USAGE="usage: claudemd-trim.sh [--dry-run] [--file <path>] | --apply <hash> | --still-true <hash> | --targets | --sections [file] | --loaded [--days N] | --audit <repo> [--base <ref>] [--allow <file>] | --preflight <path>"
+CT_USAGE="usage: claudemd-trim.sh [--dry-run] [--file <path>] | --apply <hash> | --still-true <hash> | --targets | --sections [file] | --loaded [--days N] | --audit <repo> [--dir <path>] [--base <ref>] [--allow <file>] | --preflight <path>"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run|--dry) CT_DRY=1 ;;
@@ -968,6 +1057,7 @@ while [[ $# -gt 0 ]]; do
     --loaded)     CT_MODE="loaded" ;;
     --days)       CT_DAYS="${2:-}"; [[ "$CT_DAYS" =~ ^[0-9]+$ ]] || govern::die "usage: claudemd-trim.sh --loaded [--days N]"; shift ;;
     --audit)      CT_MODE="audit"; CT_ARG="${2:-}"; [[ -n "$CT_ARG" ]] || govern::die "usage: claudemd-trim.sh --audit <repo> [--base <ref>] [--allow <file>]"; shift ;;
+    --dir)        CT_TREE="${2:-}"; [[ -n "$CT_TREE" ]] || govern::die "usage: claudemd-trim.sh --audit <repo> --dir <path>"; shift ;;
     --base)       CT_BASE="${2:-}"; [[ -n "$CT_BASE" ]] || govern::die "usage: claudemd-trim.sh --audit <repo> --base <ref>"; shift ;;
     --allow)      CT_ALLOW="${2:-}"; [[ -n "$CT_ALLOW" ]] || govern::die "usage: claudemd-trim.sh --audit <repo> --allow <file>"; shift ;;
     --preflight)  CT_MODE="preflight"; CT_ARG="${2:-}"; [[ -n "$CT_ARG" ]] || govern::die "usage: claudemd-trim.sh --preflight <path>"; shift ;;
@@ -994,7 +1084,7 @@ if [[ "$CT_MODE" == "targets" ]]; then
 fi
 case "$CT_MODE" in
   loaded)    ct::loaded "$CT_DAYS"; exit 0 ;;
-  audit)     rc=0; ct::audit "$CT_ARG" "$CT_BASE" "$CT_ALLOW" || rc=$?; exit "$rc" ;;
+  audit)     rc=0; ct::audit "$CT_ARG" "$CT_BASE" "$CT_ALLOW" "$CT_TREE" || rc=$?; exit "$rc" ;;
   preflight) ct::preflight "$CT_ARG"; exit 0 ;;
 esac
 if [[ -n "$CT_FILEARG" ]]; then ct::select_target "$CT_FILEARG"; fi

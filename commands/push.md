@@ -35,17 +35,21 @@ The SessionStart hook (`check-main-on-main.sh`) reconciles every override agains
 ## What it does (procedure)
 
 1. **Preconditions** (Phase 0).
-2. **Dry run** (Phase 1): `sync-port.sh --dry-run` lists the overrides to port, the branch, the PR target.
-3. **Prepare** (Phase 2): `sync-port.sh --prepare` deletes overrides equal to the hub's file, cuts a
-   branch off `origin/main` in the hub clone and writes the porter's instructions to a file.
+2. **Dry run** (Phase 1): `sync-port.sh --dry-run` fetches the hub clone's `origin` and lists the
+   overrides to port, the branch, the PR target.
+3. **Prepare** (Phase 2): `sync-port.sh --prepare` fetches, deletes overrides equal to the file
+   published on `origin/main`, cuts a branch off `origin/main` in a worktree of its own
+   (`logs/govern/sync-port/port-<digest>`) and writes the porter's instructions to a file. The hub
+   clone's own checkout is never touched, so it may be dirty or on any branch.
 4. **Port** (Phase 2): this session spawns the **porter as a subagent** on that file. It genericizes
-   each override into the hub clone's counterpart file (strips identity strings, adds placeholders
+   each override into the worktree's counterpart file (strips identity strings, adds placeholders
    like `__META_NAME__`, `__GITHUB_ORG__`) and commits on the branch. There is no headless `claude -p`
    anywhere in the channel.
 5. **Finish** (Phase 2): `sync-port.sh --finish` validates (only the overrides' files changed, `bash -n`
-   on changed shell files, the forbidden-identity-strings gate on ADDED lines, the scaffold suite
-   against its baseline), pushes by your access posture and opens the PR. On any gate failure it
-   files an escalation and exits non-zero. NEVER pushes an unvalidated port.
+   on changed shell files, the forbidden-identity-strings gate on the added lines and the message of
+   every commit, the scaffold suite against its baseline), pushes by your access posture, opens the PR
+   and removes the worktree. On any gate failure it files an escalation that names the kept worktree
+   and exits non-zero. NEVER pushes an unvalidated port.
 6. **Report** (Phase 3) the PR URL.
 
 ## The three access postures (the contribution funnel)
@@ -111,7 +115,7 @@ To enable /shiploop:push:
 ### Local hub clone must be reachable
 
 `sync-port.sh` reads `GOVERN_UPSTREAM_HARNESS_DIR` (or `wsp_repo_localdir`). If the resolved directory
-isn't a git repo it escalates with a clear reason; surface its output.
+isn't a git repo it stops with a clear reason; surface its output.
 
 ### `gh` must be authenticated
 
@@ -125,8 +129,8 @@ Unless the operator passed `--run` or `--yes` in `$ARGUMENTS`, run the dry run f
 bash scripts/lib/hub-resolve.sh --run govern/sync-port.sh --dry-run
 ```
 
-It prints the plan and touches nothing. Print the output and ask the operator to confirm. If it
-reports `no overrides ... differ from the hub`, stop with:
+It prints the plan and changes nothing (it only fetches the hub clone's `origin`). Print the output
+and ask the operator to confirm. If it reports `no overrides ... differ from the hub`, stop with:
 
 ```
 ── /shiploop:push ──
@@ -143,12 +147,15 @@ On operator confirm (or when `--run` was passed):
    bash scripts/lib/hub-resolve.sh --run govern/sync-port.sh --prepare
    ```
 
-   It prints `PORTER_CONTEXT=<path>` and `BRANCH=<name>`. If it printed neither (a PR for these
-   overrides is already open or merged, or nothing differs), surface its line and STOP.
+   It prints `PORTER_CONTEXT=<path>` and `BRANCH=<name>`. If it printed no
+   `PORTER_CONTEXT` (a PR for these overrides is already open or merged, nothing differs, or the
+   branch already holds a port), surface its output and STOP. In that last case it prints the branch,
+   its worktree and how to continue: once the port there is finished and committed, run `--finish`
+   (step 3). Never spawn a porter over it.
 
 2. Spawn the porter, a subagent (`Agent`, `subagent_type: "general-purpose"`, no `isolation`), with the
    prompt: `You are the sync-porter. Read <PORTER_CONTEXT path> and follow it exactly.` It edits and
-   commits in the hub clone named there and ends with one JSON object, `{"status":"ported"|"escalated",...}`.
+   commits in the worktree named there and ends with one JSON object, `{"status":"ported"|"escalated",...}`.
 
 3. On `"ported"`:
 
@@ -163,9 +170,9 @@ On operator confirm (or when `--run` was passed):
    ```
 
 `sync-port.sh` handles the rest: a single-owner lock (`governor/.locks/sync-port`, held by another
-run it exits 0 with no work), a fail-closed EXIT trap that restores the hub clone to `main` on any
-error, and a numbered, branch-deduped escalation in `governor/escalations.md ## Open` on any gate
-failure.
+run it exits 0 with no work), a port that lives entirely in its own worktree, so an error leaves the
+hub clone's branch, index and files as they were and keeps the worktree for you to finish by hand,
+and a numbered, branch-deduped escalation in `governor/escalations.md ## Open` on any gate failure.
 
 ## Phase 3: Report
 
@@ -189,17 +196,20 @@ If anything escalated, surface the reason and its number in `governor/escalation
 | `feature off` | `GOVERN_UPSTREAM_HARNESS_REPO` empty | Set the knobs per Phase 0. |
 | `not a git repo` | `GOVERN_UPSTREAM_HARNESS_DIR` wrong | Point at the actual clone. |
 | `porter did not port cleanly` | The porter escalated | Read the escalation; port by hand if needed. |
-| `FORBIDDEN identity string` | Porter left workspace identity in a template | Read the leak; fix the override and retry. |
+| `FORBIDDEN identity string` | An added line or a commit message names the workspace. Every commit on the branch is scanned | Read the leak; rewrite the commit that holds it in the kept worktree and run `--finish`, or start over. |
+| `already holds a port` | The branch has commits or uncommitted changes from an earlier run | Finish and commit it in the worktree it names, then `--finish`. It also prints the command that discards it. |
+| `could not 'git fetch origin'` | The clone cannot reach the hub, so nothing can be compared | Fix the network or the remote and retry. |
 | `not one of the overrides` | Porter changed a file beyond the overrides | The PR may carry only the overrides' change. |
 | `'bash -n' syntax error` | Porter produced a bad shell file | The escalation carries the file list. |
 | `scaffold test` | Port regressed a govern invariant | Read the scaffold log under `logs/`; the port needs work. |
-| `committed NOTHING` / `UNCOMMITTED changes` | Porter half-finished | The escalation carries the strand info. |
+| `committed NOTHING` / `UNCOMMITTED changes` | Porter half-finished | The escalation carries the strand info and the worktree to finish it in. |
 
 ## Guarantees
 
 - **Never merges.** There is no merge path.
 - **No headless spawn.** The porter is this session's subagent.
 - **Workspace files preserved.** Only files under `.shiploop/overrides/` are ever read as input.
+- **The hub clone's checkout is never touched.** Its branch, index and files stay as they are.
 - **No side effects on dry-run**: no branch, no PR, no override removed.
 
 ## Pair with the pull direction

@@ -11,7 +11,8 @@
 #   - committed-but-unpushed       → counted via @{upstream}, guard trips (rm REFUSES)
 #   - detached HEAD ahead of origin/main (no upstream) → counted via the origin/main fallback
 # Plus a source-level assertion that rm.sh gates the whole precheck on `--force` (so --force
-# bypasses it and rm proceeds).
+# bypasses it and rm proceeds), and the whole script run against a sandbox workspace: what `--landed`
+# keeps, removes and names, and that a commit held only by the worktree's branch is never deleted.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -85,5 +86,112 @@ assert_eq "$had_problem" "0" "a non-git dir is skipped by the guard"
 rmsrc="$(cat "$RM")"
 assert_contains "$rmsrc" 'if [ "$FORCE" -ne 1 ]; then'              "precheck is gated on --force (so --force bypasses it)"
 assert_contains "$rmsrc" 'check_worktree_dir "$WORKTREE_PATH" "meta"' "the meta worktree is checked, not just sub-repos"
+
+# ── The whole script against a sandbox workspace: `--landed` removes only what holds nothing to lose,
+#    and a commit held only by the branch keeps the worktree in every mode that is not --force. ──
+W="$T/ws"
+mkdir -p "$W/scripts/worktree/lib" "$W/scripts/lib" "$W/scripts/govern/lib" "$W/alpha" "$W/bin"
+cp "$DIR/../../worktree/new.sh" "$RM" "$W/scripts/worktree/"
+cp "$DIR/../../worktree/lib/registry.sh" "$DIR/../../worktree/lib/base-ref.sh" "$W/scripts/worktree/lib/"
+cp "$DIR/../lib/lock.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$W/scripts/govern/lib/"
+cat > "$W/scripts/lib/workspace.sh" <<EOF
+ROOT_PM=npm
+WORKTREE_BASE="$T/wt"
+REPOS=(alpha)
+REPO_PORTS=("")
+SLOT_PORT_STEP=10
+wsp_repos_csv() { echo alpha; }
+wsp_repo_port() { :; }
+wsp_repo_slug() { printf 'acme/%s' "\$1"; }
+EOF
+# The three files shiploop writes at the root are deliberately NOT gitignored here, so ignoring them
+# is rm.sh's own doing.
+printf '/alpha/\n/bin/\n.worktrees/\n' > "$W/.gitignore"
+for r in "$W" "$W/alpha"; do
+  git -C "$r" init -q -b main
+  git -C "$r" config user.email t@t; git -C "$r" config user.name t
+  echo x > "$r/file.txt"; git -C "$r" add -A; git -C "$r" commit -qm init
+done
+git init -q --bare "$T/alpha.git"
+git -C "$W/alpha" remote add origin "$T/alpha.git"
+git -C "$W/alpha" push -q -u origin main
+printf '#!/usr/bin/env bash\nexit 1\n' > "$W/bin/gh"; chmod +x "$W/bin/gh"
+export WORKTREE_ASSUME_YES=1 WORKTREE_FREE_GB_OVERRIDE=10
+mk() { ( cd "$W" && bash scripts/worktree/new.sh "$1" --skip-bootstrap >/dev/null 2>&1 ); [ -e "$T/wt/$1/alpha/.git" ] || { echo "FAIL - setup: worktree $1"; exit 1; }; }
+rmwt() { rc=0; ( cd "$W" && PATH="$W/bin:$PATH" bash scripts/worktree/rm.sh "$@" >"$T/out.txt" 2>"$T/err.txt" ) || rc=$?; err="$(cat "$T/err.txt")"; }
+there() { [ -e "$T/wt/$1" ] && echo kept || echo gone; }
+commit_in() { echo "$2" > "$1/$2.txt"; git -C "$1" add -A; git -C "$1" commit -qm "$2"; }
+
+mk l1; echo d > "$T/wt/l1/alpha/dirty.txt"
+rmwt --landed l1
+assert_eq "$rc/$(there l1)" "1/kept" "--landed: a dirty sub-repo keeps the worktree"
+assert_contains "$err" "'alpha' has uncommitted changes" "--landed: ...and the sub-repo is named"
+assert_contains "$err" "dirty.txt" "--landed: ...and so is the file"
+
+mk l2; commit_in "$T/wt/l2/alpha" unpushed; echo n > "$T/wt/l2/rootfile.txt"
+rmwt --landed l2
+assert_eq "$rc/$(there l2)" "1/kept" "--landed: an unpushed commit keeps the worktree"
+assert_contains "$err" "'alpha' has 1 commit(s) not pushed" "--landed: ...and is named"
+assert_contains "$err" "'meta' has uncommitted changes" "--landed: every reason is given, not only the first"
+
+mk l3; echo n > "$T/wt/l3/rootfile.txt"
+rmwt --landed l3
+assert_eq "$rc/$(there l3)" "1/kept" "--landed: an uncommitted root file keeps the worktree"
+assert_contains "$err" "rootfile.txt" "--landed: ...and is named"
+
+mk l4; echo p > "$T/wt/l4/.dispatch-packet.md"; echo g > "$T/wt/l4/.governor-notes.md"
+( cd "$T/wt/l4" && echo r > rootwork.txt && git add rootwork.txt && git commit -qm "root work" )
+rmwt --landed l4
+assert_eq "$rc/$(there l4)" "0/gone" "--landed: a clean worktree goes; shiploop's own root files and root commits do not keep it"
+
+mk l5; git -C "$T/wt/l5" commit -q --allow-empty -m "root work"
+rm -f "$T/wt/l5/worktree.env"
+rmwt l5
+assert_eq "$rc/$(there l5)" "1/kept" "a plain removal still counts root commits"
+assert_contains "$err" "'meta' has 1 commit(s) not pushed" "...and names them"
+
+# A commit only the branch holds: the checkout moved off it, so HEAD looks clean.
+mk b1; commit_in "$T/wt/b1/alpha" only-on-branch
+tip="$(git -C "$W/alpha" rev-parse refs/heads/b1)"
+git -C "$T/wt/b1/alpha" checkout -q --detach origin/main
+rm -f "$T/wt/b1/worktree.env"
+for flag in "" --landed; do
+  rmwt $flag b1
+  assert_eq "$rc/$(there b1)" "1/kept" "${flag:-plain}: a commit only on the branch keeps the worktree"
+  assert_contains "$err" "'alpha' branch 'b1' has 1 commit(s) neither pushed nor landed" "${flag:-plain}: ...and is named"
+  assert_eq "$(git -C "$W/alpha" rev-parse -q --verify refs/heads/b1)" "$tip" "${flag:-plain}: ...and the branch still holds it"
+done
+rmwt --keep-branch b1
+assert_eq "$rc/$(there b1)" "0/gone" "--keep-branch: nothing is deleted, so the branch commit does not keep the worktree"
+assert_eq "$(git -C "$W/alpha" rev-parse -q --verify refs/heads/b1)" "$tip" "--keep-branch: the branch still holds the commit"
+
+mk b2; commit_in "$T/wt/b2/alpha" discarded
+git -C "$T/wt/b2/alpha" checkout -q --detach origin/main
+rmwt --force b2
+assert_eq "$rc/$(there b2)" "0/gone" "--force still discards a branch-only commit"
+
+# The same shape with the tip carried by the ticket's merged PR has landed.
+mk b3; commit_in "$T/wt/b3/alpha" squashed
+tip="$(git -C "$W/alpha" rev-parse refs/heads/b3)"
+git -C "$T/wt/b3/alpha" checkout -q --detach origin/main
+jq --arg p "$T/wt/b3" '.tickets = {"3": {ticket: 3, primary: 3, worktree: "b3", path: $p, branch: "b3", base: "",
+  prs: [{repo: "alpha", number: 31, url: "u"}]}}' "$W/.worktrees/registry.json" > "$T/reg" && mv "$T/reg" "$W/.worktrees/registry.json"
+cat > "$W/bin/gh" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+  *"pr view 31"*) printf '%s' '{"number":31,"state":"MERGED","mergedAt":"2026-12-01T00:00:00Z","headRefOid":"$tip","baseRefName":"main"}' ;;
+  *) exit 1 ;;
+esac
+EOF
+rmwt --landed b3
+assert_eq "$rc/$(there b3)" "0/gone" "--landed: a branch tip the merged PR carried has landed"
+
+mk k1; git -C "$W" worktree lock "$T/wt/k1"
+rm -f "$T/wt/k1/worktree.env"
+rmwt --landed k1
+assert_eq "$rc/$(there k1)" "1/kept" "--landed: a directory git will not remove is reported kept, never removed"
+assert_contains "$err" "still there" "--landed: ...with the reason on stderr"
+rmwt --landed --force k1
+assert_eq "$rc" "2" "--landed refuses to be combined with --force"
 
 assert_done
