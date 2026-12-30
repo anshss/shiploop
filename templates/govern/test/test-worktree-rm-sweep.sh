@@ -14,6 +14,8 @@
 #      record's PR MERGED carrying exactly that HEAD) is swept: GitHub's merge record, not ancestry.
 #   9. an old, clean worktree with a process running inside it is kept, the process named: the shape
 #      govern:resolve leaves behind when it keeps a busy worktree.
+#  10. an old worktree whose HEAD is clean but whose branch holds a commit neither pushed nor landed
+#      is kept, with or without --force: the sweep deletes that branch.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -65,7 +67,7 @@ stamp_packet() { # <worktree-name> <age-seconds-ago>
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 # setup: five worktrees, one per scenario
 # ══════════════════════════════════════════════════════════════════════════════════════════════
-for n in t1 t2 t3 t4 t5 t6 t7 t8 t9; do
+for n in t1 t2 t3 t4 t5 t6 t7 t8 t9 t10; do
   ( cd "$T" && bash "$NEW" "$n" --skip-bootstrap >/dev/null 2>&1 )
 done
 
@@ -121,6 +123,10 @@ if command -v lsof >/dev/null 2>&1; then
   sleep 0.3
 fi
 
+# t10: old, HEAD clean at base, the commit only on branch t10 -> KEEP
+stamp_packet t10 7200
+( cd "$T/wt/t10/alpha" && echo branch-work >> file.txt && git commit -qam "only on the branch" && git checkout -q --detach main )
+
 out="$( cd "$T" && PATH="$T/bin:$PATH" GOVERN_SWEEP_MIN_AGE=3600 bash "$RM" --sweep 2>&1 )"
 
 assert_eq "$([ -e "$T/wt/t1" ] && echo present || echo gone)" "gone" "1. an old, clean, orphaned worktree is swept"
@@ -148,6 +154,11 @@ assert_eq "$([ -e "$T/wt/t6" ] && echo present || echo gone)" "present" "6. a cl
 assert_contains "$out" "kept 't6'" "6. the sweep reports t6 as kept"
 
 assert_eq "$([ -e "$T/wt/t8" ] && echo present || echo gone)" "gone" "8. a commit beyond base that landed through the record's squash-merged PR does not keep the worktree"
+
+assert_eq "$([ -e "$T/wt/t10" ] && echo present || echo gone)" "present" "10. a commit only the branch holds keeps the worktree"
+assert_contains "$out" "'alpha' branch 't10' has 1 commit(s) neither pushed nor landed" "10. ...and names why"
+( cd "$T" && PATH="$T/bin:$PATH" GOVERN_SWEEP_MIN_AGE=3600 bash "$RM" --sweep --force >/dev/null 2>&1 )
+assert_eq "$(git -C "$T/alpha" log -1 --format=%s t10 2>/dev/null)" "only on the branch" "10. --sweep --force does not delete it either"
 
 if [ -n "$busy_pid" ]; then
   assert_eq "$([ -e "$T/wt/t9" ] && echo present || echo gone)" "present" "9. a worktree with a process running inside is kept"

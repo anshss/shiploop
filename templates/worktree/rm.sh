@@ -4,10 +4,19 @@
 #
 # Usage:  <pm> run worktree:rm -- <name> [--force] [--keep-branch] [--force-clean-fail]
 #                 [--force-unclean]
+#         <pm> run worktree:rm -- --landed <name> [--keep-branch]
 #         <pm> run worktree:rm -- --sweep [--force]
 #
-# --force             skip the dirty-tree refusal
-# --keep-branch       don't delete the sub-repo branches after worktree removal
+# --force             skip the uncommitted-changes and unsaved-commits refusals: discards that work
+# --landed            the ticket's work has landed: remove the worktree if nothing in it would be
+#                     lost. Exit 0 removed, 1 kept with every reason on stderr. Every sub-repo and the
+#                     branch are checked as in a plain removal (commits a merged PR carried count as
+#                     landed). At the workspace root only uncommitted files keep it: the caller
+#                     accounts for root commits, and the files shiploop itself writes there
+#                     (.dispatch-packet.md, .governor-notes.md, worktree.env) are ignored. Cannot be
+#                     combined with --force.
+# --keep-branch       don't delete the sub-repo branches after worktree removal (so commits held only
+#                     by the branch do not keep the worktree)
 # --force-clean-fail  tear down even if a dev-stack process is still running in the worktree
 #                     after the kill passes (accepts orphan risk; see the cwd-sweep gate
 #                     below). A SEPARATE flag from --force: the governor always passes
@@ -23,7 +32,8 @@
 #                which govern:dispatch-packet writes) that is orphaned: the packet's own creation
 #                timestamp is older than GOVERN_SWEEP_MIN_AGE (default 86400s), AND every sub-repo
 #                plus the meta root is clean, AND none has a commit beyond its base that did not land
-#                through its ticket's merged PR, AND no process runs inside it. Anything else
+#                through its ticket's merged PR, AND the branch named after it holds no commit that is
+#                neither pushed nor landed, AND no process runs inside it. Anything else
 #                (too young, dirty, busy, or holding commits, pushed or not) is REPORTED, never removed: a
 #                worker that is genuinely still running, or that finished with real work sitting on
 #                disk, must never be swept out from under it. A REGISTERED worktree with no packet
@@ -70,6 +80,7 @@ GOVERN_FACTS_WS_ROOT="$ROOT"
 
 NAME=""
 FORCE=0
+LANDED=0
 KEEP_BRANCH=0
 FORCE_CLEAN_FAIL=0
 FORCE_UNCLEAN=0
@@ -77,12 +88,14 @@ SWEEP=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --force) FORCE=1; shift ;;
+    --landed) LANDED=1; shift ;;
     --keep-branch) KEEP_BRANCH=1; shift ;;
     --force-clean-fail) FORCE_CLEAN_FAIL=1; shift ;;
     --force-unclean) FORCE_UNCLEAN=1; shift ;;
     --sweep) SWEEP=1; shift ;;
     -h|--help)
       echo "usage: $ROOT_PM run worktree:rm -- <name> [--force] [--keep-branch] [--force-clean-fail] [--force-unclean]"
+      echo "       $ROOT_PM run worktree:rm -- --landed <name> [--keep-branch]"
       echo "       $ROOT_PM run worktree:rm -- --sweep [--force]"
       exit 0
       ;;
@@ -95,6 +108,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ "$LANDED" -eq 1 ] && [ "$((FORCE + SWEEP))" -gt 0 ]; then
+  echo "--landed never discards work and takes one <name>: it cannot be combined with --force or --sweep" >&2
+  exit 2
+fi
 if [ "$SWEEP" -eq 1 ]; then
   [ -z "$NAME" ] || { echo "--sweep takes no <name>" >&2; exit 2; }
 else
@@ -135,15 +152,28 @@ wt_landed_commits() { # <dir> <repo> <name>
   return 1
 }
 
-# Check one worktree dir; sets the shared `had_problem` flag and prints why. A non-git dir is skipped.
+# Check one worktree dir; sets the shared `had_problem` flag and prints why. A non-git dir is skipped,
+# and one git cannot read is a problem, never a clean tree. `landed-root` as the third argument is the
+# workspace root under --landed: files shiploop writes there are ignored, and commits are not counted.
 had_problem=0
-check_worktree_dir() { # <dir> <label>
-  local dir="$1" label="$2" n
+check_worktree_dir() { # <dir> <label> [landed-root]
+  local dir="$1" label="$2" mode="${3:-}" n changes rc=0
   [ -d "$dir/.git" ] || [ -f "$dir/.git" ] || return 0
-  if [ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]; then
-    echo "✗ '$label' has uncommitted changes in $dir" >&2
+  if [ "$mode" = landed-root ]; then
+    changes="$(git -C "$dir" status --porcelain -- . ':(exclude).dispatch-packet.md' \
+      ':(exclude).governor-notes.md' ':(exclude)worktree.env' 2>/dev/null)" || rc=$?
+  else
+    changes="$(git -C "$dir" status --porcelain 2>/dev/null)" || rc=$?
+  fi
+  if [ "$rc" -ne 0 ]; then
+    echo "✗ '$label': git cannot read $dir, so uncommitted changes there cannot be ruled out" >&2
+    had_problem=1
+  elif [ -n "$changes" ]; then
+    echo "✗ '$label' has uncommitted changes in $dir:" >&2
+    printf '%s\n' "$changes" | sed 's/^/      /' >&2
     had_problem=1
   fi
+  [ "$mode" != landed-root ] || return 0
   n="$(unpushed_count "$dir")"
   if [ "${n:-0}" -gt 0 ] 2>/dev/null; then
     if declare -F wt_landed_commits >/dev/null 2>&1 && wt_landed_commits "$dir" "$label" "${NAME:-}"; then
@@ -153,6 +183,16 @@ check_worktree_dir() { # <dir> <label>
       had_problem=1
     fi
   fi
+}
+
+# Removal deletes local branch $NAME in every repo, so commits only that branch holds keep the
+# worktree too. Checked in the main checkout: the branch is there even when the worktree's folder for
+# that repo is not.
+check_worktree_branch() { # <repo-dir> <checkout> <label>
+  local n
+  n="$(govern::worktree_branch_unsaved "$1" "$3" "$NAME" "$2")" || return 0
+  echo "✗ '$3' branch '$NAME' has $n commit(s) neither pushed nor landed in $1 (--keep-branch keeps the branch)" >&2
+  had_problem=1
 }
 
 # Kill a worktree's orphaned dev stack BEFORE removing the dir (Leak B). `git worktree remove`
@@ -258,7 +298,17 @@ wt_remove_one() {
       [ -d "$WORKTREE_PATH/$repo" ] || continue
       check_worktree_dir "$WORKTREE_PATH/$repo" "$repo"
     done
-    check_worktree_dir "$WORKTREE_PATH" "meta"
+    if [ "$LANDED" -eq 1 ]; then
+      check_worktree_dir "$WORKTREE_PATH" "meta" landed-root
+    else
+      check_worktree_dir "$WORKTREE_PATH" "meta"
+    fi
+    if [ "$KEEP_BRANCH" -ne 1 ]; then
+      for repo in "${REPOS[@]}"; do
+        check_worktree_branch "$ROOT/$repo" "$WORKTREE_PATH/$repo" "$repo"
+      done
+      check_worktree_branch "$ROOT" "$WORKTREE_PATH" "meta"
+    fi
     if [ "$had_problem" -ne 0 ]; then
       echo "  pass --force to discard, or commit/push them first" >&2
       return 1
@@ -340,6 +390,13 @@ wt_remove_one() {
     git -C "$ROOT" branch -D "$NAME" 2>&1 | sed 's/^/[meta] /' || true
   fi
 
+  # The caller of --landed reads exit 0 as gone, so a directory git would not remove (a locked
+  # worktree) keeps its registry entry and is reported.
+  if [ "$LANDED" -eq 1 ] && [ -e "$WORKTREE_PATH" ]; then
+    echo "✗ $WORKTREE_PATH is still there after 'git worktree remove' (is the worktree locked?)" >&2
+    return 1
+  fi
+
   # Free slot
   FREED_SLOT=$(wt_registry_with_lock wt_registry_remove "$NAME")
   echo "✓ Worktree '$NAME' removed; slot $FREED_SLOT freed"
@@ -383,7 +440,7 @@ sweep_min_age() {
 
 # rc 0 = qualifies for removal; rc 1 = does not (sets $SWEEP_REASON). Never touches disk.
 sweep_candidate_ok() { # <path> <name>
-  local path="$1" name="${2:-}" busy
+  local path="$1" name="${2:-}" busy src
   local packet="$path/.dispatch-packet.md"
   local epoch now cap age dir label n
   epoch="$(packet_epoch "$packet")"
@@ -411,6 +468,15 @@ sweep_candidate_ok() { # <path> <name>
       return 1
     fi
   done
+  if [ "$KEEP_BRANCH" -ne 1 ]; then
+    for label in meta "${REPOS[@]}"; do
+      if [ "$label" = meta ]; then dir="$path"; src="$ROOT"; else dir="$path/$label"; src="$ROOT/$label"; fi
+      if n="$(govern::worktree_branch_unsaved "$src" "$label" "$name" "$dir")"; then
+        SWEEP_REASON="'$label' branch '$name' has $n commit(s) neither pushed nor landed"
+        return 1
+      fi
+    done
+  fi
   # A worktree govern:resolve kept because a process was running inside waits here until it is idle.
   busy="$(govern::worktree_busy "$path" 2>/dev/null | awk '{printf "%spid %s (%s)", sep, $1, $2; sep=", "}')"
   if [ -n "$busy" ]; then
