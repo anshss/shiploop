@@ -68,7 +68,8 @@ usage: $ROOT_PM run worktree:reap [-- --yes] [--strip]
   --yes      actually remove the worktrees reported as reapable
   --strip    for KEPT worktrees that are idle+clean but still hold unmerged commits,
              delete node_modules/.next/dist/target/build. Reclaims most of the bytes,
-             keeps the work.
+             keeps the work: a folder holding tracked files is skipped, and so is a
+             worktree a process has entered since the check. Needs --yes.
 
 A worktree is reapable only when ALL of:
   · no live process has its cwd inside it
@@ -78,6 +79,8 @@ A worktree is reapable only when ALL of:
     committed tree is byte-identical to origin/main, or the record's PR for that repo merged
     carrying exactly the repo's HEAD; either proves a squash-merge severed the ancestry link
     rather than leaving real unlanded work
+  · the local branch named after it, which removal deletes, holds no commit that is neither
+    pushed nor landed
 Anything unanswerable (missing checkout, failed fetch) blocks the reap.
 USAGE
       exit 0 ;;
@@ -105,6 +108,15 @@ done
 git -C "$ROOT" fetch -q origin main 2>/dev/null || true
 [ "${#FETCH_FAILED[@]}" -gt 0 ] && echo "  WARNING: fetch failed for: ${FETCH_FAILED[*]} — worktrees using them will be KEPT, not judged on a stale ref"
 echo
+
+# rc 0 when build folder <dir> may be deleted: git can say what it tracks there, tracks nothing in
+# it, and it holds no checkout of its own (a sub-repo may itself be named `build`).
+strip_ok() { # <dir>
+  local tracked
+  tracked="$(git -C "$(dirname "$1")" ls-files -- "$(basename "$1")" 2>/dev/null)" || return 1
+  [ -z "$tracked" ] || return 1
+  [ -z "$(find "$1" -name .git -prune -print 2>/dev/null)" ]
+}
 
 human() { du -sh "$1" 2>/dev/null | awk '{print $1}'; }
 
@@ -157,8 +169,12 @@ for wt in "$WORKTREE_BASE"/*/; do
   for r in "${REPOS[@]}" .; do
     d="$wt/$r"
     [ "$r" = "." ] && d="$wt"
-    [ -e "$d/.git" ] || continue
     label="$r"; [ "$r" = "." ] && label="meta"
+    # Removal deletes the branch in the main checkout, whether or not this repo's folder is here.
+    if n="$(govern::worktree_branch_unsaved "$ROOT/$r" "$label" "$slug" "$d")"; then
+      blockers="$blockers unsaved-branch($label:$n)"
+    fi
+    [ -e "$d/.git" ] || continue
     if ! git -C "$d" rev-parse --git-dir >/dev/null 2>&1; then
       blockers="$blockers unreadable-git($label)"; continue
     fi
@@ -211,23 +227,24 @@ fi
 
 if [ "${#reapable[@]}" -eq 0 ]; then
   echo "REAPABLE (0): nothing to reclaim."
-  exit 0
+  # --strip works on the KEPT worktrees, so it still has a job here.
+  { [ "$STRIP" -eq 1 ] && [ "${#kept[@]}" -gt 0 ]; } || exit 0
+else
+  echo "REAPABLE (${#reapable[@]}):"
+  for k in "${reapable[@]}"; do
+    IFS='|' read -r s sz <<< "$k"
+    printf '  %-24s %6s\n' "$s" "$sz"
+  done
 fi
-
-echo "REAPABLE (${#reapable[@]}):"
-for k in "${reapable[@]}"; do
-  IFS='|' read -r s sz <<< "$k"
-  printf '  %-24s %6s\n' "$s" "$sz"
-done
 echo
 
 if [ "$APPLY" -ne 1 ]; then
-  echo "dry run — nothing removed. Re-run with:  $ROOT_PM run worktree:reap -- --yes"
+  echo "dry run: nothing removed. Re-run with:  $ROOT_PM run worktree:reap -- --yes$([ "$STRIP" -eq 0 ] || echo ' --strip')"
   exit 0
 fi
 
 rc=0
-for k in "${reapable[@]}"; do
+for k in ${reapable[@]+"${reapable[@]}"}; do
   IFS='|' read -r s sz <<< "$k"
   echo "→ removing $s ($sz)"
   rmlog="$(mktemp)"
@@ -251,9 +268,24 @@ if [ "$STRIP" -eq 1 ] && [ "${#kept[@]}" -gt 0 ]; then
     # session's dependency tree is not something to pull out from under it.
     case "$b" in *live-session*|*uncommitted*) continue ;; esac
     echo "→ stripping build output from $s (was $sz)"
-    find "$WORKTREE_BASE/$s" -type d \
+    folders=()
+    while IFS= read -r -d '' f; do
+      folders+=("$f")
+    done < <(find "$WORKTREE_BASE/$s" -mindepth 1 -type d \
       \( -name node_modules -o -name .next -o -name dist -o -name target -o -name build \) \
-      -prune -exec rm -rf {} + 2>/dev/null || true
+      -prune -print0 2>/dev/null)
+    for f in ${folders[@]+"${folders[@]}"}; do
+      if ! strip_ok "$f"; then
+        echo "  skipped ${f#"$WORKTREE_BASE/$s/"}: holds tracked files, or git cannot say"
+        continue
+      fi
+      # The first check is minutes old by now on a large base; a worker may have moved in since.
+      if livepids="$(govern::worktree_busy "$WORKTREE_BASE/$s")"; then
+        echo "  stopped: a process is now running inside (pids: $(awk '{printf "%s%s", sep, $1; sep=" "}' <<<"$livepids"))"
+        break
+      fi
+      rm -rf "$f" 2>/dev/null || true
+    done
     echo "  now $(human "$WORKTREE_BASE/$s")"
   done
 fi
