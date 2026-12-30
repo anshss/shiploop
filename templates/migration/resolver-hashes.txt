@@ -14,3 +14,5 @@ d3622342d0f957cd62b780f425795bced62c885378cf2a98b6850dc1619e71bc  lib/hub-resolv
 7e665067db396e8974b2b8c1e2d6c352c615445bb74ff1ed2d653424289c1bb6  lib/hub-resolve.sh
 # v1.20.67
 246e321d17ae3864ea05b92d0f3e13f0b92b3f42ed57d99f8c208753eb08cd4b  lib/hub-resolve.sh
+# hook crash log, exact hook registration
+f0a023d712fdfdde01eb71b1f5dee56b394b97e021ab5d3de3330f764bb12b43  lib/hub-resolve.sh
