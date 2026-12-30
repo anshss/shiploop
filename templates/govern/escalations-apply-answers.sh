@@ -211,13 +211,21 @@ while IFS= read -r row; do
       else
         case "$disp" in
           approve-all)
-            # File EVERY staged ticket as a public issue. NO_COMMIT: the externalize script edits the
-            # review queue + ledger but defers the commit to this script's step-5, which publishes them
-            # atomically with the escalation resolution (mirrors file-ticket's append-only mode).
-            GOVERN_EXTERNALIZE_NO_COMMIT=1 GOVERN_BOOKKEEP_LOCK_HELD=1 "$DIR/externalize-low-tickets.sh" --approve >&2 \
-              || govern::log "apply-answers: externalize --approve returned non-zero (a per-ticket gh failure left some staged) — continuing"
-            printf '%s\t%s\n' "$tk" "externalization APPROVED — staged tickets filed as public issues (operator: approve-all)" >> "$notes_file"
-            govern::log "apply-answers: externalize-review #$tk answered approve-all → filed staged tickets as public issues"
+            # File the tickets this questionnaire listed, never whatever is staged by now. One with no
+            # list files nothing and is closed, so the next stage run asks again.
+            # NO_COMMIT: the externalize script edits the review queue + ledger but defers the commit
+            # to this script's step-5, which publishes them atomically with the escalation resolution
+            # (mirrors file-ticket's append-only mode).
+            _ids="$("$DIR/externalize-low-tickets.sh" --question-ids "$tk" || true)"
+            if [[ -n "$_ids" ]]; then
+              GOVERN_EXTERNALIZE_NO_COMMIT=1 GOVERN_BOOKKEEP_LOCK_HELD=1 "$DIR/externalize-low-tickets.sh" --approve "$_ids" >&2 \
+                || govern::log "apply-answers: externalize --approve returned non-zero (a per-ticket gh failure left some staged), continuing"
+              printf '%s\t%s\n' "$tk" "externalization APPROVED: tickets $_ids filed as public issues (operator: approve-all)" >> "$notes_file"
+              govern::log "apply-answers: externalize-review #$tk answered approve-all, filed tickets $_ids as public issues"
+            else
+              printf '%s\t%s\n' "$tk" "externalization: nothing filed, the question lists no ticket ids; asked again next run (operator: approve-all)" >> "$notes_file"
+              govern::log "apply-answers: externalize-review #$tk has no Tickets line, filed nothing; the next stage run asks again"
+            fi
             ;;
           move-back)
             # move-back:<ids> — norm_disposition dropped the id payload, so parse it from the RAW

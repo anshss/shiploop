@@ -88,4 +88,21 @@ assert_eq "$after" "$before" "temp capture file is cleaned up on exit"
 assert_eq "$(grep -vE '^[[:space:]]*#' "$VF" | grep -cE '(^|[^a-zA-Z_-])claude([^a-zA-Z_.-]|$)' || true)" "0" \
   "verify-filter.sh invokes claude ZERO times"
 
+# ── a signal: the captured tail is shown and the exit code is 128 plus the signal ────────────────
+for sig in TERM:143 HUP:129 INT:130; do
+  name="${sig%:*}"; want="${sig#*:}"
+  set +e
+  # The command signals its parent (the wrapper) and then ends normally.
+  out_sig="$(SIG="$name" "$VF" -- bash -c 'echo "before the kill"; kill -"$SIG" $PPID; exit 0' 2>&1)"; rc_sig=$?
+  set -e
+  assert_eq "$rc_sig" "$want" "SIG$name to the wrapper exits $want"
+  assert_contains "$out_sig" "before the kill" "SIG$name: the captured tail is shown"
+  assert_contains "$out_sig" "FAIL($want):" "SIG$name: reported as a failure, never PASS"
+done
+
+# ── pipe caution looks at the whole command, not the cut label ──────────────────────────────────
+pad="$(printf '%0140d' 0)"
+out_long="$("$VF" -- bash -c ": $pad; false | cat" 2>&1)"
+assert_contains "$out_long" "CAUTION:" "a pipe past the label cut still prints the caution"
+
 assert_done

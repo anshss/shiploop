@@ -10,6 +10,7 @@
 # point — so failures are passed through, bounded only at the tail.
 #
 # The wrapped command's exit code is reproduced EXACTLY. This is load-bearing: callers branch on it.
+# A signal to this wrapper (INT, TERM, HUP) prints the captured tail and exits 128 plus the signal.
 #
 # Usage:
 #   verify-filter.sh -- <cmd> [args...]
@@ -47,7 +48,7 @@ MAX_LINES="${GOVERN_VERIFY_FILTER_MAX_LINES:-200}"
 # Capture to a temp FILE, never an in-memory variable: a long-running command must not be buffered
 # unboundedly by this wrapper. Cleaned up on every exit path (normal, error, signal).
 VF_TMP="$(mktemp "${TMPDIR:-/tmp}/govern-verify-filter.XXXXXX")"
-trap 'rm -f "$VF_TMP" 2>/dev/null || true' EXIT INT TERM HUP
+trap 'rm -f "$VF_TMP" 2>/dev/null || true' EXIT
 
 # Render the command for the summary line, bounded so a giant argv can't itself flood context.
 vf::cmd_label() { # -> label
@@ -60,7 +61,32 @@ vf::cmd_label() { # -> label
 
 CMD_LABEL="$(vf::cmd_label "$@")"
 
+# The captured output, bounded at the tail.
+vf::show_output() {
+  if [[ "$total_lines" -gt "$MAX_LINES" ]]; then
+    printf -- '--- output truncated: showing the LAST %s of %s lines (GOVERN_VERIFY_FILTER_MAX_LINES) ---\n' \
+      "$MAX_LINES" "$total_lines"
+    tail -n "$MAX_LINES" "$VF_TMP"
+  else
+    cat "$VF_TMP"
+  fi
+  return 0
+}
+
+# Without the explicit exit a trapped signal resumes the script with the capture gone.
+vf::on_signal() { # <name> <number>
+  local code=$((128 + $2))
+  trap - INT TERM HUP
+  total_lines="$(awk 'END{print NR+0}' "$VF_TMP" 2>/dev/null || printf '0')"
+  vf::show_output
+  printf 'FAIL(%s): %s: interrupted by SIG%s, %s lines, %ss\n' "$code" "$CMD_LABEL" "$1" "$total_lines" "$(( SECONDS - start ))"
+  exit "$code"
+}
+
 start="$SECONDS"
+trap 'vf::on_signal HUP 1' HUP
+trap 'vf::on_signal INT 2' INT
+trap 'vf::on_signal TERM 15' TERM
 rc=0
 # `set +e` around the run only — a non-zero exit here is DATA, not an error for this script.
 set +e
@@ -74,21 +100,15 @@ total_lines="$(awk 'END{print NR+0}' "$VF_TMP" 2>/dev/null || printf '0')"
 
 if [[ "$rc" -eq 0 ]]; then
   printf 'PASS: %s — %s lines suppressed, %ss\n' "$CMD_LABEL" "$total_lines" "$elapsed"
-  # A pipe in the label means the exit code above is the LAST stage's: head/tail/grep exit 0 on
+  # A pipe in the command means the exit code above is the LAST stage's: head/tail/grep exit 0 on
   # output they produced, so a failing first stage reads as PASS. The suppressed output cannot tell
-  # the two apart, so a pipe in the label is always worth one caution line (stderr, exit unchanged).
-  if [[ "$CMD_LABEL" == *"|"* ]]; then
+  # the two apart, so a pipe in the command is always worth one caution line (stderr, exit unchanged).
+  if [[ "$*" == *"|"* ]]; then
     printf 'CAUTION: the wrapped command contains a pipe, so this PASS is the LAST stage'"'"'s exit code, not the first stage'"'"'s. Re-run without the pipe, or with `set -o pipefail`, to check the first stage.\n' >&2
   fi
   exit 0
 fi
 
-if [[ "$total_lines" -gt "$MAX_LINES" ]]; then
-  printf -- '--- output truncated: showing the LAST %s of %s lines (GOVERN_VERIFY_FILTER_MAX_LINES) ---\n' \
-    "$MAX_LINES" "$total_lines"
-  tail -n "$MAX_LINES" "$VF_TMP"
-else
-  cat "$VF_TMP"
-fi
+vf::show_output
 printf 'FAIL(%s): %s — %s lines, %ss\n' "$rc" "$CMD_LABEL" "$total_lines" "$elapsed"
 exit "$rc"

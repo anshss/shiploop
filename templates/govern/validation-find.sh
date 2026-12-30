@@ -8,7 +8,8 @@
 #                    line and is marked against HEAD: `current` when no commit after the record's
 #                    verified sha in that sub-repo touches those paths, `stale: <n> commits since
 #                    <sha> in <repo>, newest <sha> <subject>` naming the newest one, or `unverified`
-#                    when the sha is unknown to that sub-repo or the sub-repo is not checked out here.
+#                    when the sha is unknown to that sub-repo, is not an ancestor of its HEAD, or the sub-repo is
+#                    not checked out here. A `paths:` entry that is only a repo name covers the whole repo.
 #                    A record without a usable structured block prints
 #                    `unstructured (read to judge)` when its body mentions the path.
 #
@@ -37,13 +38,13 @@ declare -a VF_ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --brief)    VF_BRIEF=1; shift ;;
-    -h|--help)  sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)  sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     --)         while [[ $# -gt 1 ]]; do shift; VF_ARGS+=("$1"); done; break ;;
     -*)         govern::die "validation-find.sh: unknown argument: $1 (try --help)" ;;
     *)          VF_ARGS+=("$1"); shift ;;
   esac
 done
-[[ ${#VF_ARGS[@]} -gt 0 ]] || { sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2; }
+[[ ${#VF_ARGS[@]} -gt 0 ]] || { sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2; }
 command -v git >/dev/null 2>&1 || govern::die "validation-find.sh: git not found"
 
 vf_dir="$(govern::meta_root)/.claude/shiploop/validation"
@@ -78,12 +79,20 @@ vf_state() {
     if ! git -C "$ldir" rev-parse --verify --quiet "$sha^{commit}" >/dev/null 2>&1; then
       printf 'unverified: %s sha %s not found' "$repo" "$sha"; return 0
     fi
+    if ! git -C "$ldir" merge-base --is-ancestor "$sha" HEAD >/dev/null 2>&1; then
+      printf 'unverified: %s sha %s is not an ancestor of HEAD' "$repo" "$sha"; return 0
+    fi
     mapped=()
-    local p
+    local p whole=0
     for p in $path_line; do
-      [[ "$p" == "$repo"/* ]] && mapped+=("${p#"$repo"/}")
+      p="${p%/}"
+      if [[ "$p" == "$repo" ]]; then whole=1
+      elif [[ "$p" == "$repo"/* ]]; then mapped+=("${p#"$repo"/}")
+      fi
     done
-    if [[ ${#mapped[@]} -eq 0 ]]; then
+    if [[ "$whole" -eq 1 ]]; then
+      mapped=()
+    elif [[ ${#mapped[@]} -eq 0 ]]; then
       # shellcheck disable=SC2206  # the paths line is deliberately word-split into pathspecs
       [[ "$(printf '%s\n' "$sha_lines" | wc -l | tr -d ' ')" -eq 1 ]] && mapped=($path_line)
     fi

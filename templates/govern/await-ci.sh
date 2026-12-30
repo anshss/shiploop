@@ -26,6 +26,10 @@
 #           GOVERN_CI_NONE_GRACE secs (6) slept between consecutive-empty polls,
 #           GOVERN_CI_NONE_CONSEC (2) consecutive empties before we VERIFY 'none',
 #           GOVERN_CI_ERR_MAX (3) consecutive gh errors before we conclude 'error'.
+# Repo-level marker: a VERIFIED 'none' is recorded at GOVERNOR_DIR/.ci-checkless/<owner_repo> (date,
+#           head sha, PR). A later PR on that repo does not poll: one fresh read in which both signals
+#           are empty re-concludes 'none'. Any check that appears clears the marker, and an error
+#           read proves nothing, so it polls as usual.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/lib/common.sh"
@@ -57,10 +61,50 @@ verify_checkless() {
 # (e.g. 2.65) exit non-zero with EMPTY stdout for a genuinely CHECKLESS PR, which is not a real gh
 # failure, so a clean empty statusCheckRollup turns it into 'empty' and the none-path verifies it.
 # A non-empty or unparseable rollup stays an error (fail closed: a true gh outage fails this too).
+read_snapshot() {
+  local s
+  s="$(govern::ci_state "$REPO" "$PR")"
+  if [[ "$s" == "error" && "$(verify_checkless)" == "empty" ]]; then s="empty"; fi
+  printf '%s' "$s"
+}
+
+# The marker directory ignores itself: it is per-machine state inside a tracked governor folder.
+MARKER_DIR="$GOVERNOR_DIR/.ci-checkless"
+MARKER="$MARKER_DIR/$(printf '%s' "$SLUG" | tr '/' '_')"
+
+clear_marker() {
+  [[ -f "$MARKER" ]] || return 0
+  rm -f "$MARKER"
+  govern::log "await-ci: checks now exist on $SLUG, cleared its no-CI marker"
+  return 0
+}
+
+mark_checkless() {
+  local sha
+  sha="$(govern::pr_view "$REPO" "$PR" 2>/dev/null | jq -r '.headRefOid // ""' 2>/dev/null || true)"
+  mkdir -p "$MARKER_DIR" 2>/dev/null || return 0
+  [[ -f "$MARKER_DIR/.gitignore" ]] || printf '*\n' >"$MARKER_DIR/.gitignore" 2>/dev/null || true
+  printf '%s %s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "${sha:-unknown}" "$PR" >"$MARKER" 2>/dev/null || true
+  return 0
+}
+
+if [[ -f "$MARKER" ]]; then
+  case "$(read_snapshot)" in
+    empty)
+      case "$(verify_checkless)" in
+        empty)
+          govern::log "await-ci: $SLUG is marked as having no CI and $REPO#$PR reads empty: none"
+          echo "none"; exit 0 ;;
+        checks) clear_marker ;;
+      esac ;;
+    error) : ;;
+    *) clear_marker ;;
+  esac
+fi
+
 tries=0; none_seen=0; err_seen=0
 while :; do
-  snap="$(govern::ci_state "$REPO" "$PR")"
-  if [[ "$snap" == "error" && "$(verify_checkless)" == "empty" ]]; then snap="empty"; fi
+  snap="$(read_snapshot)"
   if [[ "$snap" == "error" ]]; then
     # gh could not return parseable JSON → genuine error, NOT "no checks". Fail closed.
     err_seen=$((err_seen+1)); none_seen=0
@@ -78,8 +122,9 @@ while :; do
       # An empty `gh pr checks` alone is NOT sufficient to auto-merge. Confirm with a
       # second independent signal before concluding the repo is genuinely checkless.
       case "$(verify_checkless)" in
-        empty) echo "none"; exit 0 ;;
+        empty) mark_checkless; echo "none"; exit 0 ;;
         checks)
+          clear_marker
           # rollup HAS checks `pr checks` hasn't registered yet (fresh-PR lag) → treat as pending.
           none_seen=0; tries=$((tries+1))
           if [[ "$tries" -ge "$MAX" ]]; then echo "pending"; exit 0; fi
@@ -93,6 +138,7 @@ while :; do
     sleep "$NONE_GRACE"; continue
   fi
   none_seen=0
+  clear_marker
   case "$snap" in
     red|refused|green) echo "$snap"; exit 0 ;;
   esac
