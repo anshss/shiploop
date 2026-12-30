@@ -175,6 +175,21 @@ if [[ -f "$DIR/../../lib/profile.sh" ]]; then
   assert_not_contains "$out" "workspace hooks" "6c. silent when the workspace registers no hook"
 fi
 
+# ── 6d. hook errors: the count for seven days and the newest line, in a section of its own ──────
+now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+printf '2020-01-01T00:00:00Z\thooks/old.sh\t1\tlong ago\n' > "$T/governor/hook-errors.log"
+out="$( cd "$T" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"
+assert_contains "$out" "no hook errors in the last 7 days" "6d. an old line is not counted"
+printf '%s\thooks/a.sh\t7\tfirst\n%s\thooks/b.sh\t139\t\n' "$now" "$now" >> "$T/governor/hook-errors.log"
+out="$( cd "$T" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"; rc=$?
+assert_eq "$rc" "0" "6d. hook errors warn, never fail"
+assert_contains "$out" "── hook errors ──" "6d. the section is printed"
+assert_contains "$out" "2 hook error(s) in the last 7 days" "6d. the week's count"
+assert_contains "$out" "newest: $now hooks/b.sh exit 139" "6d. and the newest line"
+rm -f "$T/governor/hook-errors.log"
+out="$( cd "$T" && GOVERN_DOCTOR_WORKTREE_TRUST=0 GOVERN_DOCTOR_BASE_CI=0 bash scripts/doctor.sh 2>&1 )"
+assert_not_contains "$out" "hook errors" "6d. silent with no log"
+
 # ── 7. the SessionStart digest no longer prints the CLAUDE.md budget line ────────────────────────
 DIGEST=""
 for c in "$DIR/../../hooks/learnings-digest.sh"; do

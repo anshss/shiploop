@@ -59,6 +59,16 @@ fi
 body_path() {
   printf '%s/%s_body' "$STATE" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '_')"
 }
+if [ "${1:-}" = "run" ] && [ "${2:-}" = "list" ]; then
+  printf '%s\n' "$*" >> "$STATE/ci_calls"
+  [ "${STUB_CI_LIST_OK:-1}" = "1" ] || exit 1
+  if [ -n "${STUB_CI_RUNS:-}" ]; then
+    printf '%s' "$STUB_CI_RUNS"
+  else
+    printf '[{"name":"CI","status":"completed","conclusion":"success"}]'
+  fi
+  exit 0
+fi
 if [ "${1:-}" = "release" ] && [ "${2:-}" = "list" ]; then
   if [ -f "$STATE/tags" ]; then
     jq -Rn 'reduce inputs as $t ([]; . + [{"tagName": $t, "isDraft": false}])' "$STATE/tags"
@@ -314,6 +324,60 @@ out="$(run_mr "$work" "$state" 1.1.0 --headline "one verified step" --dry-run)"
 rc=$?
 assert_eq "$rc" "1" "10a. --dry-run with a stale top heading → exit 1"
 assert_contains "$out" "disagrees" "10b. refusal names the heading mismatch"
+
+# ── 11. CI on HEAD must be green before anything changes ───────────────────────────────────
+GREEN_RUN='{"name":"CI","status":"completed","conclusion":"success"}'
+RED_RUNS="[$GREEN_RUN,{\"name\":\"lint\",\"status\":\"completed\",\"conclusion\":\"failure\"}]"
+RUNNING_RUNS="[$GREEN_RUN,{\"name\":\"suite\",\"status\":\"in_progress\",\"conclusion\":\"\"}]"
+ci_refusal() {  # label fixture-name expected-text [env assignment] -> runs a release CI must stop
+  local label="$1" name="$2" want="$3" envset="${4:-STUB_NOOP=1}" work state head_before out rc
+  work="$(mk_fixture "$name" "$CHANGELOG_BODY")"
+  state="$WORK/$name-state"
+  mk_state "$state"
+  head_before="$(git -C "$work" rev-parse HEAD)"
+  out="$(export "$envset"; run_mr "$work" "$state" 1.1.0 --headline "one verified step")"
+  rc=$?
+  assert_eq "$rc" "1" "$label → exit 1"
+  assert_contains "$out" "$want" "$label: the refusal names the reason"
+  assert_eq "$(cat "$work/VERSION")" "1.0.0" "$label: VERSION untouched"
+  assert_eq "$(git -C "$work" rev-parse HEAD)" "$head_before" "$label: no commit added"
+  assert_eq "$(cat "$state/calls")" "" "$label: no release created"
+  assert_contains "$(cat "$state/ci_calls" 2>/dev/null)" "run list --commit $head_before" "$label: the runs asked for are HEAD's"
+}
+ci_refusal "11a. a red CI run" f11-red "lint (failure)" "STUB_CI_RUNS=$RED_RUNS"
+ci_refusal "11b. a CI run still going" f11-running "still running" "STUB_CI_RUNS=$RUNNING_RUNS"
+ci_refusal "11c. no CI run" f11-none "no CI run" "STUB_CI_RUNS=[]"
+ci_refusal "11d. an unreadable run list" f11-unread "could not list" "STUB_CI_LIST_OK=0"
+
+work="$(mk_fixture f11-override "$CHANGELOG_BODY")"
+state="$WORK/f11-override-state"
+mk_state "$state"
+out="$(STUB_CI_RUNS="$RED_RUNS" run_mr "$work" "$state" 1.1.0 --headline "one verified step" --no-ci-check)"
+rc=$?
+dump_on_fail "$rc" "$out" "11e"; assert_eq "$rc" "0" "11e. --no-ci-check releases over a red run"
+assert_contains "$(cat "$state/calls")" "create v1.1.0" "11f. ...and creates the release"
+
+work="$(mk_fixture f11-dry "$CHANGELOG_BODY")"
+state="$WORK/f11-dry-state"
+mk_state "$state"
+out="$(STUB_CI_RUNS="$RED_RUNS" run_mr "$work" "$state" 1.1.0 --headline "one verified step" --dry-run)"
+rc=$?
+dump_on_fail "$rc" "$out" "11g"; assert_eq "$rc" "0" "11g. --dry-run over a red run does not refuse"
+assert_contains "$out" "would refuse" "11h. ...and reports that the real run would"
+assert_contains "$out" "lint (failure)" "11i. ...naming the red run"
+
+# ── 12. the push is atomic: a remote that rejects main takes no tag either ─────────────────
+work="$(mk_fixture f12-atomic "$CHANGELOG_BODY")"
+state="$WORK/f12-state"
+mk_state "$state"
+printf '#!/bin/sh\n[ "$1" != "refs/heads/main" ]\n' > "$WORK/f12-atomic-origin.git/hooks/update"
+chmod +x "$WORK/f12-atomic-origin.git/hooks/update"
+out="$(run_mr "$work" "$state" 1.1.0 --headline "one verified step")"
+rc=$?
+[ "$rc" -ne 0 ] && pushed=refused || pushed=landed
+assert_eq "$pushed" "refused" "12a. a rejected main fails the release"
+assert_eq "$(git -C "$WORK/f12-atomic-origin.git" tag -l v1.1.0)" "" "12b. the tag did not land on the remote"
+assert_eq "$(cat "$state/calls")" "" "12c. no release created"
 
 echo ""
 if [ "$ASSERT_FAILS" -eq 0 ]; then

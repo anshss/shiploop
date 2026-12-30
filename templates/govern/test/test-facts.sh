@@ -62,10 +62,10 @@ assert_eq "$out|$rc" "main|1" "2. wrong base: rc 1 and prints the PR's base"
 FAKE_VIEW='{"number":5}' govern::pr_base_is alpha 5 main >/dev/null; assert_eq "$?" "2" "2. a view without a base: rc 2 (unverifiable)"
 
 # ── 3. branch_prs ────────────────────────────────────────────────────────────────────────────────
-L='[{"number":7,"state":"CLOSED","mergedAt":"2026-12-01T00:00:00Z","url":"u7","baseRefName":"main","headRefName":"ticket-9"},
+L='[{"number":7,"state":"CLOSED","mergedAt":"2026-12-01T00:00:00Z","url":"u7","baseRefName":"main","headRefName":"ticket-9","headRefOid":"abc7"},
     {"number":8,"state":"OPEN","url":"u8","baseRefName":"main","headRefName":"ticket-90"}]'
-assert_eq "$(FAKE_LIST="$L" govern::branch_prs alpha ticket-9)" "$(printf '7\tMERGED\tu7\t2026-12-01T00:00:00Z\tmain')" \
-  "3. only the exact head matches, and a squash merge reads MERGED"
+assert_eq "$(FAKE_LIST="$L" govern::branch_prs alpha ticket-9)" "$(printf '7\tMERGED\tu7\t2026-12-01T00:00:00Z\tmain\tabc7')" \
+  "3. only the exact head matches, a squash merge reads MERGED, and the head commit is last"
 
 # ── 4. ci_state ──────────────────────────────────────────────────────────────────────────────────
 HEADV='{"number":5,"state":"OPEN","headRefOid":"sha5","baseRefName":"main"}'
