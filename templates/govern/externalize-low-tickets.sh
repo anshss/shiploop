@@ -48,7 +48,10 @@
 #
 # Usage: externalize-low-tickets.sh [--dry] [--approve [<id,id,...>] | --move-back "<id ...>" | --question-ids [<N>]]
 set -euo pipefail
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; source "$DIR/lib/common.sh"
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Run from a linked worktree, work on the main checkout: the queue lives there.
+GOVERN_USE_MAIN_CHECKOUT=1
+source "$DIR/lib/common.sh"
 
 DRY=0
 OP="stage"
@@ -129,6 +132,12 @@ fi
 # because IT holds the lock across its own read-modify-write. Acquiring again here (a non-reentrant
 # mkdir mutex) would self-deadlock that caller for the full 60s timeout on every disposition.
 BK_LOCK="${GOVERN_BOOKKEEP_LOCK:-$GOVERNOR_DIR/.bookkeep.lock}"
+PUBLISH_RC=0
+# Checked before the first edit, and so before the first public issue: an issue cannot be taken back
+# when its ledger line then fails to land. A caller that owns the commit ran its own check.
+if [[ "$DRY" -ne 1 && "${GOVERN_EXTERNALIZE_NO_COMMIT:-0}" != "1" ]]; then
+  govern::publish_guard "$(dirname "$TICKETS_FILE")" || exit $?
+fi
 if [[ "${GOVERN_BOOKKEEP_LOCK_HELD:-0}" != "1" ]]; then
   govern::lock_acquire "$BK_LOCK" 60 300 \
     || govern::die "externalize-low-tickets: bookkeep lock $BK_LOCK busy >60s ($(govern::lock_holder_desc "$BK_LOCK")); refusing to edit the queue without it. Re-run once the holder finishes."
@@ -150,28 +159,24 @@ if [[ "${GOVERN_BOOKKEEP_LOCK_HELD:-0}" != "1" ]]; then
   fi
 fi
 
-# ── shared: commit queue edits to main (CAS-with-retry, mirrors land-resolution.sh). A no-op in DRY mode,
-# and — when invoked from escalations-apply-answers.sh (GOVERN_EXTERNALIZE_NO_COMMIT=1) — deferred so
-# that caller's own step-5 commit publishes the queue edits atomically with the escalation resolution.
+# ── shared: publish the queue edits. A no-op in DRY mode, and when invoked from
+# escalations-apply-answers.sh (GOVERN_EXTERNALIZE_NO_COMMIT=1), whose own commit publishes them with
+# the escalation resolution. A failure is said here and kept in PUBLISH_RC, which becomes the script's
+# exit code: 10 committed but not pushed, 18 not on main, 19 git refused the commit.
 commit_queue() { # <commit-subject> <file> [file...]
-  local subj="$1"; shift
+  local subj="$1" commit_dir; shift
   [[ "$DRY" -eq 1 ]] && return 0
   [[ "${GOVERN_EXTERNALIZE_NO_COMMIT:-0}" == "1" ]] && return 0
-  local commit_dir
   commit_dir="$(cd "$(dirname "$TICKETS_FILE")" 2>/dev/null && pwd || true)"
   [[ -n "$commit_dir" ]] || return 0
-  git -C "$commit_dir" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  ( cd "$commit_dir"
-    git add -- "$@" 2>/dev/null || true
-    if ! git diff --cached --quiet -- "$@" 2>/dev/null; then
-      git commit -q -m "$subj" -- "$@" || exit 0
-      if [[ "${GOVERN_NO_PUSH:-0}" != "1" ]] && git remote get-url origin >/dev/null 2>&1; then
-        for _a in 1 2 3 4 5; do
-          git push origin HEAD:main >/dev/null 2>&1 && break
-          git pull --rebase origin main >/dev/null 2>&1 || { git rebase --abort >/dev/null 2>&1 || true; break; }
-        done
-      fi
-    fi )
+  PUBLISH_RC=0
+  govern::publish_main "$commit_dir" "$subj" "$@" || PUBLISH_RC=$?
+  case "$PUBLISH_RC" in
+    0|10) : ;;
+    *) printf '[govern ERROR] externalize-low-tickets: the queue edits are in the tree but NOT committed: %s. Fix the cause above and commit them. Until then every queue writer that finds queue/tickets.md changed refuses with exit 12.%s\n' "$*" \
+         "$([[ "$OP" == "approve" ]] && printf ' Do not restore these files: they record issues that are already public.' || true)" >&2 ;;
+  esac
+  return 0
 }
 
 # ── shared: ensure the review queue has a header before the first block is appended.
@@ -259,6 +264,8 @@ do_stage() {
   done
   [[ "$moved" -gt 0 && "$DRY" -ne 1 ]] && \
     commit_queue "chore(govern): stage $moved Low ${GOVERN_EXTERNALIZE_SUBREPO:-oss} ticket(s) for externalization review" "$TICKETS_FILE" "$EXTERNALIZE_REVIEW_FILE"
+  # Not committed: asking about tickets whose move never landed would only add to the mess.
+  case "$PUBLISH_RC" in 0|10) : ;; *) return 0 ;; esac
 
   # Questionnaire — over the FULL staged set (new + any left from prior runs), not just this run's moves.
   local staged=() sn
@@ -373,7 +380,7 @@ do_approve() {
     commit_queue "chore(govern): externalize $filed approved Low $repo ticket(s) to public issues" "$EXTERNALIZE_REVIEW_FILE" "$EXTERNALIZED_FILE"
   govern::log "externalization approve: filed=$filed (labels-rejected=$label_rejected) healed=$healed skipped=$skipped failed=$failed (repo=$repo, dry=$DRY)"
   [[ "$label_rejected" -gt 0 ]] && govern::log "externalization approve: NOTE $label_rejected issue(s) filed UNLABELED this run — grant the governor's gh account ≥ Triage on $repo so auto-labels stick."
-  [[ "$failed" -eq 0 ]] || return 1
+  [[ "$failed" -eq 0 || "$PUBLISH_RC" -ne 0 ]] || return 1
   return 0
 }
 
@@ -416,3 +423,4 @@ case "$OP" in
   approve)   do_approve ;;
   move-back) do_move_back "$MOVEBACK_IDS" ;;
 esac
+exit "$PUBLISH_RC"

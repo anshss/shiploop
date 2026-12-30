@@ -7,9 +7,10 @@
 # a gate another path enforces. Every gate below reuses the existing implementation verbatim,
 # never reimplemented.
 #
-# Usage:  pre-dispatch-check.sh <N>
-#         pre-dispatch-check.sh <N>[,<N>...] [<N>[,<N>...] ...]     (a PLAN: comma = one worker,
+# Usage:  pre-dispatch-check.sh [--again] <N>
+#         pre-dispatch-check.sh [--again] <N>[,<N>...] [<N>[,<N>...] ...]     (a PLAN: comma = one worker,
 #                                                                     space = parallel workers)
+# --again (anywhere on the line) dispatches a ticket whose worker is still active, see gate 5.
 # A single bare `<N>` keeps the single-ticket output: one verdict line, nothing
 # else. Two or more arguments, OR a single argument containing a comma, is a PLAN: every gate below
 # still runs once per named ticket exactly as it always has (a `skip`/`refuse`'d member just drops
@@ -52,12 +53,19 @@
 #                                 block whose PR is already MERGED on origin skips as
 #                                 bookkeeping-only instead of re-implementing merged work.
 #   4. depends-on gate           (govern::ticket_deps) every **Depends on:** #K landed?
-#   5. failure-streak breaker    (GOVERN_MAX_TICKET_FAILS default 2) an item that failed /
+#   5. live worker              (govern::ticket_worker_live) a worker on this ticket wrote its
+#                                 transcript in the last 45 minutes and has not reported: skip,
+#                                 unless --again. Unreadable transcripts proceed; a dispatch under
+#                                 10 minutes old with no transcript yet is a stderr note
+#   5b. failure-streak breaker    (GOVERN_MAX_TICKET_FAILS default 2) an item that failed /
 #                                 timed out / blew its budget on the last N attempts is escalated
-#                                 as a systemic blocker instead of burning another worker
+#                                 as a systemic blocker instead of burning another worker. A saved
+#                                 report that is not "resolved" is put on the ledger first, by
+#                                 resolve-ticket.sh, so an attempt nobody resolved still counts
 #   6. proposed-solution gate    (govern::ticket_proposal) refuses a ticket with no **Proposed
 #                                 solution:**; the advisor must decide what the change is before
-#                                 dispatching a worker on it. Ships ON, GOVERN_PROPOSAL_GATE=0 is
+#                                 dispatching a worker on it. A number with no block in the queue
+#                                 is refused before gate 3, by that name. Ships ON, GOVERN_PROPOSAL_GATE=0 is
 #                                 the kill switch. THIS GATE APPLIES ONLY TO A NUMBERED-TICKET
 #                                 WORKER DISPATCH (this script's input is a ticket number or a plan
 #                                 of them): it is never in the path of an advisor's own read-only
@@ -69,6 +77,8 @@
 #   8. preserved-worktree note   a registered worktree named t<N> or t<N>-<slug> still on disk,
 #                                 stderr only, never a verdict; worktree/new.sh --adopt is what
 #                                 acts on it
+#   8b. no-remote note          a sub-repo the ticket touches has no git remote, so a worker cannot
+#                                 open a PR there: stderr only, never a verdict
 #   9. workspace gate            wsp_pre_dispatch_gate <N>, when workspace.sh defines it: exit 0
 #                                 proceed, 1 skip and 2 refuse with the reason on stdout, anything
 #                                 else proceeds with its stderr printed as information
@@ -87,13 +97,37 @@ if [[ "${GOVERN_PRE_DISPATCH_CHECK:-1}" == "0" ]]; then
   exit 0
 fi
 
-[[ "$#" -ge 1 ]] || govern::die "usage: pre-dispatch-check.sh <N>[,<N>...] [<N>[,<N>...] ...]"
+PDC_AGAIN=0
+PDC_ARGS=()
+for _a in "$@"; do
+  if [[ "$_a" == "--again" ]]; then PDC_AGAIN=1; else PDC_ARGS+=("$_a"); fi
+done
+[[ "${#PDC_ARGS[@]}" -ge 1 ]] || govern::die "usage: pre-dispatch-check.sh [--again] <N>[,<N>...] [<N>[,<N>...] ...]"
+set -- "${PDC_ARGS[@]}"
 
 # A run that only REPORTS (GOVERN_PDC_NO_RECORD=1, which the spawn hook sets) never bumps the
 # NA-skip counter or files an escalation: the verdict was already recorded by the run that cut the
 # packet, and a hook recomputing it on every spawn would count one verdict many times.
 pdc_records_state() {
   [[ "${GOVERN_MODE:-live}" == "live" && "${GOVERN_PDC_NO_RECORD:-0}" != "1" ]]
+}
+
+# The sub-repos a ticket touches that are git checkouts with no remote. A ticket that names no path
+# in a known sub-repo is judged by the only sub-repo there is, else by none.
+pdc_repos_without_remote() { # <N> -> "name<TAB>dir" lines
+  local p r d named=" "
+  while IFS= read -r p; do
+    for r in ${REPOS[@]+"${REPOS[@]}"}; do
+      if [[ "$p" == "$r"/* && "$named" != *" $r "* ]]; then named="$named$r "; fi
+    done
+  done < <(govern::ticket_paths "$1" "$TICKETS_FILE" 2>/dev/null || true)
+  if [[ "$named" == " " && "${#REPOS[@]}" -eq 1 ]]; then named=" ${REPOS[0]} "; fi
+  for r in $named; do
+    d="$(govern::repo_localdir "$r" 2>/dev/null || true)"
+    [[ -n "$d" && -e "$d/.git" ]] || continue
+    if [[ -z "$(git -C "$d" remote 2>/dev/null || echo unknown)" ]]; then printf '%s\t%s\n' "$r" "$d"; fi
+  done
+  return 0
 }
 
 # ── every existing gate, for exactly ONE ticket. Prints the verdict; RETURNS (never exits) so a
@@ -155,6 +189,17 @@ pdc_gate_one() {
     done < <(govern::tickets_already_issues "$TICKETS_FILE" 2>/dev/null || true)
   fi
 
+  # A number the queue does not hold is named as such, before the gates that would explain it as a
+  # merged PR, a failure streak or a missing proposal. A copy of the queue that is behind the main
+  # checkout's is not "missing": gate 6 says stale.
+  if [[ "${GOVERN_PROPOSAL_GATE:-1}" != "0" ]] && ! govern::ticket_exists "$N" "$TICKETS_FILE"; then
+    local _main_tf; _main_tf="$(govern::_main_checkout_tickets_file "$TICKETS_FILE")"
+    if [[ -z "$_main_tf" ]] || ! govern::ticket_exists "$N" "$_main_tf"; then
+      echo "refuse: no ticket #$N in queue/tickets.md"
+      return 0
+    fi
+  fi
+
   # ── 3. cross-driver re-verify: still on origin/main? ───────────────────────────────────────
   # The ONLY hard skip signal is the block's ABSENCE from origin/main by exact heading anchor
   # (govern::ticket_present_on_origin). Absence alone used to bare-skip as "resolved+pushed by a
@@ -197,11 +242,29 @@ pdc_gate_one() {
     return 0
   fi
 
-  # ── 5. failure-streak breaker ─────────────────────────────────────────────────────────────
+  # ── 5. one live worker per ticket ─────────────────────────────────────────────────────────
+  # The same reading govern::ticket_worker_live gives, plus its "starting" case.
+  local _wk _wk_state _wk_min _wk_tree
+  _wk="$(govern::_ticket_worker_state "$N" 2>/dev/null || true)"
+  read -r _wk_state _wk_min _wk_tree <<<"$_wk"
+  if [[ "$_wk_state" == "live" && "$PDC_AGAIN" != "1" ]]; then
+    echo "skip: a worker on #$N was active $_wk_min min ago in $_wk_tree; pass --again to dispatch anyway"
+    return 0
+  elif [[ "$_wk_state" == "live" ]]; then
+    echo "note: a worker on #$N was active $_wk_min min ago in $_wk_tree; dispatching anyway (--again)" >&2
+  elif [[ "$_wk_state" == "starting" ]]; then
+    echo "note: #$N was dispatched $_wk_min min ago in $_wk_tree and no worker transcript exists yet; check that nobody is about to start one" >&2
+  fi
+
+  # A failed attempt nobody resolved is still only a saved report: put it on the ledger, which the
+  # streak below reads.
+  if pdc_records_state; then govern::book_unresolved_report "$N" "$DIR"; fi
+
+  # ── 5b. failure-streak breaker ─────────────────────────────────────────────────────────────
   # Trailing CONSECUTIVE failed / timeout / budget-exceeded / early-abort outcomes for THIS ticket
   # across the cross-run history (a resolved or parked outcome resets the streak). Its data source,
-  # governor/ticket-history.jsonl, is written on every resolve (resolve-ticket.sh's
-  # rt_record_history), so this is a MOVE of default-ON behaviour, not a new mechanism: an item that
+  # governor/ticket-history.jsonl, is written by resolve-ticket.sh for every report, landed or not
+  # (rt_record_history), so this is a MOVE of default-ON behaviour, not a new mechanism: an item that
   # fails cleanly every attempt (worker converges, opens a PR, CI never passes, or the item is
   # mis-scoped) trips no live in-run doom signal but does trip this one. Without it such an item burns a fresh worker on
   # every future dispatch, forever, with no operator-facing signal.
@@ -225,10 +288,10 @@ pdc_gate_one() {
       govern::file_open_escalation "$N" \
         "systemic blocker: ${_cf} consecutive failed dispatches" \
         "systemic blocker: failed ${_cf} consecutive dispatches. Needs operator / root-cause, not another auto-retry" \
-        "inspect the preserved worktree + worker.jsonl, fix the underlying blocker (or re-scope / close the ticket)" \
+        "read the saved reports (governor/reports/$N.<epoch>.json) and the preserved worktree, fix the underlying blocker (or re-scope / close the ticket). To dispatch it once more anyway: GOVERN_MAX_TICKET_FAILS=$((_cf + 1)) npm run govern:dispatch -- $N" \
         ""
     fi
-    echo "skip: #$N failed ${_cf} consecutive dispatches (GOVERN_MAX_TICKET_FAILS=${GOVERN_MAX_TICKET_FAILS:-2}): auto-escalated as a systemic blocker, not re-spawning"
+    echo "skip: #$N failed ${_cf} consecutive dispatches (GOVERN_MAX_TICKET_FAILS=${GOVERN_MAX_TICKET_FAILS:-2}): auto-escalated as a systemic blocker, not re-spawning. GOVERN_MAX_TICKET_FAILS=$((_cf + 1)) on the dispatch overrides it"
     return 0
   fi
 
@@ -277,6 +340,12 @@ pdc_gate_one() {
       echo "note: a preserved worktree for #$N exists at $_pwt_path ('$_pwt_name'), adopt it with: worktree:new -- $_pwt_name --adopt" >&2
     done < <(jq -r --arg n "$N" '.slots[] | select(.name | test("^t" + $n + "(-.*)?$")) | "\(.name)\t\(.path)"' "$_pwt_reg" 2>/dev/null || true)
   fi
+
+  local _nr_name _nr_dir
+  while IFS=$'\t' read -r _nr_name _nr_dir; do
+    [[ -n "$_nr_name" ]] || continue
+    echo "note: $_nr_name has no git remote, so a worker cannot open a PR for #$N until it has one (git -C $_nr_dir remote add origin <url>)" >&2
+  done < <(pdc_repos_without_remote "$N")
 
   # ── 9. the workspace's own gate ───────────────────────────────────────────────────────────────
   # The one slot a workspace has for a dispatch condition of its own: wsp_pre_dispatch_gate in

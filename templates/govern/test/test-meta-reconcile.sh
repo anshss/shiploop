@@ -97,4 +97,12 @@ assert_eq "$RC" "0" "G GOVERN_NO_PUSH=1: skips reconcile (exit 0)"
 assert_contains "$OUT" "GOVERN_NO_PUSH=1" "G: logged the no-push skip"
 assert_eq "$(converged "$LG")" "0/1" "G: local stays 1 ahead (no push happened)"
 
+# ── H. on another branch: nothing is reconciled, and the exit code says so ──
+LH="$(setup "$ROOT/h")"; ( cd "$LH"; git checkout -q -b feature ); local_commit "$LH" "unmerged-work"
+omh="$(git -C "$ROOT/h/origin.git" rev-parse main)"
+run "$LH"
+assert_eq "$RC" "18" "H on a branch: exit 18"
+assert_contains "$OUT" "on branch 'feature'" "H: names the branch"
+assert_eq "$(git -C "$ROOT/h/origin.git" rev-parse main)" "$omh" "H: origin/main did not move"
+
 assert_done

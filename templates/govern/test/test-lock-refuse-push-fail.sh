@@ -106,4 +106,11 @@ assert_eq "$rc" "10" "3. ticket-set exits 10 when every push is rejected"
 assert_contains "$out" "UNPUBLISHED" "3. ...saying the edit is unpublished"
 assert_contains "$(git -C "$T2" log -1 --format=%s)" "set Where on #$n3" "3. ...with the edit committed on local main"
 
+# The next write that origin accepts publishes the commits left behind.
+rm "$T2/origin.git/hooks/pre-receive"
+printf 'edited where\n' | GOVERN_WS_ROOT="$T2" GOVERN_NO_PUSH=0 bash "$TS" "$n3" Where >/dev/null 2>&1; rc=$?
+assert_eq "$rc" "0" "3. setting the same value once origin accepts again: 0"
+assert_contains "$(git -C "$T2/origin.git" show main:queue/tickets.md)" "a filing origin rejects" "3. ...and origin/main now carries the stranded filing"
+assert_eq "$(git -C "$T2" rev-parse HEAD)" "$(git -C "$T2/origin.git" rev-parse main)" "3. ...nothing left unpushed"
+
 assert_done
