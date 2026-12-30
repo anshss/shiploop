@@ -663,7 +663,9 @@ beside_preflight() {
   PRE_STATUS="$(git status --porcelain 2>/dev/null || true)"
 
   printf 'beside_dir=%s\n' "$BESIDE_DIR"
-  printf 'worktree_base=%s\n' "$BESIDE_DIR/.wt"
+  local wt_base="$BESIDE_DIR/.wt"
+  [ -z "${SHIPLOOP_WORKTREE_HOME:-}" ] || wt_base="${SHIPLOOP_WORKTREE_HOME%/}/$(basename "$BESIDE_DIR").wt"
+  printf 'worktree_base=%s\n' "$wt_base"
   info "beside preflight OK: the workspace will be $BESIDE_DIR, with $NAME linked to $WORKSPACE_DIR"
 }
 

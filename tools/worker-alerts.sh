@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # shiploop stuck-worker check: one pass over the running subagents of THIS session, printing one
-# `<dedupe-key><TAB><message>` line per newly stuck subagent. tools/fleet-monitor.sh calls it on
-# every poll and turns each line into a notification in the advisor's session.
+# `<dedupe-key><TAB><message><TAB><short name>` line per newly stuck subagent. tools/fleet-monitor.sh
+# calls it on every poll and turns each line into a notification in the advisor's session, or, past
+# its rate limit, lists the short names together in one. A line printed here counts as sent (its
+# episode is marked), so the caller has to deliver every one.
 #
 # Why this is an alert to the advisor and not a cap on the worker. A subagent runs inside the
 # advisor's session: the advisor can stop it (TaskStop), steer it (SendMessage) or leave it alone at
@@ -266,8 +268,8 @@ index_of() { # <id> -> index or empty
   return 0
 }
 
-alert() { # <key> <message>
-  printf '%s\t%s\n' "$1" "$2"
+alert() { # <key> <message> <short name>
+  printf '%s\t%s\t%s\n' "$1" "$2" "$3"
   return 0
 }
 
@@ -291,7 +293,7 @@ while [[ "$i" -lt "${#IDS[@]}" ]]; do
     if [[ "$sig" != "$fired_rep" ]]; then
       fired_rep="$sig"
       printf '%s\n' "$fired_mtime$US$fired_rep" > "$STATE/e/$id"
-      alert "stuck-repeat-$id-$sig" "shiploop fleet: subagent \"$desc\" ($id) keeps failing: its last $REPEAT_N tool calls were the same Bash command, each with an error ($rep_short). You can SendMessage it, TaskStop it, or leave it."
+      alert "stuck-repeat-$id-$sig" "shiploop fleet: subagent \"$desc\" ($id) keeps failing: its last $REPEAT_N tool calls were the same Bash command, each with an error ($rep_short). You can SendMessage it, TaskStop it, or leave it." "\"$desc\" ($id) repeating a failure"
     fi
   elif [[ -n "$fired_rep" ]]; then
     fired_rep=""
@@ -332,13 +334,13 @@ while [[ "$i" -lt "${#IDS[@]}" ]]; do
     esac
     if [[ "$elapsed" -gt $(( limit + GRACE_S )) ]]; then
       printf '%s\n' "$mtime$US$fired_rep" > "$STATE/e/$id"
-      alert "stuck-silent-$id-$mtime" "shiploop fleet: subagent \"$desc\" ($id) looks stuck: ${elapsed}s $what (plus ${GRACE_S}s grace). You can SendMessage it, TaskStop it, or leave it."
+      alert "stuck-silent-$id-$mtime" "shiploop fleet: subagent \"$desc\" ($id) looks stuck: ${elapsed}s $what (plus ${GRACE_S}s grace). You can SendMessage it, TaskStop it, or leave it." "\"$desc\" ($id) silent"
     fi
   else
     elapsed=$(( NOW - mtime ))
     if [[ "$elapsed" -gt "$SILENCE_S" ]]; then
       printf '%s\n' "$mtime$US$fired_rep" > "$STATE/e/$id"
-      alert "stuck-silent-$id-$mtime" "shiploop fleet: subagent \"$desc\" ($id) looks stuck: it has written nothing for ${elapsed}s outside any tool call. You can SendMessage it, TaskStop it, or leave it."
+      alert "stuck-silent-$id-$mtime" "shiploop fleet: subagent \"$desc\" ($id) looks stuck: it has written nothing for ${elapsed}s outside any tool call. You can SendMessage it, TaskStop it, or leave it." "\"$desc\" ($id) silent"
     fi
   fi
 done

@@ -131,28 +131,36 @@ free_port() {
   fi
 }
 
-for repo in "${REPOS[@]}"; do
+for repo in ${REPOS[@]+"${REPOS[@]}"}; do
   [[ ",$SCOPE," == *",$repo,"* ]] || continue
   cmd="$(wsp_repo_cmd "$repo")"
-  port=$(wsp_repo_port "$repo" "$SLOT")
+  port=$(wsp_repo_port "$repo" "$SLOT" 2>/dev/null)
+  # The configured value itself: a base that is not a number yields an empty port, which must not
+  # read as "no port configured".
+  base_port=""
+  if idx="$(wsp_repo_index "$repo")"; then base_port="${REPO_PORTS[$idx]:-}"; fi
   # Export the repo's port under its own variable name (wsp_repo_portvar) BEFORE running its dev
-  # command: a dev command that interpolates its port var (e.g. `${MYREPO_PORT} --port`) evaluated
-  # an ALWAYS-EMPTY variable before this, because nothing exported it into the environment — a
-  # refusal-that-exits-0, and worse when the command's own fallback silently binds a default port
-  # instead of the slot's advertised one, so every caller pointed at the slot gets
-  # connection-refused. A non-resolvable port refuses loudly (skip the repo) rather than exporting
-  # an empty or garbage value.
+  # command, so a command that interpolates it (e.g. `--port ${MYREPO_PORT}`) gets the slot's port
+  # and never silently binds its own default. No port configured: the repo starts with no port
+  # variable. A value that is set and is not a number skips the repo.
   portvar="$(wsp_repo_portvar "$repo")"
-  if [ -n "$portvar" ]; then
-    if ! [[ "$port" =~ ^[0-9]+$ ]]; then
-      echo "[dev] refusing to boot $repo: could not resolve a numeric port for \$$portvar (got '$port') — skipping" >&2
-      continue
-    fi
-    export "$portvar=$port"
+  if [ -z "$port" ] && [ -z "$base_port" ]; then
+    echo "[dev] $repo: no port configured, starting it without ${portvar:+\$}${portvar:-a port variable}"
+  elif ! [[ "$port" =~ ^[0-9]+$ ]]; then
+    echo "[dev] refusing to boot $repo: its port is not a number (got '${port:-$base_port}'), skipping" >&2
+    continue
+  else
+    [ -z "$portvar" ] || export "$portvar=$port"
+    free_port "$port"
   fi
-  free_port "$port"
   run_one "$repo" "$cmd"
 done
+
+if [ "${#pids[@]}" -eq 0 ]; then
+  echo "[dev] no repo started" >&2
+  rm -rf "$RC_DIR"
+  exit 1
+fi
 
 echo ""
 echo "logs → $LOGS/<repo>.log"

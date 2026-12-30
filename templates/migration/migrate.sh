@@ -166,12 +166,14 @@ closest() {
   printf '%s\t+%s -%s' "$label" "$adds" "$dels"
 }
 
-# park <installed> <rel>: plan to move an edited copy to the pending dir.
+# park <installed> <rel>: plan to move an edited copy to the pending dir. Returns 1 when the copy
+# cannot be parked (a different file already sits there): it stays where it is, so nothing that
+# would replace or drop it may be planned.
 plan_park() {
   local inst="$1" rel="$2" dest="$PENDING/$2"
   if [ -e "$dest" ] && ! cmp -s "$inst" "$dest"; then
     P_CONFLICT="$P_CONFLICT$inst"$'\t'"$rel"$'\n'
-    return 0
+    return 1
   fi
   if [ "$MODE" = check ]; then P_PARK="$P_PARK$inst"$'\t'"$rel"$'\n'; return 0; fi
   P_PARK="$P_PARK$inst"$'\t'"$rel"$'\t'"$(closest "$inst" "$rel" "$inst")"$'\n'
@@ -205,8 +207,9 @@ while IFS= read -r inst; do
     h="$(sha "$inst")"
     # An older release plans nothing: /shiploop:update's config-merge refreshes it every run.
     released_resolver "$h" && continue
-    plan_park "$inst" lib/hub-resolve.sh
-    P_BOOT="refresh scripts/lib/hub-resolve.sh to the plugin's copy (the resolver every npm script and git hook runs through)"
+    if plan_park "$inst" lib/hub-resolve.sh; then
+      P_BOOT="refresh scripts/lib/hub-resolve.sh to the plugin's copy (the resolver every npm script and git hook runs through)"
+    fi
     continue
   fi
   case "$inst" in
@@ -216,8 +219,7 @@ while IFS= read -r inst; do
       h="$(sha "$inst")"
       if shipped "$h" "$rel"; then
         P_STUB="$P_STUB$base"$'\t'"replaces an unedited shipped copy"$'\n'
-      else
-        plan_park "$inst" "$rel"
+      elif plan_park "$inst" "$rel"; then
         P_STUB="$P_STUB$base"$'\t'"replaces an edited copy (parked)"$'\n'
       fi
       continue ;;
@@ -225,9 +227,9 @@ while IFS= read -r inst; do
   if [ -z "$rel" ]; then P_OWNED="$P_OWNED$inst"$'\n'; continue; fi
   h="$(sha "$inst")"
   if retired "$inst"; then
-    if shipped "$h" "$inst"; then P_DELETE="$P_DELETE$inst"$'\n'; else plan_park "$inst" "$rel"; fi
+    if shipped "$h" "$inst"; then P_DELETE="$P_DELETE$inst"$'\n'; else plan_park "$inst" "$rel" || true; fi
   elif [ -f "$T/$rel" ] || known_key "$rel"; then
-    if shipped "$h" "$rel"; then P_DELETE="$P_DELETE$inst"$'\n'; else plan_park "$inst" "$rel"; fi
+    if shipped "$h" "$rel"; then P_DELETE="$P_DELETE$inst"$'\n'; else plan_park "$inst" "$rel" || true; fi
   else
     P_OWNED="$P_OWNED$inst"$'\n'
   fi
@@ -237,8 +239,9 @@ for hk in $STUBS; do
 done
 [ -f scripts/lib/hub-resolve.sh ] || P_BOOT="write scripts/lib/hub-resolve.sh (the resolver every npm script and git hook runs through)"
 
-# Every installed path that is gone once the plan runs.
-GONE="$P_DELETE$(printf '%s' "$P_PARK" | cut -f1)"$'\n'"$(printf '%s' "$P_CONFLICT" | cut -f1)"
+# Every installed path that is gone once the plan runs, and every one that stays in conflict.
+GONE="$P_DELETE$(printf '%s' "$P_PARK" | cut -f1)"$'\n'
+STAYS="$(printf '%s' "$P_CONFLICT" | cut -f1)"$'\n'
 # goes_away <installed>: absent now, or deleted or parked by this plan.
 goes_away() { [ ! -e "$1" ] || in_list "$1" "$GONE"; }
 
@@ -255,7 +258,9 @@ if [ -f package.json ] && jq -e . package.json >/dev/null 2>&1; then
         rest="${val#bash }"; path="${rest%% *}"
         args=""; [ "$path" = "$rest" ] || args=" ${rest#* }"
         r="$(rel_of "$path")"
-        if [ -n "$r" ] && [ -f "$T/$r" ] && [ "$path" != scripts/lib/hub-resolve.sh ]; then
+        # A script left in place by a conflict keeps its key, so the key still runs the local copy.
+        if in_list "$path" "$STAYS"; then :
+        elif [ -n "$r" ] && [ -f "$T/$r" ] && [ "$path" != scripts/lib/hub-resolve.sh ]; then
           new="bash scripts/lib/hub-resolve.sh --run $r$args"
         elif [ -n "$r" ] && { retired "$path" || known_key "$path" || known_key "$r"; } && goes_away "$path"; then
           new=""
@@ -279,7 +284,7 @@ for sf in .claude/settings.json .claude/settings.local.json; do
     fi
   done < <(jq -r --arg re "$HOOK_RE" '
     (.hooks // {}) | select(type == "object") | to_entries[] | .key as $ev
-    | (.value | if type == "array" then .[] else empty end) | (.matcher // "" | tostring) as $m
+    | (.value | if type == "array" then .[] else empty end) | (.matcher // "" | tostring | if . == "" then "-" else . end) as $m
     | (.hooks // [] | if type == "array" then .[] else empty end)
     | (.command? // "") as $c
     | [(if ($c | test($re)) then "ours" else "theirs" end), $ev, $m, $c] | @tsv' "$sf")

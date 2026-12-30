@@ -113,4 +113,35 @@ assert_eq "$lagged2" "lagged" \
 assert_eq "$m2" "no" "6. ...and the pre-1.20.7 bug shows: no pending-sync marker is written"
 rm -rf "$S2"
 
+# ── A refused branch delete is reported, a repo with no remote is skipped, a failed fetch exits 1 ──
+printf 'REPOS=(alpha)\n' >> "$S/scripts/lib/workspace.sh"
+( cd "$S/alpha" && git checkout -q main && git checkout -q -b gone-branch && git push -q -u origin gone-branch 2>/dev/null \
+  && git checkout -q main && git push -q origin --delete gone-branch 2>/dev/null )
+# A branch checked out in another worktree is one git refuses to delete.
+git -C "$S/alpha" worktree add -q "$S/held" gone-branch
+out="$(run_sync A=1)"; rc=$?
+assert_not_contains "$out" "deleted merged branch gone-branch" "a refused delete is not reported as done"
+assert_contains "$out" "could not delete merged branch gone-branch" "...git's refusal is reported"
+assert_eq "$rc" "0" "...and the run still succeeds"
+git -C "$S/alpha" worktree remove --force "$S/held"
+
+git init -q -b main "$S/local-only"
+git init -q -b main "$S/broken"; git -C "$S/broken" remote add origin "$S/nowhere.git"
+printf 'REPOS=(local-only broken alpha)\n' >> "$S/scripts/lib/workspace.sh"
+lag
+out="$(run_sync A=1)"; rc=$?
+assert_contains "$out" "no origin remote" "a repo with no remote is skipped with a note"
+assert_eq "$rc" "1" "a failed fetch exits 1"
+assert_eq "$(state)" "synced" "...after the other repos were synced"
+printf 'REPOS=(local-only)\n' >> "$S/scripts/lib/workspace.sh"
+out="$(run_sync A=1)"; rc=$?
+assert_eq "$rc" "0" "a repo with no remote alone is not a failure"
+
+printf 'REPOS=(alpha)\n' >> "$S/scripts/lib/workspace.sh"
+git init -q -b main "$S"; git -C "$S" remote add origin "$S/nowhere.git"
+printf '*\n' > "$S/.git/info/exclude"
+out="$(run_sync A=1)"; rc=$?
+assert_contains "$out" "root fetch failed" "a failed fetch of the workspace root is reported"
+assert_eq "$rc" "1" "...and counts"
+
 assert_done

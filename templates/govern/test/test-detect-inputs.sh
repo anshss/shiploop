@@ -107,4 +107,14 @@ assert_contains "$out" "workspace_name=app" "4. one repo: the workspace is named
 out="$(run_detect --repo-dir "$W4/app")"
 assert_eq "$out" $'dev=pnpm dev\ntest=pnpm test\nrun=pnpm start\nport=5173' "4. --repo-dir prints one repo's commands and port"
 
+# ── SHIPLOOP_WORKTREE_HOME moves the default worktree base ──
+echo "── worktree home ──" >&2
+HW="$(mktemp -d)"; HW="$(cd "$HW" && pwd -P)"
+mk_npm_repo "$HW/myws/web" "" "next dev" ""
+out="$(SHIPLOOP_WORKTREE_HOME="$HW/trees/" /bin/bash "$DETECT" --workspace-dir "$HW/myws" --mode fresh)"
+assert_contains "$out" "worktree_base=$HW/trees/myws.wt" "the base is <home>/<workspace folder>.wt"
+out="$(env -u SHIPLOOP_WORKTREE_HOME /bin/bash "$DETECT" --workspace-dir "$HW/myws" --mode fresh)"
+assert_contains "$out" "worktree_base=$HW/myws/.wt" "unset keeps .wt/"
+rm -rf "$HW"
+
 assert_done

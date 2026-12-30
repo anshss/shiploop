@@ -17,6 +17,9 @@
 # Self-contained: no assert.sh. Exit 77 = SKIP (missing python3, or the hook itself
 # not found beside this test -- both real preconditions, not doctrine).
 set -uo pipefail
+# A run started through a workspace's npm script inherits these from the plugin runner, and the
+# hook would then read that workspace's queue instead of the fake one built below.
+unset GOVERN_WS_ROOT META_ROOT SHIPLOOP_PLUGIN_ROOT
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$DIR/router-posture-reminder.sh"
 [ -f "$HOOK" ] || { echo "SKIP: router-posture-reminder.sh not found beside this test"; exit 77; }
