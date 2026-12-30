@@ -669,6 +669,23 @@ if [ -n "$_stale" ]; then
   info "the plugin serves those files: reach one through scripts/lib/hub-resolve.sh (--run <path> to run a script, or source it the way CONFIGURATION.md shows: export GOVERN_WS_ROOT, source hub-resolve.sh, export SHIPLOOP_PLUGIN_ROOT, then source \"\$(shiploop_resolve \"\$ROOT\" <path>)\")"
 fi
 
+# ── Hook errors ──
+# The hook runner (lib/hub-resolve.sh) logs every hook that crashed: time, hook, code, last stderr
+# line. Count the last week and show the newest.
+if [ -s "$ROOT/governor/hook-errors.log" ]; then
+  section "hook errors"
+  _he_log="$ROOT/governor/hook-errors.log"
+  # BSD date takes -v, GNU date takes -d.
+  _he_cut="$(date -u -v-7d +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+  _he_n="$(LC_ALL=C awk -F '\t' -v cut="$_he_cut" '$1 >= cut { n++ } END { print n + 0 }' "$_he_log")"
+  _he_new="$(LC_ALL=C awk -F '\t' 'NF >= 3 { t = $1; h = $2; c = $3; m = $4 } END { if (t != "") print t " " h " exit " c (m == "" ? "" : ": " m) }' "$_he_log")"
+  if [ "$_he_n" -gt 0 ]; then
+    warn "$_he_n hook error(s) in the last 7 days (governor/hook-errors.log); newest: $_he_new"
+  else
+    ok "no hook errors in the last 7 days (newest: $_he_new)"
+  fi
+fi
+
 # ── Summary ──
 echo ""
 echo "── summary ──"

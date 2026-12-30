@@ -30,6 +30,11 @@
 # caller has sourced workspace.sh or exported it), the skills-directory link, then the plugin cache.
 # The plugin root is found at run time on every call, never frozen at setup, so a plugin update or
 # a moved checkout takes effect on the next call. Callers degrade soft when nothing resolves.
+#
+# A --hook target that exits non-zero (other than 2, Claude Code's blocking code), or a runner that
+# is signalled while it runs, adds one line to <workspace>/governor/hook-errors.log: time, hook,
+# exit code and the last stderr line, tab separated, 200 lines at most. `npm run doctor` reports
+# them. A hard kill at the hook timeout leaves the runner no chance to write, so it is not logged.
 
 # _hub_installed_paths: the install paths Claude Code records for every installed shiploop plugin,
 # one per line, from <plugins root>/installed_plugins.json. Prints nothing when there is none.
@@ -96,21 +101,46 @@ _hub_link_children() {
   return 0
 }
 
+# _hub_overlay_prune <tmp-root> <uid>: remove this user's overlay folders unused for a day, each
+# with the link that publishes it.
+_hub_overlay_prune() {
+  local d link
+  for d in "$1/shiploop-overlay-$2-"*.*; do
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    [ -n "$(find "$d" -maxdepth 0 -mmin +1440 2>/dev/null)" ] || continue
+    link="${d%.*}"
+    if [ -L "$link" ] && [ "$(readlink "$link")" = "$d" ]; then rm -f "$link"; fi
+    rm -rf "$d"
+  done
+  return 0
+}
+
 # shiploop_templates_root <workspace> <plugin>: the templates tree to serve <workspace> from.
 # Without overrides that is <plugin>/templates. With any file under <workspace>/.shiploop/overrides/,
 # it is an overlay: a tree of links to <plugin>/templates with every override linked in place of
 # the plugin file it shadows, so a script's sibling lookups (`$DIR/lib/x.sh`) see the overrides too
 # and an overridden script finds the plugin's other files beside it. The overlay is built once per
-# (plugin, set of override paths) under TMPDIR; override contents are linked, so edits take effect
-# without a rebuild.
+# (plugin, set of plugin files outside test/, set of override paths) under TMPDIR; override contents
+# are linked, so edits take effect without a rebuild. The overlay folder's time stamp records its
+# last use (refreshed when over an hour old); a build removes overlays unused for a day, never a
+# younger one, since a running script may still read it.
 shiploop_templates_root() {
-  local ws="$1" plugin="$2" ov="$1/.shiploop/overrides" list key dir tmp full rel src base part
+  local ws="$1" plugin="$2" ov="$1/.shiploop/overrides" list files key uid tmproot dir tmp full rel src base part
   if [ ! -d "$ov" ]; then printf '%s\n' "$plugin/templates"; return 0; fi
   list="$(cd "$ov" && find . \( -type f -o -type l \) ! -name '.*' 2>/dev/null | LC_ALL=C sort)"
   if [ -z "$list" ]; then printf '%s\n' "$plugin/templates"; return 0; fi
-  key="$(printf '%s\n%s\n%s\n' "$plugin" "$ov" "$list" | cksum | awk '{print $1}')"
-  dir="${TMPDIR:-/tmp}"; dir="${dir%/}/shiploop-overlay-$(id -u 2>/dev/null || echo 0)-$key"
-  if [ ! -d "$dir" ]; then
+  files="$(cd "$plugin/templates" && find . -name test -prune -o \( -type f -o -type l \) -print 2>/dev/null | LC_ALL=C sort)"
+  key="$(printf '%s\n%s\n%s\n%s\n' "$plugin" "$ov" "$list" "$files" | cksum | awk '{print $1}')"
+  uid="$(id -u 2>/dev/null || echo 0)"
+  tmproot="${TMPDIR:-/tmp}"; tmproot="${tmproot%/}"
+  dir="$tmproot/shiploop-overlay-$uid-$key"
+  if [ -d "$dir" ]; then
+    # The trailing slash makes find and touch act on the folder behind the link.
+    [ -z "$(find "$dir/" -maxdepth 0 -mmin +60 2>/dev/null)" ] || touch "$dir/" 2>/dev/null || true
+  else
+    _hub_overlay_prune "$tmproot" "$uid"
+    # A link whose folder is gone would block the publish below.
+    [ ! -L "$dir" ] || rm -f "$dir"
     tmp="$dir.$$"
     rm -rf "$tmp"
     mkdir -p "$tmp" 2>/dev/null || { printf '%s\n' "$plugin/templates"; return 0; }
@@ -135,7 +165,7 @@ shiploop_templates_root() {
 $list
 EOF
     # Publish atomically: a symlink create fails when another builder got there first.
-    ln -s "$tmp" "$dir" 2>/dev/null || rm -rf "$tmp"
+    ln -sn "$tmp" "$dir" 2>/dev/null || rm -rf "$tmp"
   fi
   printf '%s\n' "$dir"
 }
@@ -148,11 +178,14 @@ shiploop_resolve() {
   local ws="$1" rel="$2" plugin
   plugin="$(shiploop_plugin_root)"
   [ -n "$plugin" ] || return 0
-  if [ -f "$ws/.shiploop/overrides/$rel" ] || [ -f "$plugin/templates/$rel" ]; then
+  if _hub_served "$ws" "$plugin" "$rel"; then
     printf '%s/%s\n' "$(shiploop_templates_root "$ws" "$plugin")" "$rel"
   fi
   return 0
 }
+
+# _hub_served <workspace> <plugin> <path>: 0 when an override or a plugin file exists for <path>.
+_hub_served() { [ -f "$1/.shiploop/overrides/$3" ] || [ -f "$2/templates/$3" ]; }
 
 # shiploop_overrides_list <workspace>: every override's path (relative to templates/), one per line,
 # sorted. The same files shiploop_templates_root links into an overlay.
@@ -173,9 +206,18 @@ shiploop_overrides_list() {
 #             local change /shiploop:push has not yet landed upstream
 # "Changed since first seen" needs a baseline, so the first time an override is seen the plugin's
 # file is copied to <workspace>/.shiploop/override-base/<path>; deleting that copy re-baselines.
+# A baseline whose override is gone is deleted (not with --dry).
 shiploop_overrides_reconcile() {
   local ws="$1" plugin="$2" dry="${3:-}" ov base rel f p b
   ov="$ws/.shiploop/overrides"; base="$ws/.shiploop/override-base"
+  if [ -d "$base" ] && [ "$dry" != "--dry" ]; then
+    while IFS= read -r rel; do
+      rel="${rel#./}"
+      [ -n "$rel" ] || continue
+      [ -e "$ov/$rel" ] || [ -L "$ov/$rel" ] || rm -f "$base/$rel"
+    done < <(cd "$base" && find . -type f 2>/dev/null)
+    find "$base" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+  fi
   [ -d "$ov" ] && [ -n "$plugin" ] || return 0
   while IFS= read -r rel; do
     [ -n "$rel" ] || continue
@@ -202,7 +244,7 @@ shiploop_overrides_reconcile() {
 # when it has none. Runs the lifecycle (identical overrides are removed) against the plugin.
 shiploop_overrides_report() {
   local ws="$1" plugin line state rel n=0 out=""
-  [ -d "$ws/.shiploop/overrides" ] || return 0
+  [ -d "$ws/.shiploop/overrides" ] || [ -d "$ws/.shiploop/override-base" ] || return 0
   plugin="$(shiploop_plugin_root)"
   [ -n "$plugin" ] || return 0
   while IFS=$'\t' read -r state rel; do
@@ -272,17 +314,59 @@ shiploop_linked_workspace() {
 # shiploop_hook_registered <workspace> <path>: 0 when a settings file Claude Code loads for this
 # workspace still registers a command for this hook's workspace copy (a workspace the migration off
 # copied hooks has not reached yet), so the plugin's hook stays silent and nothing fires twice.
+# Only hook commands count, so a permission rule naming the file does not. Without jq, or on a
+# file that is not valid JSON, any mention of the path counts.
 shiploop_hook_registered() {
-  local inst f c
+  local inst f c cmds
   inst="$(shiploop_installed_path "$2")"
   for f in "$1/.claude/settings.json" "$1/.claude/settings.local.json" \
            ${CLAUDE_PROJECT_DIR:+"$CLAUDE_PROJECT_DIR/.claude/settings.json"} \
            ${CLAUDE_PROJECT_DIR:+"$CLAUDE_PROJECT_DIR/.claude/settings.local.json"}; do
     [ -f "$f" ] || continue
     c=""; IFS= read -r -d '' c < "$f" || true
-    case "$c" in *"$inst"*) return 0 ;; esac
+    # Most files never mention the path: decide those without starting jq.
+    case "$c" in *"$inst"*) ;; *) continue ;; esac
+    command -v jq >/dev/null 2>&1 || return 0
+    cmds="$(jq -r '.hooks[]?[]?.hooks[]?.command? // empty' "$f" 2>/dev/null)" || return 0
+    case "$cmds" in *"$inst"*) return 0 ;; esac
   done
   return 1
+}
+
+# _hub_log_hook_error <workspace> <hook> <code> <stderr-file>: one line in the workspace's
+# governor/hook-errors.log, which keeps the newest 200.
+_hub_log_hook_error() {
+  local log="$1/governor/hook-errors.log" last="" n
+  mkdir -p "$1/governor" 2>/dev/null || return 0
+  [ -z "$4" ] || last="$(LC_ALL=C awk 'NF { l = $0 } END { gsub(/\t/, " ", l); print substr(l, 1, 300) }' "$4" 2>/dev/null)"
+  printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" "$3" "$last" >> "$log" 2>/dev/null || return 0
+  n="$(wc -l < "$log" 2>/dev/null)"
+  if [ "${n:-0}" -gt 200 ]; then
+    if tail -n 200 "$log" > "$log.$$" 2>/dev/null; then mv "$log.$$" "$log"; else rm -f "$log.$$"; fi
+  fi
+  return 0
+}
+
+# _hub_run_hook <workspace> <hook> <script> [args]: run a hook as a child, with this process's
+# stdin and stdout, pass its stderr on once it ends, and exit with its code, logging a crash.
+_hub_run_hook() {
+  local ws="$1" hook="$2" script="$3" errf rc sig=0
+  shift 3
+  errf="$(mktemp "${TMPDIR:-/tmp}/shiploop-hookerr.XXXXXX" 2>/dev/null)" || errf=""
+  # bash runs a trap once the foreground child returns, so the child's output is complete by then.
+  trap 'sig=1' HUP
+  trap 'sig=2' INT
+  trap 'sig=15' TERM
+  if [ -n "$errf" ]; then
+    bash "$script" "$@" 2>"$errf"; rc=$?
+    [ ! -s "$errf" ] || cat "$errf" >&2
+  else
+    bash "$script" "$@"; rc=$?
+  fi
+  if [ "$sig" != 0 ] && [ "$rc" = 0 ]; then rc=$((128 + sig)); fi
+  if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then _hub_log_hook_error "$ws" "$hook" "$rc" "$errf"; fi
+  [ -z "$errf" ] || rm -f "$errf"
+  exit "$rc"
 }
 
 # The runner. Only when executed, never when sourced.
@@ -326,8 +410,11 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   # The install profile (lib/profile.sh): resolve the workspace's profile and component switches
   # into the environment the served script inherits, and leave before a hook whose component is
   # off starts at all.
+  # The served tree is worked out once and used for both files the runner serves.
+  _troot=""
+  [ -n "$_plugin" ] && _troot="$(shiploop_templates_root "$_ws" "$_plugin")"
   _profile_lib=""
-  [ -n "$_plugin" ] && _profile_lib="$(shiploop_resolve "$_ws" lib/profile.sh)"
+  [ -n "$_plugin" ] && _hub_served "$_ws" "$_plugin" lib/profile.sh && _profile_lib="$_troot/lib/profile.sh"
   if [ -n "$_profile_lib" ] && [ -f "$_profile_lib" ]; then
     # shellcheck source=/dev/null
     . "$_profile_lib"
@@ -349,12 +436,13 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         [ -f "$_ws/$_rel" ] || exit 0
         export GOVERN_WS_ROOT="$_ws" SHIPLOOP_WS_HOOK=1
         [ -n "$_plugin" ] && export SHIPLOOP_PLUGIN_ROOT="$_plugin"
-        exec bash "$_ws/$_rel" "$@"
+        _hub_run_hook "$_ws" "$_rel" "$_ws/$_rel" "$@"
         ;;
     esac
   fi
 
-  _target="$(shiploop_resolve "$_ws" "$_rel")"
+  _target=""
+  [ -n "$_plugin" ] && _hub_served "$_ws" "$_plugin" "$_rel" && _target="$_troot/$_rel"
   if [ -z "$_target" ]; then
     # No plugin resolves (CI, a bare clone): the workspace's installed copy, while it still has one.
     _copy="$_ws/$(shiploop_installed_path "$_rel")"
@@ -368,5 +456,6 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   fi
   export GOVERN_WS_ROOT="$_ws"
   [ -n "$_plugin" ] && export SHIPLOOP_PLUGIN_ROOT="$_plugin"
+  [ "$_mode" != "--hook" ] || _hub_run_hook "$_ws" "$_rel" "$_target" "$@"
   exec bash "$_target" "$@"
 fi
