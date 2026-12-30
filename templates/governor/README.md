@@ -106,9 +106,13 @@ Backward compat: a workspace.sh predating this knob has no `GOVERN_AUTONOMY` lin
   is PR-only.
 - Hard-stops (always escalate): destructive git; prod data / destructive schema / secrets.
 - Doctrine gap → park + escalate.
-- Any needed prod migration parks with ONE message: "apply it by hand, then re-run with
-  --no-merge" (an additive migration on a `GOVERN_LOCAL_FIRST_REPOS` repo ships as code in the
-  merged PR, so it never parks).
+- Landing checks everything, then merges: every refusal that can be known up front (a red PR, a
+  needed migration, a dirty queue file, a main checkout off `main`) comes before the first merge, and
+  one refused PR holds back its siblings. Merging stops at the first failure; a re-run counts what is
+  already on main.
+- Any needed prod migration parks before any merge with ONE message: "apply it by hand, then re-run
+  with --migration-applied", `--no-merge` or not. An additive migration on a
+  `GOVERN_LOCAL_FIRST_REPOS` repo ships as code in the merged PR, so it never parks.
 
 ## Which model runs (chosen at dispatch, never escalated)
 - With no model profile the worker subagent runs `sonnet` by default (`model:` in

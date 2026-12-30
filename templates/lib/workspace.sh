@@ -181,10 +181,12 @@ export WSP_LINT_FIX_CMD="${WSP_LINT_FIX_CMD:-}"
 export WSP_PR_FOOTER="${WSP_PR_FOOTER:-on}"   # on | off
 
 # ── Post-merge gate and local sync ───────────────────────────────────────────
-# GOVERN_POST_MERGE_CMD: after resolve-ticket.sh merges a PR it runs this command in a fresh temp checkout
-# of the merged origin/main and refuses to book "landed" if it fails. Empty (default) = nothing to
-# run, the gate passes. A fresh checkout has no node_modules, so prefer a dependency-free command or
-# one that installs its own deps. GOVERN_POST_MERGE_GATE=0 is the kill switch (always pass).
+# GOVERN_POST_MERGE_CMD: before resolve-ticket.sh merges a PR it runs this command in a fresh temp
+# checkout of origin/main plus that PR, the tree the merge would produce. A failure leaves the PR open.
+# Empty (default) = nothing to run, the gate passes. A fresh checkout has no node_modules, so prefer a
+# dependency-free command or one that installs its own deps. GOVERN_POST_MERGE_GATE=0 is the kill
+# switch (always pass). GOVERN_POST_MERGE_SELECT is a path in the repo to a script that picks which
+# tests the command runs; empty (default) = the full check.
 # GOVERN_POST_MERGE_SYNC=1 additionally fast-forwards the sub-repo's local checkout after a merge
 # whose check passed, only when that checkout is on its default branch. Default 0 = never touched.
 export GOVERN_POST_MERGE_GATE="${GOVERN_POST_MERGE_GATE:-1}"
@@ -192,14 +194,15 @@ export GOVERN_POST_MERGE_CMD="${GOVERN_POST_MERGE_CMD:-}"
 export GOVERN_POST_MERGE_SYNC="${GOVERN_POST_MERGE_SYNC:-0}"
 # GOVERN_GATE_ENV_STRIP: comma-separated extra VARIABLE PREFIXES (no spaces, e.g. ACME_,STRIPE_)
 # removed from the environment the post-merge check command runs in, on top of the fixed
-# GOVERN_/WSP_ strip. The check must prove merged main, not merged main as seen through the calling
+# GOVERN_/WSP_ strip. The check must judge the merged tree, not that tree as seen through the calling
 # session's knobs, so list every prefix your own workspace knobs live under. Empty (default) = only
-# the fixed namespaces are stripped. (GOVERN_POST_MERGE_CACHE and GOVERN_POST_MERGE_CACHE_TTL are
-# read where the check runs, with their defaults, like GOVERN_QUEUE_FOREIGN_GUARD below.)
+# the fixed namespaces are stripped. (GOVERN_POST_MERGE_SELECT, GOVERN_POST_MERGE_CACHE and
+# GOVERN_POST_MERGE_CACHE_TTL (default 0, a recorded pass does not expire) are read where the check
+# runs, with their defaults, like GOVERN_QUEUE_FOREIGN_GUARD below.)
 export GOVERN_GATE_ENV_STRIP="${GOVERN_GATE_ENV_STRIP:-}"
 # Seed examples, COMMENTED on purpose: arming the gate is a per-workspace decision and convergence
 # must never append an activation here. GOVERN_POST_MERGE_CMD runs in a fresh temp checkout of the
-# merged ref (dependency-free commands only).
+# merged tree (dependency-free commands only).
 # export GOVERN_POST_MERGE_CMD="bash tools/run-suite.sh --suite-dir templates/govern/test --jobs 8"
 
 # ── Live-run probe and queue integrity ───────────────────────────────────────

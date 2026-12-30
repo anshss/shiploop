@@ -136,11 +136,10 @@ assert_eq "$rc" "1" "6. GOVERN_RESOLVE_TICKET=0 exits 1 (never a silent no-op)"
 rc="$(STUB_MERGE_RC=0 run_rt 41 "$(rpt resolved true null)")"
 assert_eq "$(landed_count)" "1" "5. a green, merged, evidenced resolve lands exactly once"
 
-# ── 5b. the post-merge gate refusing blocks the landing even though the MERGE succeeded ──────────
-# The PR is already merged when the gate runs, so the merge cannot be undone: the contract is
-# "merged but NOT booked landed" (refusal exit + no land call), never a silent land on a broken
-# merged ref. Replace the sandbox's real post-merge-check.sh with a failing stub to model the
-# check-command-failed contract (exit 7); any non-zero rc must refuse identically.
+# ── 5b. the merged-tree check refusing stops the merge itself ───────────────────────────────────
+# The check runs while the PR is still open, so a failure costs nothing: no merge, no landing. Replace
+# the sandbox's real post-merge-check.sh with a stub that fails like a failed check command (exit 7);
+# any non-zero rc must refuse identically.
 : > "$LANDED"
 cat > "$T/bin/post-merge-check.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -149,8 +148,10 @@ STUB
 chmod +x "$T/bin/post-merge-check.sh"
 out="$( cd "$T" && printf '%s' "$(rpt resolved true null)" | STUB_PM_RC=7 bash "$T/bin/resolve-ticket.sh" 41 2>&1 )"
 rc="$( cd "$T" && printf '%s' "$(rpt resolved true null)" | STUB_PM_RC=7 bash "$T/bin/resolve-ticket.sh" 41 >/dev/null 2>&1; echo $? )"
-assert_eq "$(landed_count)" "0" "5b. a failed post-merge check on a MERGED PR never books 'landed'"
-assert_contains "$out" "post-merge check FAILED" "5b. the merged-post-merge-check-failed refusal is classified on stderr"
+assert_eq "$(landed_count)" "0" "5b. a failed merged-tree check never books 'landed'"
+assert_eq "$rc" "5" "5b. ...and exits 5"
+assert_contains "$out" "alpha#9 NOT merged: the merged-tree check FAILED" "5b. ...the refusal says the PR was not merged and why"
+assert_contains "$out" "Nothing was merged" "5b. ...and that nothing was merged"
 
 # ── 7. opt-in local sync after a merge (GOVERN_POST_MERGE_SYNC) ────────────────────────────────
 # The sub-repo checkout is fast-forwarded only when the knob is 1, the post-merge check passed, and

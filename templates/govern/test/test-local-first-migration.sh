@@ -64,9 +64,23 @@ L2="$T2/landed.log"; : > "$L2"
 report2='{"status":"resolved","pr":{"repo":"web","number":101,"url":"http://pr/1"},"prs":[],"migration":{"needed":true,"destructive":true,"name":"20260610_drop_x","note":"DROP COLUMN"}}'
 destr_out="$( cd "$T2" && printf '%s' "$report2" | LANDED_LOG="$L2" bash "$T2/bin/resolve-ticket.sh" 1 2>&1 )"
 destr_rc=$?
-assert_contains "$destr_out" "needs a prod migration (20260610_drop_x): apply it by hand, then re-run with --no-merge" "destructive migration still refuses on a local-first repo (the ONE message)"
+assert_contains "$destr_out" "needs a prod migration (20260610_drop_x): apply it by hand, then re-run with --migration-applied. Nothing was merged." "destructive migration still refuses on a local-first repo (the ONE message)"
 assert_eq "$destr_rc" "6" "destructive local-first ticket exits 6"
 assert_eq "$(landed_count "$L2")" "0" "destructive local-first ticket is parked (never lands)"
 rm -rf "$T2"
+
+# ── --migration-applied: the operator applied it, so the ticket can land, with or without a merge ──
+T3="$(mktemp -d)"; mk_sandbox "$T3"
+L3="$T3/landed.log"; : > "$L3"
+mig() { printf '%s' "$report2" | ( cd "$T3" && LANDED_LOG="$L3" bash "$T3/bin/resolve-ticket.sh" 1 "$@" 2>&1 ); }
+out="$(mig --no-merge)"; rc=$?
+assert_eq "$rc" "6" "--no-merge alone does not answer for the migration: exit 6"
+assert_eq "$(landed_count "$L3")" "0" "...and nothing lands"
+out="$(mig --no-merge --migration-applied)"; rc=$?
+assert_eq "$rc" "0" "--no-merge --migration-applied lands (exit 0)"
+out="$(mig --migration-applied)"; rc=$?
+assert_eq "$rc" "0" "--migration-applied lands (exit 0)"
+assert_eq "$(landed_count "$L3")" "2" "...each of the two runs landed once"
+rm -rf "$T3"
 
 assert_done
