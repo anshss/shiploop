@@ -6,11 +6,14 @@
 # produced, and it awaits CI, merges, refuses any needed prod migration with ONE message,
 # and lands the ticket.
 #
-# Usage:  printf '%s' "$report" | resolve-ticket.sh <N> [--no-merge]
-#         resolve-ticket.sh <N> [--no-merge]       (no stdin: reads governor/reports/<N>.json)
+# Usage:  printf '%s' "$report" | resolve-ticket.sh <N> [--no-merge] [--migration-applied] [--accept-unmet]
+#         resolve-ticket.sh <N> [flags]            (no stdin: reads governor/reports/<N>.json)
 #   <N>          the ticket number.
 #   --no-merge   skip the CI-await + merge steps for a PR the OPERATOR already merged (or
 #                deliberately left open) by hand — go straight to landing.
+#   --migration-applied   sets MIGRATION_APPLIED=1 for the migration step.
+#   --accept-unmet        sets ACCEPT_UNMET=1 for the landing step.
+#                Both combine with --no-merge.
 #   stdin        optional when governor/reports/<N>.json exists (stdin wins when given). A stdin that
 #                sends nothing for GOVERN_RESOLVE_STDIN_WAIT_S seconds (default 10) counts as not given.
 #                The worker's JSON report, the EXACT shape land-resolution.sh consumes:
@@ -129,33 +132,37 @@ if [[ "${GOVERN_RESOLVE_TICKET:-1}" == "0" ]]; then
   exit 1
 fi
 
+RT_USAGE="usage: resolve-ticket.sh <N> [--no-merge] [--migration-applied] [--accept-unmet]"
 NO_MERGE=0
+# shellcheck disable=SC2034  # parsed here for the migration step
+MIGRATION_APPLIED=0
+# shellcheck disable=SC2034  # parsed here for the landing step
+ACCEPT_UNMET=0
 N=""
 PR_DISPOSITIONS=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-merge) NO_MERGE=1; shift ;;
+    --migration-applied) MIGRATION_APPLIED=1; shift ;;
+    --accept-unmet)      ACCEPT_UNMET=1; shift ;;
     [0-9]*)     N="$1"; shift ;;
-    *)          govern::die "usage: resolve-ticket.sh <N> [--no-merge]" ;;
+    *)          govern::die "$RT_USAGE" ;;
   esac
 done
-[[ "$N" =~ ^[0-9]+$ ]] || govern::die "usage: resolve-ticket.sh <N> [--no-merge] — ticket number required"
+[[ "$N" =~ ^[0-9]+$ ]] || govern::die "$RT_USAGE (ticket number required)"
 
 # The report comes from stdin when stdin carries one (it always wins), else from the report file the
 # SubagentStop capture wrote for this ticket. A terminal stdin is never read: there is nothing to wait for.
 REPORT_FILE="$GOVERNOR_DIR/reports/$N.json"
 REPORT_SHAPE='{ status, prs: [{ repo, number, url }], validation, newTickets[] }'
 report=""
-# An agent's shell can hand the script a stdin that is open and never written or closed, so the FIRST
-# line gets a bounded wait. Once a line has arrived a writer is there, and the rest is read to its end.
+# The seconds govern::read_stdin_bounded waits for the first line, for the message below.
 STDIN_WAIT_S="${GOVERN_RESOLVE_STDIN_WAIT_S:-10}"
 [[ "$STDIN_WAIT_S" =~ ^[1-9][0-9]*$ ]] || STDIN_WAIT_S=10
 if [[ ! -t 0 ]]; then
-  _first=""; _t0=$SECONDS
-  if IFS= read -r -t "$STDIN_WAIT_S" _first || [[ -n "$_first" ]]; then
-    report="$_first"$'\n'"$(cat)"
+  if govern::read_stdin_bounded report; then
     [[ -n "${report//[[:space:]]/}" ]] || report=""
-  elif (( SECONDS - _t0 >= STDIN_WAIT_S )); then
+  else
     echo "resolve-ticket #$N: nothing arrived on stdin in ${STDIN_WAIT_S}s — looking for the saved report instead" >&2
   fi
 fi
@@ -326,15 +333,22 @@ rt_history_enrich() { # -> json extra fields (tokens/costUsd/model/effort/attemp
   return 0
 }
 
-rt_record_history() { # status note
+#
+# A caller adds fields to the row through RT_HISTORY_EXTRA, a JSON object; anything else is ignored.
+RT_HISTORY_EXTRA='{}'
+rt_record_history() { # <status> [note] [ticket]
   local st="$1" note="${2:-}"
-  local run_label base extra
+  # The helpers above read $N, so a row for another ticket carries that ticket's own usage.
+  local N="${3:-$N}"
+  local run_label base extra more
   run_label="$(basename "${GOVERN_RUN_DIR:-manual}")"
   base="$(jq -nc --argjson t "$N" --arg run "$run_label" --arg st "$st" --argjson ts "$(date +%s)" \
     '{ticket:$t, run:$run, status:$st, ts:$ts}' 2>/dev/null \
     || printf '{"ticket":%s,"run":"%s","status":"%s","ts":%s}' "$N" "$run_label" "$st" "$(date +%s)")"
   extra="$(rt_history_enrich 2>/dev/null || echo '{}')"
-  printf '%s\n' "$(jq -c --argjson e "$extra" '. + $e' <<<"$base" 2>/dev/null || printf '%s' "$base")" \
+  more="$(jq -c 'objects' <<<"${RT_HISTORY_EXTRA:-}" 2>/dev/null || true)"
+  [[ -n "$more" ]] || more='{}'
+  printf '%s\n' "$(jq -c --argjson e "$extra" --argjson x "$more" '. + $e + $x' <<<"$base" 2>/dev/null || printf '%s' "$base")" \
     >> "$TICKET_HISTORY_FILE" 2>/dev/null || true
   return 0
 }

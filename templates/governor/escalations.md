@@ -1,7 +1,10 @@
 # Governor escalations
 
-Parked decisions awaiting the operator. Workers append here when they hit a hard-stop or a doctrine
-gap (they PARK the ticket: clean exit, no PR). Format of an open entry:
+Parked decisions awaiting the operator. An entry is added under "## Open" by a dispatch gate (repeated
+failures of one ticket, or one skipped as not automatable time after time) when escalations are on
+(`GOVERN_SESSION_RECONCILE`: on in the full profile, off in thin), or by hand. A worker never writes
+this file: a parked worker says why in its report, and resolving it prints that. Format of an open entry
+(the heading needs the long dash after the number, or the entry is not read):
 
 ```
 ### #N — <short title>           (under "## Open")
@@ -13,44 +16,38 @@ gap (they PARK the ticket: clean exit, no PR). Format of an open entry:
 - **Make this a rule?:** _(yes + the rule text → appended to preferences.md)_
 ```
 
-Answer by editing the Answer/Disposition lines above directly, there is no separate script for
-this: the exact field contract `escalations-apply-answers.sh` parses, including every recognized
-Disposition token, is documented in `CLAUDE-APPENDIX.md`'s "Escalation answer format" section.
+Answer by replacing the whole placeholder on the Answer and Disposition lines, there is no separate
+script for this. A field still reading `(operator` counts as unanswered. The first word of Disposition
+decides what happens; only a blank Disposition falls back to a token in Answer.
 
-## Lifecycle (escalations are no longer write-only)
+## Lifecycle
 
-`pre-dispatch-check.sh` skips any ticket # that has an entry under `## Open`, so a parked ticket sits
-here until answered. Session + relay close the loop automatically:
+An entry does not by itself stop a dispatch: it sits under `## Open` until answered and applied.
 
-1. **Surface (every SessionStart).** `session-reconcile.sh` runs `escalations-emit-pending.sh`, which
-   writes `governor/pending-escalations.json`, the still-unanswered `## Open` entries. Runnable by
-   hand too: `npm run govern:escalations-emit`.
-2. **Ask (relay).** The launching session reads that JSON and presents the pending entries
-   in a **single batched `AskUserQuestion`** (`AskUserQuestion` takes up to **4 questions per
-   prompt**, so one entry → one question and a whole run's blocked tickets are asked **at once**;
-   chunk into ceil(count/4) calls if >4, never one prompt per ticket), then writes each chosen
-   **Answer** + a canonical **Disposition** token back into this file (and "Make this a rule?" if the
-   operator wants it added to the doctrine).
-3. **Act (next SessionStart, or run it by hand: `npm run govern:escalations-apply`).**
-   `escalations-apply-answers.sh` reads the recorded answers and DRIVES an action, answers stop
-   being inert file text:
-   - **`do-the-work`** → un-park: the entry moves to `## Resolved` and the ticket (still in
-     `tickets.md`) becomes selectable again, so the governor retries it.
-   - **`defer`** (defer-indefinitely / won't-do / keep-manual) → the ticket block is **auto-migrated**
-     out of `tickets.md` into `tickets-parked.md` (renumbered to that queue's max+1) and the entry
-     moves to `## Resolved`. Use it when the ticket is **still TODO** but parked off the live queue —
-     it keeps `tickets.md` the live, govern-workable set instead of silently filling with
-     decided-but-undead `## Open` skips.
-   - **`mitigated`** (harm already zero / accept current state) → the ticket block is **removed** from
-     `tickets.md` and the entry moves to `## Resolved` with a "resolved — mitigated" note. Mechanically
-     like `defer` (it leaves the live queue), but the ticket is **closed as accepted-current-state**,
-     NOT parked as still-todo — use it for the hard-stop where the literal done-condition would need
-     out-of-band action but the situation is already acceptable (e.g. the harm the ticket guarded
-     against is already neutralized).
-   - **`keep-open`** / unanswered → left exactly as-is.
-   - **Make this a rule?** answered with rule text → appended to `preferences.md`.
+With escalations on, every session start applies answered entries and writes the unanswered ones to
+`governor/pending-escalations.json`, and the session asks you about them in one batch. With them off
+(the thin profile) nothing runs at session start. Either way, both steps run by hand:
 
-When resolved, the entry is moved to `## Resolved` with the answer + a dated resolution note.
+```
+bash scripts/lib/hub-resolve.sh --run govern/escalations-emit-pending.sh
+bash scripts/lib/hub-resolve.sh --run govern/escalations-apply-answers.sh
+```
+
+What applying does with each Disposition:
+
+- **`do-the-work`**: the entry moves to `## Resolved` and the ticket stays in `queue/tickets.md`, to
+  dispatch again.
+- **`defer`** (won't do, keep manual): the ticket block moves to `queue/tickets-parked.md`, renumbered
+  to that queue's max+1, and the entry moves to `## Resolved`. Use it when the work is still TODO but
+  off the live queue.
+- **`mitigated`** (harm already zero, accept the current state): the ticket block is removed from
+  `queue/tickets.md` and the entry moves to `## Resolved` with a "resolved, mitigated" note. The ticket
+  is closed, not parked.
+- **`keep-open`** or unanswered: left exactly as is.
+- **Make this a rule?** answered with rule text: appended to `governor/preferences.md`, which from then
+  on goes to every worker in its dispatch packet.
+
+A resolved entry moves to `## Resolved` with the answer and a dated resolution note.
 
 ## Open
 

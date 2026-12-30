@@ -11,8 +11,8 @@
 # adds a curated GOVERN_FORBIDDEN_TOKENS override that REPLACES the derived set.
 #
 # This test extracts the fenced gate region from sync-port.sh (the same code the
-# tool runs) and exercises BOTH the token composition AND the real
-# `grep -iwE "$(forbidden_regex)"` gate the tool applies to added lines.
+# tool runs) and exercises BOTH the token composition AND the tool's own matcher,
+# forbidden_hits, which it applies to added lines and commit messages.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -26,16 +26,13 @@ GATE_SRC="$(sed -n '/# >>> forbidden-token-gate/,/# <<< forbidden-token-gate/p' 
 [ -n "$GATE_SRC" ] || { echo "SKIP: forbidden-token-gate fence not found in $TOOL" >&2; exit 77; }
 
 # gate_check "<added line>" -> prints PASS (no forbidden token) | LEAK (blocked),
-# using the exact grep the tool runs at the leak gate. Reads identity from the
+# by calling the matcher the tool runs at the leak gate. Reads identity from the
 # GITHUB_ORG/META_NAME/REPOS + GOVERN_FORBIDDEN_* env already exported by caller.
 gate_check() {
   local line="$1"
   ( eval "$GATE_SRC"
-    local fregex added leaks
-    fregex="$(forbidden_regex)"
-    added="+$line"                                   # mimic a diff-added line
-    leaks="$(printf '%s\n' "$added" | grep -iwE "$fregex" || true)"
-    [ -n "$leaks" ] && printf 'LEAK' || printf 'PASS'
+    forbidden_hits <<<"$line" >/dev/null
+    case $? in 0) printf 'LEAK' ;; 1) printf 'PASS' ;; *) printf 'ERROR' ;; esac
   )
 }
 tokens_of() { ( eval "$GATE_SRC"; forbidden_tokens | tr '\n' ' ' ); }
@@ -69,6 +66,13 @@ assert_eq "$(gate_check 'the acmeproduct backend')" "LEAK" "2b. meta name in an 
 
 # ── Case 3: a genuinely-identifying repo name (mjolnir) still FAILS ──
 assert_eq "$(gate_check 'restart the mjolnir provider')" "LEAK" "3. distinctive repo name still BLOCKS"
+
+# ── Any non-alphanumeric character is a word boundary, `_` included ──
+assert_eq "$(gate_check 'export ACMEORG_TOKEN=1')" "LEAK" "3c. ACMEORG_TOKEN BLOCKS (underscore after)"
+assert_eq "$(gate_check 'MY_ACMEORG=1')" "LEAK" "3d. MY_ACMEORG BLOCKS (underscore before)"
+assert_eq "$(gate_check 'acmeorg')" "LEAK" "3e. a line that is only the token BLOCKS"
+assert_eq "$(gate_check 'https://acmeorg.example/x')" "LEAK" "3f. punctuation boundary BLOCKS"
+assert_eq "$(gate_check 'the acmeorgs tale')" "PASS" "3g. a longer word that contains the token PASSES"
 
 # ── Short high-signal org is NOT over-filtered (org/meta exempt from length) ──
 ( export GITHUB_ORG="aq" META_NAME="aq" REPOS=(docs)

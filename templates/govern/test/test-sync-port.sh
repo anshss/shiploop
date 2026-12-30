@@ -8,16 +8,22 @@
 #   2. No override, or only overrides identical to the hub's file → nothing to port; the identical
 #      one is removed by --prepare and kept by --dry-run.
 #   3. --dry-run prints the plan, cuts no branch, opens nothing.
-#   4. One override, ported cleanly → --prepare cuts the branch and writes the porter's context;
+#   4. One override, ported cleanly → --prepare cuts the branch in a worktree of its own and writes
+#      the porter's context;
 #      --finish opens ONE PR whose diff is exactly that override's file; nothing is merged.
 #   5. Fail-closed, each filing an escalation, opening NO PR: the porter leaks a forbidden identity
-#      string, changes a file that is no override, commits nothing, or leaves uncommitted work;
+#      string (in a line of any commit, or in a commit message), changes a file that is no override, commits nothing, or leaves uncommitted work;
 #      --abandon files one; a repeat for the same branch bumps Last-seen instead of a new entry.
 #   6. The branch carries only the override's file: no hash manifest is regenerated or named.
 #   7. Access posture: direct-access → same-repo PR; fork → cross-repo PR; plain-clone → `gh repo
 #      fork` + cross-repo PR; unknown permission → degrades to direct.
 #   8. An open or merged PR for the same overrides is not ported again; a held lock exits 0.
 #   9. sync-port.sh spawns no headless `claude`.
+#  10. The hub clone's checkout (branch, index, files, uncommitted and untracked work) is
+#      byte-identical after a refusal, a failed gate, an abandon and a success. Every sandbox's clone
+#      is dirty and on a branch of its own.
+#  11. Overrides are compared with the published origin/main, never with the clone's files.
+#  12. A branch that already holds a port is never overwritten; an untouched leftover is reused.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -74,6 +80,10 @@ EOF
   git -C "$T" remote add origin "$TBARE"
   git -C "$T" push -q origin HEAD:main
   git -C "$T" fetch -q origin
+  git -C "$T" checkout -q -b somebodys-work
+  printf 'echo unfinished\n' >> "$T/templates/govern/other.sh"
+  printf 'echo staged\n' > "$T/templates/govern/staged.sh"; git -C "$T" add templates/govern/staged.sh
+  printf 'echo untracked\n' > "$T/templates/govern/untracked.sh"
   if [ "${NO_OVERRIDE:-0}" != "1" ]; then
     printf 'echo run\necho local improvement\n' > "$H/.shiploop/overrides/$REL"
   fi
@@ -111,11 +121,31 @@ sp() { # <sandbox> <args...>  (env STUB_* passes through)
 
 new_case() { local s; s="$(mk_sandbox)"; mk_gh_stub "$s/gh.sh"; : > "$s/gh-rec.txt"; printf '%s\n' "$s"; }
 
-# The porter: a few git commands in the hub clone, on the branch --prepare cut.
-porter_commit() { # <s> <line> [file]
-  local f="${3:-$1/hub/templates/$REL}"
-  printf '%s\n' "$2" >> "$f"
-  git -C "$1/hub" add -A; git -C "$1/hub" commit -qm "port: stub change"
+# The port's worktree, from the state file. Falls back to the hub clone so that no git command below
+# can ever run in the directory the test was started from.
+wt() {
+  local w; w="$(sed -n 's/^WORKTREE=//p' "$1/harness/logs/govern/sync-port/port-state" 2>/dev/null)"
+  printf '%s\n' "${w:-$1/hub}"
+}
+# The porter: a few git commands in the worktree, on the branch --prepare cut.
+porter_commit() { # <s> <line> [path under templates/] [commit message]
+  local w; w="$(wt "$1")"
+  printf '%s\n' "$2" >> "$w/templates/${3:-$REL}"
+  git -C "$w" add -A; git -C "$w" commit -qm "${4:-port: stub change}"
+}
+# Everything a person would notice changing in the hub clone: branch, HEAD, index, status and the
+# bytes of every file.
+snap() {
+  git -C "$1/hub" branch --show-current; git -C "$1/hub" rev-parse HEAD
+  git -C "$1/hub" ls-files -s; git -C "$1/hub" status --porcelain
+  (cd "$1/hub" && find . -path ./.git -prune -o -type f -print | LC_ALL=C sort | while IFS= read -r f; do printf '%s ' "$f"; git hash-object --no-filters "$f"; done)
+}
+# Publish one more commit on the hub's main from a second clone; the hub clone does not know of it.
+publish() { # <s> <path under templates/> <content>
+  { git clone -q -b main "$1/hub.git" "$1/other"
+    printf '%s\n' "$3" > "$1/other/templates/$2"
+    git -C "$1/other" -c user.email=t@t -c user.name=t commit -qam "publish"
+    git -C "$1/other" push -q origin HEAD:main; rm -rf "$1/other"; } >/dev/null 2>&1
 }
 prepare() { sp "$1" --prepare; }
 open_escalations() { grep -c '^### #' "$1/harness/governor/escalations.md"; }
@@ -143,8 +173,9 @@ assert_eq "$([ -f "$s/harness/.shiploop/overrides/$REL" ] && echo kept || echo g
 assert_not_contains "$(git -C "$s/hub" branch --list 'sync-auto-*')" "sync-auto" "2. no branch cut"
 
 # ── 3. --dry-run ────────────────────────────────────────────────────────────────────────────────
-s="$(new_case)"
+s="$(new_case)"; before="$(snap "$s")"
 out="$(STUB_ORIGIN=acme/shiploop STUB_PERM=ADMIN sp "$s" --dry-run)"; rc=$?
+assert_eq "$(snap "$s")" "$before" "3. --dry-run leaves the hub clone byte-identical"
 assert_eq "$rc" "0" "3. --dry-run → exit 0"
 assert_contains "$out" "DRY RUN" "3. announces DRY RUN"
 assert_contains "$out" "$REL" "3. lists the override"
@@ -152,7 +183,7 @@ assert_not_contains "$(git -C "$s/hub" branch --list 'sync-auto-*')" "sync-auto"
 assert_eq "$([ -s "$s/gh-rec.txt" ] && echo yes || echo no)" "no" "3. dry-run opens nothing"
 
 # ── 4. one override → a PR containing only that change ──────────────────────────────────────────
-s="$(new_case)"
+s="$(new_case)"; before="$(snap "$s")"
 out="$(STUB_ORIGIN=acme/shiploop STUB_PERM=ADMIN prepare "$s")"; rc=$?
 assert_eq "$rc" "0" "4. --prepare → exit 0"
 ctx="$(printf '%s\n' "$out" | sed -n 's/^PORTER_CONTEXT=//p')"
@@ -162,41 +193,60 @@ ctxbody="$(cat "$ctx" 2>/dev/null)"
 assert_contains "$ctxbody" "template porting subagent" "4. context carries the porter instructions"
 assert_contains "$ctxbody" "$s/harness/.shiploop/overrides/$REL" "4. context names the override"
 assert_contains "$ctxbody" "acmeorg" "4. context lists the forbidden identity strings"
-assert_eq "$(git -C "$s/hub" branch --show-current)" "$br" "4. hub clone is on the cut branch"
+w="$(wt "$s")"
+assert_contains "$w" "/logs/govern/sync-port/port-" "4. the state file records the port's own worktree"
+assert_eq "$(git -C "$w" branch --show-current)" "$br" "4. the worktree is on the cut branch"
+assert_contains "$ctxbody" "$w/templates/$REL" "4. context points the porter at the worktree"
+assert_not_contains "$ctxbody" "$s/hub/" "4. context gives the porter no path in the hub clone"
+assert_eq "$(snap "$s")" "$before" "4. --prepare leaves the dirty hub clone byte-identical"
 porter_commit "$s" 'echo "local improvement"'
-out="$(STUB_ORIGIN=acme/shiploop STUB_PERM=ADMIN sp "$s" --finish)"; rc=$?
+out="$(GOVERN_TEMPLATE_DIR="$s/nowhere" STUB_ORIGIN=acme/shiploop STUB_PERM=ADMIN sp "$s" --finish)"; rc=$?
 rec="$(cat "$s/gh-rec.txt")"
 assert_eq "$rc" "0" "4. --finish → exit 0"
 assert_contains "$out" "pull/7" "4. prints the PR url"
 assert_contains "$rec" "create --repo acme/shiploop" "4. PR targets the hub"
 assert_eq "$(git -C "$s/hub" diff --name-only origin/main...$br)" "templates/$REL" "4. the branch changes only the override's file"
 assert_not_contains "$rec" "pr merge" "4. nothing merged"
-assert_eq "$(git -C "$s/hub" branch --show-current)" "main" "4. hub clone restored to main after the PR"
+assert_eq "$(snap "$s")" "$before" "4. a finished port leaves the hub clone byte-identical"
+assert_eq "$([ -e "$w" ] && echo kept || echo gone)" "gone" "4. the worktree is removed after the PR opens"
+assert_eq "$(git -C "$s/hub" worktree list | wc -l | tr -d ' ')" "1" "4. no worktree record is left behind"
 assert_eq "$(open_escalations "$s")" "0" "4. no escalation filed"
 
 # ── 5. fail-closed gates ────────────────────────────────────────────────────────────────────────
 gate_case() { # <label> <expected-text> <porter-fn>
-  local s out
-  s="$(new_case)"; prepare "$s" >/dev/null
+  local s out before w
+  s="$(new_case)"; before="$(snap "$s")"; prepare "$s" >/dev/null; w="$(wt "$s")"
   "$3" "$s"
   out="$(sp "$s" --finish)"; local rc=$?
   assert_eq "$([ "$rc" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$1: --finish fails closed"
   assert_contains "$out" "$2" "$1: reason surfaced"
   assert_not_contains "$(cat "$s/gh-rec.txt")" "create" "$1: no PR opened"
   assert_eq "$(open_escalations "$s")" "1" "$1: one escalation filed"
-  assert_eq "$(git -C "$s/hub" branch --show-current)" "main" "$1: hub clone restored to main"
+  assert_eq "$(snap "$s")" "$before" "$1: hub clone byte-identical"
+  assert_eq "$([ -d "$w" ] && [ "$w" != "$s/hub" ] && echo kept || echo gone)" "kept" "$1: the worktree is kept"
+  assert_contains "$(cat "$s/harness/governor/escalations.md")" "$w" "$1: the escalation names the worktree"
 }
 p_leak() { porter_commit "$1" 'echo "deploy for acmeorg"'; }
-p_stray() { porter_commit "$1" 'echo stray' "$1/hub/templates/govern/other.sh"; porter_commit "$1" 'echo "x"'; }
+p_stray() { porter_commit "$1" 'echo stray' govern/other.sh; porter_commit "$1" 'echo "x"'; }
 p_nothing() { :; }
-p_dirty() { porter_commit "$1" 'echo ok'; printf 'x\n' >> "$1/hub/templates/govern/other.sh"; }
+p_dirty() { porter_commit "$1" 'echo ok'; printf 'x\n' >> "$(wt "$1")/templates/govern/other.sh"; }
+p_leak_underscore() { porter_commit "$1" 'ACMEORG_TOKEN=1'; }
+p_leak_message() { porter_commit "$1" 'echo ok' "$REL" "port: from the AcmeOrg workspace"; }
+p_leak_undone() { # leaked in the first commit, gone from the final diff, published all the same
+  local w; w="$(wt "$1")"
+  porter_commit "$1" 'echo acmeorg'
+  printf 'echo run\necho clean\n' > "$w/templates/$REL"; git -C "$w" commit -qam "port: clean up"
+}
 gate_case "5a leak"     "FORBIDDEN identity" p_leak
+gate_case "5a2 leak beside an underscore" "FORBIDDEN identity" p_leak_underscore
+gate_case "5a3 leak in a commit message"  "FORBIDDEN identity" p_leak_message
+gate_case "5a4 leak in an earlier commit" "FORBIDDEN identity" p_leak_undone
 gate_case "5b stray"    "not one of the overrides" p_stray
 gate_case "5c nothing"  "committed NOTHING" p_nothing
 gate_case "5d dirty"    "UNCOMMITTED" p_dirty
 
 s="$(new_case)"; prepare "$s" >/dev/null
-printf 'echo "bad syntax' >> "$s/hub/templates/$REL"; git -C "$s/hub" add -A; git -C "$s/hub" commit -qm bad
+porter_commit "$s" 'echo "bad syntax'
 out="$(sp "$s" --finish)"; rc=$?
 assert_contains "$out" "ESCALATED" "5e bash -n failure escalates"
 assert_eq "$(grep -c "bash -n" "$s/harness/governor/escalations.md")" "1" "5e escalation names bash -n"
@@ -206,11 +256,11 @@ out="$(SCAFFOLD_CMD=/usr/bin/false sp "$s" --finish)"; rc=$?
 assert_eq "$([ "$rc" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "5f scaffold failure fails closed"
 assert_not_contains "$(cat "$s/gh-rec.txt")" "create" "5f scaffold failure opens no PR"
 
-s="$(new_case)"; prepare "$s" >/dev/null
+s="$(new_case)"; before="$(snap "$s")"; prepare "$s" >/dev/null
 out="$(sp "$s" --abandon "the override is entangled with a repo name")"; rc=$?
 assert_eq "$([ "$rc" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "5g --abandon exits non-zero"
 assert_contains "$(cat "$s/harness/governor/escalations.md")" "entangled with a repo name" "5g --abandon files the reason"
-assert_eq "$(git -C "$s/hub" branch --show-current)" "main" "5g --abandon restores the hub clone"
+assert_eq "$(snap "$s")" "$before" "5g --abandon leaves the hub clone byte-identical"
 out="$(sp "$s" --abandon "second")"
 assert_eq "$(open_escalations "$s")" "1" "5h a repeat for the same branch dedups to one entry"
 assert_contains "$(cat "$s/harness/governor/escalations.md")" "Last-seen" "5h the repeat bumps Last-seen"
@@ -261,5 +311,66 @@ assert_not_contains "$(git -C "$s/hub" branch --list 'sync-auto-*')" "sync-auto"
 
 # ── 9. no headless claude ───────────────────────────────────────────────────────────────────────
 assert_eq "$(grep -cE 'claude -p|CLAUDE_BIN|--permission-mode' "$TOOL")" "0" "9. sync-port.sh spawns no headless claude"
+
+# ── 11. the comparison reads the published hub ──────────────────────────────────────────────────
+s="$(new_case)"; publish "$s" "$REL" "$(cat "$s/harness/.shiploop/overrides/$REL")"
+out="$(sp "$s" --dry-run)"
+assert_contains "$out" "nothing to port" "11. --dry-run fetches, so it sees the override is already published"
+out="$(sp "$s" --prepare)"
+assert_eq "$([ -f "$s/harness/.shiploop/overrides/$REL" ] && echo kept || echo gone)" "gone" "11. an override equal to origin/main is removed though the clone is behind"
+
+s="$(new_case)"; cp "$s/harness/.shiploop/overrides/$REL" "$s/hub/templates/$REL"
+out="$(sp "$s" --prepare)"
+assert_eq "$([ -f "$s/harness/.shiploop/overrides/$REL" ] && echo kept || echo gone)" "kept" "11. an override equal only to the clone's edited file is kept"
+assert_contains "$out" "PORTER_CONTEXT=" "11. and it is ported"
+
+s="$(new_case)"; before="$(snap "$s")"; mv "$s/hub.git" "$s/gone.git"
+out="$(sp "$s" --dry-run)"; rc=$?
+assert_eq "$rc:$(open_escalations "$s")" "1:0" "11. --dry-run without a reachable origin fails and files nothing"
+out="$(sp "$s" --prepare)"; rc=$?
+assert_eq "$rc:$(open_escalations "$s")" "1:1" "11. --prepare without a reachable origin escalates"
+assert_eq "$(snap "$s")" "$before" "11. that refusal leaves the hub clone byte-identical"
+
+# ── 12. an existing branch ──────────────────────────────────────────────────────────────────────
+s="$(new_case)"; prepare "$s" >/dev/null; porter_commit "$s" 'echo by hand'
+w="$(wt "$s")"; tip="$(git -C "$w" rev-parse HEAD)"; br="$(git -C "$w" branch --show-current)"
+rm -f "$s/harness/logs/govern/sync-port/port-state"
+out="$(sp "$s" --prepare)"; rc=$?
+assert_eq "$rc" "0" "12. a branch with commits stops --prepare cleanly"
+assert_eq "$(git -C "$s/hub" rev-parse "$br")" "$tip" "12. its commits are kept"
+assert_contains "$out" "$br" "12. names the branch"
+assert_contains "$out" "--finish" "12. says how to continue"
+assert_not_contains "$out" "PORTER_CONTEXT=" "12. hands out no porter context"
+git -C "$s/hub" worktree remove --force "$w" 2>/dev/null
+out="$(sp "$s" --prepare)"
+assert_eq "$(git -C "$(wt "$s")" rev-parse HEAD)" "$tip" "12. a removed worktree comes back with the commits"
+out="$(STUB_ORIGIN=acme/shiploop STUB_PERM=ADMIN sp "$s" --finish)"; rc=$?
+assert_eq "$rc" "0" "12. --finish continues from the state it wrote"
+assert_contains "$(cat "$s/gh-rec.txt")" "create --repo acme/shiploop" "12. and opens the PR"
+
+s="$(new_case)"; prepare "$s" >/dev/null; w="$(wt "$s")"; printf 'echo half\n' >> "$w/templates/$REL"
+out="$(sp "$s" --prepare)"
+assert_contains "$out" "uncommitted changes" "12. uncommitted work in the worktree stops --prepare too"
+assert_contains "$(cat "$w/templates/$REL")" "echo half" "12. and is kept"
+
+s="$(new_case)"; prepare "$s" >/dev/null; w="$(wt "$s")"
+publish "$s" govern/other.sh 'echo newer'
+out="$(sp "$s" --prepare)"; rc=$?
+assert_eq "$rc:$(wt "$s")" "0:$w" "12. an untouched leftover worktree is reused"
+assert_contains "$out" "PORTER_CONTEXT=" "12. and handed to the porter"
+assert_eq "$(cat "$w/templates/govern/other.sh")" "echo newer" "12. after being brought up to origin/main"
+rm -rf "$w"
+out="$(sp "$s" --prepare)"; rc=$?
+assert_eq "$rc" "0" "12. a worktree folder deleted by hand does not block the next run"
+assert_eq "$([ -f "$w/templates/$REL" ] && echo yes || echo no)" "yes" "12. it is checked out again"
+
+# The branch sits in the hub clone itself, with nothing committed on it: that checkout is not ours.
+s="$(new_case)"; prepare "$s" >/dev/null; w="$(wt "$s")"; br="$(git -C "$w" branch --show-current)"
+git -C "$s/hub" worktree remove --force "$w" 2>/dev/null
+git -C "$s/hub" symbolic-ref HEAD "refs/heads/$br"; before="$(snap "$s")"
+out="$(sp "$s" --prepare)"; rc=$?
+assert_eq "$rc" "1" "12. a branch checked out in the hub clone itself is refused"
+assert_contains "$out" "not the port's own worktree" "12. and says why"
+assert_eq "$(snap "$s")" "$before" "12. that refusal leaves the hub clone byte-identical"
 
 assert_done

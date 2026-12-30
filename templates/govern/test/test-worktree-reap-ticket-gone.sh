@@ -23,7 +23,7 @@ trap 'rm -rf "$T"' EXIT
 # ── Sandbox: meta repo + sub-repo "alpha", each with a local bare origin so the reaper's
 # once-per-repo fetch and its origin/main ancestry checks resolve. ──
 mkdir -p "$T/scripts/worktree/lib" "$T/scripts/lib" "$T/scripts/govern/lib" "$T/alpha" "$T/queue"
-cp "$DIR/../../worktree/reap.sh" "$T/scripts/worktree/reap.sh"
+cp "$DIR/../../worktree/reap.sh" "$DIR/../../worktree/rm.sh" "$T/scripts/worktree/"
 cp "$DIR/../../worktree/lib/registry.sh" "$T/scripts/worktree/lib/registry.sh"
 cp "$DIR/../lib/landed.sh" "$DIR/../lib/facts.sh" "$DIR/../lib/tickets.sh" "$DIR/../lib/lock.sh" "$T/scripts/govern/lib/"
 cat > "$T/scripts/lib/workspace.sh" <<EOF
@@ -136,5 +136,16 @@ assert_contains "$out5" "REAPABLE (1)" "record PR merged at this HEAD: t7 is rea
 sed -i.bak "s/$head7/0000000000000000000000000000000000000000/" "$T/bin/gh" && rm -f "$T/bin/gh.bak"
 out5b="$(PATH="$T/bin:$PATH" bash "$T/scripts/worktree/reap.sh" 2>&1)"
 assert_contains "$out5b" "unmerged(alpha:2)" "record PR merged at another head: still blocked"
+
+# ── 6. HEAD landed, but the branch removal would delete holds a commit HEAD does not ──
+git -C "$T/wt/t7/alpha" checkout -q --detach origin/main
+out6="$(PATH="$T/bin:$PATH" bash "$T/scripts/worktree/reap.sh" --yes 2>&1)"
+assert_contains "$out6" "unsaved-branch(alpha:2)" "commits only on the branch: blocked and named"
+assert_contains "$out6" "REAPABLE (0)" "commits only on the branch: not reapable"
+assert_eq "$(git -C "$T/alpha" rev-parse -q --verify refs/heads/t7)" "$head7" "commits only on the branch: the branch still holds them"
+# The record's PR merged carrying exactly that branch tip: landed.
+sed -i.bak "s/0000000000000000000000000000000000000000/$head7/" "$T/bin/gh" && rm -f "$T/bin/gh.bak"
+out6b="$(PATH="$T/bin:$PATH" bash "$T/scripts/worktree/reap.sh" 2>&1)"
+assert_contains "$out6b" "REAPABLE (1)" "record PR merged at the branch tip: t7 is reapable"
 
 assert_done
