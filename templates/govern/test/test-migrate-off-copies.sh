@@ -9,7 +9,7 @@
 #      records each parked file's diff in .shiploop/migrated (first line: the hub version).
 #   3. Shiploop's hook entries leave settings.json, a workspace-local entry stays, nothing is
 #      registered twice, and the plugin's hooks stop deferring to the removed copies.
-#   4. A `bash scripts/govern/status.sh` npm key runs through the resolver, a workspace-owned key is
+#   4. A `bash scripts/govern/ticket-proposal.sh` npm key runs through the resolver, a workspace-owned key is
 #      untouched, and a harness key whose script the hub retired is removed.
 #   5. A workspace.sh helper that matches a shipped version is stripped; an extra function and an
 #      edited helper stay, and workspace.sh still sources.
@@ -47,11 +47,14 @@ scaffold_ws() { # <ws>
 # ── fixture: a copy-era workspace ─────────────────────────────────────────────────────────────
 W="$ROOT/ws"; scaffold_ws "$W"
 T="$HUB/templates"
-h="$(shasum -a 256 "$T/govern/status.sh" | cut -d' ' -f1)"
-grep -qF "$h  govern/status.sh" "$T/migration/mechanism-hashes.txt" \
-  || { echo "FAIL: fixture assumption broken: govern/status.sh's bytes are not a frozen shipped version"; exit 1; }
+# The pristine copy has to be a file whose current bytes are in the frozen list, since CI checks out
+# without tags and cannot read an older release. When the next edit to it trips the check below,
+# point the fixture at another file that is still unchanged.
+h="$(shasum -a 256 "$T/govern/ticket-proposal.sh" | cut -d' ' -f1)"
+grep -qF "$h  govern/ticket-proposal.sh" "$T/migration/mechanism-hashes.txt" \
+  || { echo "FAIL: fixture assumption broken: govern/ticket-proposal.sh's bytes are not a frozen shipped version"; exit 1; }
 mkdir -p "$W/scripts/govern/lib"
-cp "$T/govern/status.sh" "$W/scripts/govern/status.sh"                      # pristine
+cp "$T/govern/ticket-proposal.sh" "$W/scripts/govern/ticket-proposal.sh"   # pristine
 cp "$T/hooks/learnings-digest.sh" "$W/scripts/learnings-digest.sh"          # pristine
 { cat "$T/govern/lib/common.sh"; printf 'echo EDITED-COMMON-MARK >&2\n'; } > "$W/scripts/govern/lib/common.sh"   # edited
 for hk in pre-commit pre-push prepare-commit-msg; do cp "$T/githooks/$hk" "$W/.githooks/$hk"; done   # pristine full hooks
@@ -69,7 +72,7 @@ jq --arg ws "$W" '.hooks = {
     PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: ("bash " + $ws + "/scripts/my-guard.sh")}]}],
     Stop: [{matcher: "*", hooks: [{type: "command", command: ("bash " + $ws + "/scripts/ticket-sweep-reminder.sh"), timeout: 15}]}]
   }' "$W/.claude/settings.json" > "$ROOT/s.json" && mv "$ROOT/s.json" "$W/.claude/settings.json"
-jq '.scripts["govern:status"] = "bash scripts/govern/status.sh"
+jq '.scripts["govern:proposal"] = "bash scripts/govern/ticket-proposal.sh"
     | .scripts["dev"] = "bash scripts/dev.sh"
     | .scripts["tail"] = "bash scripts/tail.sh"
     | .scripts["mine"] = "bash scripts/my-tool.sh --x"' "$W/package.json" > "$ROOT/p.json" && mv "$ROOT/p.json" "$W/package.json"
@@ -104,9 +107,9 @@ plan="$(bash "$MIGRATE" --workspace-dir "$W" --dry-run 2>&1)"; rc=$?
 assert_eq "$rc" "0" "1. --dry-run exits 0"
 assert_eq "$(tree_sum "$W")" "$before" "1. --dry-run writes nothing"
 assert_contains "$plan" "nothing is written" "1. the plan says it is a dry run"
-assert_contains "$plan" "delete  scripts/govern/status.sh" "1. the plan lists the pristine copy for deletion"
+assert_contains "$plan" "delete  scripts/govern/ticket-proposal.sh" "1. the plan lists the pristine copy for deletion"
 assert_contains "$plan" "park    scripts/govern/lib/common.sh -> .shiploop/overrides-pending/govern/lib/common.sh" "1. the plan lists the edited copy for parking"
-assert_contains "$plan" "rewrite govern:status: bash scripts/govern/status.sh  ->  bash scripts/lib/hub-resolve.sh --run govern/status.sh" "1. the plan lists the npm key rewrite"
+assert_contains "$plan" "rewrite govern:proposal: bash scripts/govern/ticket-proposal.sh  ->  bash scripts/lib/hub-resolve.sh --run govern/ticket-proposal.sh" "1. the plan lists the npm key rewrite"
 assert_contains "$plan" "remove  tail: bash scripts/tail.sh" "1. the plan lists the retired npm key"
 assert_contains "$plan" "strip   wsp_repo_index" "1. the plan lists the helper strip"
 assert_contains "$plan" "keep    wsp_my_extra" "1. the plan lists the extra function as kept"
@@ -117,7 +120,7 @@ assert_eq "$?" "3" "1. --check exits 3 while there is work"
 # ── 2-7. the real run ────────────────────────────────────────────────────────────────────────
 out="$(bash "$MIGRATE" --workspace-dir "$W" 2>&1)"; rc=$?
 assert_eq "$rc" "0" "2. the migration exits 0"
-assert_eq "$(exists "$W/scripts/govern/status.sh")" "absent" "2. the pristine copy is deleted"
+assert_eq "$(exists "$W/scripts/govern/ticket-proposal.sh")" "absent" "2. the pristine copy is deleted"
 assert_eq "$(exists "$W/scripts/learnings-digest.sh")" "absent" "2. the pristine hook copy is deleted"
 [ -n "${RETIRED_COPY:-}" ] && assert_eq "$(exists "$W/.claude/commands/validated.md")" "absent" "2. a pristine copy of a retired command is deleted"
 assert_eq "$(exists "$W/scripts/govern/lib/common.sh")" "absent" "2. the edited copy leaves scripts/"
@@ -140,7 +143,7 @@ assert_eq "$r" "runs" "3. the plugin's hook no longer defers to a removed copy"
 assert_eq "$(exists "$W/scripts/my-guard.sh")" "present" "3. the local hook's script stays"
 
 P="$W/package.json"
-assert_eq "$(jq -r '.scripts["govern:status"]' "$P")" "bash scripts/lib/hub-resolve.sh --run govern/status.sh" "4. the govern:status key runs through the resolver"
+assert_eq "$(jq -r '.scripts["govern:proposal"]' "$P")" "bash scripts/lib/hub-resolve.sh --run govern/ticket-proposal.sh" "4. the govern:proposal key runs through the resolver"
 assert_eq "$(jq -r '.scripts["mine"]' "$P")" "bash scripts/my-tool.sh --x" "4. a workspace-owned key is untouched"
 assert_eq "$(jq -r '.scripts | has("tail")' "$P")" "false" "4. a retired harness key whose script is gone is removed"
 
