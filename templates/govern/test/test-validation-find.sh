@@ -129,4 +129,19 @@ assert_eq "$(run_vf alpha/deploy/a.sh)" "" "8. no records dir prints nothing"
 run_vf >/dev/null; assert_eq "$?" "2" "8. no arguments exits 2 with the usage"
 ( cd "$T" && bash "$VF" --bogus >/dev/null 2>&1 ); assert_eq "$?" "1" "8. an unknown flag refuses"
 
+
+# ── a sha that is not behind HEAD proves nothing about HEAD ────────────────────────────────────
+( cd "$T/alpha" && git checkout -q -b side base && printf 's\n' > deploy/side.sh && git add -A && git commit -qm side && git tag side && git checkout -q - )
+SIDE="$(git -C "$T/alpha" rev-parse --short=7 side)"
+record 50 "VALIDATION: side branch" --sha "alpha=$SIDE" --paths "alpha/sidepath" --proved "side only"
+out="$(run_vf alpha/sidepath)"
+assert_contains "$out" "ticket-50-validation-side-branch.md  unverified: alpha sha $SIDE is not an ancestor of HEAD" "a commit that is not an ancestor of HEAD is unverified"
+assert_not_contains "$out" "ticket-50-validation-side-branch.md  current" "...never current"
+
+# ── a paths entry naming only the repo covers the whole repo ───────────────────────────────────
+WHOLE="$(git -C "$T/alpha" rev-parse --short=7 HEAD)"
+record 51 "VALIDATION: whole repo" --sha "alpha=$WHOLE" --paths "alpha" --proved "all of it"
+( cd "$T/alpha" && printf 'o3\n' >> other/o.sh && git commit -qam "touch anything" )
+assert_contains "$(run_vf alpha/deploy/a.sh)" "ticket-51-validation-whole-repo.md  stale: 1 commits since $WHOLE in alpha" "paths: <repo> goes stale on any commit in that repo"
+
 assert_done

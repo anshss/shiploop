@@ -17,6 +17,7 @@
 #      distinct rc 3 + stderr signal from govern::_tickets_field_stale, through the function AND
 #      the CLI (exit 4); a genuinely-absent field and a
 #      missing main copy keep the old plain rc 0.
+#  10. A ticket folded into `### A.` / `### B.` parts is read by part letter, never by bare number.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -196,5 +197,34 @@ cli80_rc=0; cli80="$("$CLI" 80 "$WF" 2>"$T/err80cli")" || cli80_rc=$?
 assert_eq "$cli80_rc" "4" "8f. the CLI wrapper exits 4 on a stale copy (3 is taken by ambiguous)"
 assert_eq "$cli80" "" "8f. the CLI prints nothing on stdout for a stale copy"
 assert_contains "$(cat "$T/err80cli")" "Re-sync" "8f. the CLI's stale message says to re-sync, not to rewrite"
+
+# ── 10: a ticket folded into lettered parts is read by part ─────────────────────────────────────
+PF="$T/parts.md"
+cat > "$PF" <<'TIX'
+## #90 - two parts
+
+### A. first half
+
+**Proposed solution:** Change the first half.
+
+### B. second half
+
+**Proposed solution:** Change the second half.
+Its second line.
+
+---
+TIX
+rc=0; p90="$(govern::ticket_proposal 90 "$PF")" || rc=$?
+assert_eq "$rc" "2" "10a. a bare number on a folded ticket is ambiguous (rc 2)"
+assert_eq "$p90" "" "10a. ...and prints no part's proposal"
+p90a="$(govern::ticket_proposal 90A "$PF")"
+assert_contains "$p90a" "Change the first half." "10b. part A reads part A"
+assert_not_contains "$p90a" "second half" "10b. ...and nothing of part B"
+p90b="$(govern::ticket_proposal 90b "$PF")"
+assert_contains "$p90b" "Its second line." "10c. a lower-case part letter reads that part in full"
+assert_not_contains "$p90b" "first half" "10c. ...and nothing of part A"
+assert_eq "$(GOVERN_TICKET_PART=B govern::ticket_proposal 90 "$PF")" "$p90b" "10d. GOVERN_TICKET_PART names the part for a bare number"
+assert_contains "$("$CLI" 90.A "$PF")" "Change the first half." "10e. the CLI takes either spelling of a part"
+assert_contains "$("$CLI" 90A "$PF")" "Change the first half." "10f. ...and prints that part"
 
 assert_done

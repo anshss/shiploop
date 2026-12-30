@@ -10,8 +10,9 @@
 # work it reports saves. So:
 #
 #   • DEDUPED. An identical message inside GOVERN_MONITOR_DEDUPE_S is dropped.
-#   • RATE LIMITED. At most GOVERN_MONITOR_MAX_PER_MIN lines per 60s window; the overflow is
-#     collapsed into ONE "N more suppressed" line per window, so a 12-way fan-out cannot flood.
+#   • RATE LIMITED. At most GOVERN_MONITOR_MAX_PER_MIN lines per 60s window. Everything over the
+#     limit in one poll is joined into ONE line naming each subagent, printed at the end of that
+#     poll, so a 12-way fan-out cannot flood and no alert is lost.
 #   • SILENT WITH NO FLEET. A session with no shiploop workspace prints absolutely nothing and
 #     costs one poll every GOVERN_MONITOR_POLL_S seconds. It does not exit, so a fleet started
 #     later in the same session is still picked up.
@@ -55,11 +56,12 @@ if [[ "${GOVERN_WORKER_ALERTS:-1}" != "0" && -f "$ALERTS_SCRIPT" ]]; then
 fi
 
 # ── rate limit + dedupe state ───────────────────────────────────────────────────────────────────
-WINDOW_START=0; WINDOW_N=0; WINDOW_SUPPRESSED=0
+WINDOW_START=0; WINDOW_N=0
+OVER_N=0; OVER_NAMES=""   # this poll's alerts past the limit
 LAST_KEYS=""   # newline-separated "<epoch> <key>" entries, pruned by age
 
-emit() { # <dedupe-key> <message>
-  local key="$1" msg="$2" now line ts k kept=""
+emit() { # <dedupe-key> <message> <short name>
+  local key="$1" msg="$2" who="${3:-$1}" now line ts k kept=""
   now="$(date +%s)"
 
   # Dedupe: identical key seen inside DEDUPE_S → drop. Prune while scanning so the list stays small.
@@ -74,14 +76,11 @@ emit() { # <dedupe-key> <message>
 
   # Rate limit, per 60s window.
   if [[ $(( now - WINDOW_START )) -ge 60 ]]; then
-    if [[ "$WINDOW_SUPPRESSED" -gt 0 ]]; then
-      printf 'shiploop fleet: %s more alert(s) suppressed by the monitor rate limit (%s/min)\n' \
-        "$WINDOW_SUPPRESSED" "$MAX_PER_MIN"
-    fi
-    WINDOW_START="$now"; WINDOW_N=0; WINDOW_SUPPRESSED=0
+    WINDOW_START="$now"; WINDOW_N=0
   fi
   if [[ "$WINDOW_N" -ge "$MAX_PER_MIN" ]]; then
-    WINDOW_SUPPRESSED=$((WINDOW_SUPPRESSED+1))
+    OVER_N=$((OVER_N+1))
+    OVER_NAMES="${OVER_NAMES:+$OVER_NAMES; }$who"
     return 0
   fi
   WINDOW_N=$((WINDOW_N+1))
@@ -89,14 +88,19 @@ emit() { # <dedupe-key> <message>
   return 0
 }
 
-# One alert pass: each line the check prints is "<dedupe-key><TAB><message>".
+# One alert pass: each line the check prints is "<dedupe-key><TAB><message><TAB><short name>".
 poll_alerts() {
-  local akey amsg
+  local akey amsg awho
   [[ -n "$ALERTS_STATE" ]] || return 0
-  while IFS=$'\t' read -r akey amsg; do
+  OVER_N=0; OVER_NAMES=""
+  while IFS=$'\t' read -r akey amsg awho; do
     [[ -n "$akey" && -n "$amsg" ]] || continue
-    emit "$akey" "$amsg"
+    emit "$akey" "$amsg" "$awho"
   done < <(GOVERN_WORKER_ALERTS_STATE="$ALERTS_STATE" bash "$ALERTS_SCRIPT" 2>/dev/null)
+  if [[ "$OVER_N" -gt 0 ]]; then
+    printf 'shiploop fleet: %s more stuck-subagent alert(s) past the monitor rate limit (%s/min): %s. You can SendMessage each, TaskStop it, or leave it.\n' \
+      "$OVER_N" "$MAX_PER_MIN" "$OVER_NAMES"
+  fi
   return 0
 }
 

@@ -112,7 +112,7 @@ being off means no hook or seed points at it.
 
 The monitor is deliberately stingy: every line it prints costs context in the very session shiploop
 exists to keep cheap. It dedupes repeated states, caps itself at 6 lines/minute
-(`GOVERN_MONITOR_MAX_PER_MIN`), attaches at the *end* of the log so history is never replayed, and
+(`GOVERN_MONITOR_MAX_PER_MIN`, with everything over it in one poll joined into one line that names each subagent), attaches at the *end* of the log so history is never replayed, and
 prints nothing at all when there is no fleet. It polls every `GOVERN_MONITOR_POLL_S` seconds
 (default 15) and holds a state for `GOVERN_MONITOR_DEDUPE_S` seconds (default 120) before repeating
 it.
@@ -160,7 +160,8 @@ it.
 
 | Knob | Default | Turns on |
 |---|---|---|
-| `WORKTREE_BASE` | `.wt/` under the workspace root (the scaffold writes the absolute sibling path; a sibling base needs the workspace trusted once — `doctor` says so) | Where worktrees live: `$WORKTREE_BASE/<slug>/`, one per slot, so editor file-watchers and the workspace's own directory grant see them |
+| `WORKTREE_BASE` | `.wt/` under the workspace root (`$SHIPLOOP_WORKTREE_HOME/<workspace folder>.wt` when that is set at setup); the scaffold writes the absolute path | Where worktrees live: `$WORKTREE_BASE/<slug>/`, one per slot. A base outside the workspace root needs the workspace trusted once (`doctor` says so) |
+| `SHIPLOOP_WORKTREE_HOME` | unset | An environment variable, not a `workspace.sh` knob: one folder for every workspace's worktrees. Set when setup or a scaffold runs, it makes the default worktree base `<home>/<workspace folder>.wt`. An explicit `--worktree-base`, or the base already in `workspace.sh`, wins |
 | `WORKTREE_DRIFT_GUARD` | `0` (off) | `worktree/new.sh` drift self-heal: with `1`, each freshly created worktree is compared against `origin/main`. A reused branch that is merely behind is fast-forwarded; one with real diverged commits refuses creation (exit 5) instead of surfacing as conflicts at PR time. Off by default because it mutates a fresh checkout and can refuse creation |
 | `STACK_KILL_NAMES` | `node tsx npm npx next go air esbuild vite` | The command allowlist `worktree/rm.sh`'s cwd-scoped kill pass may kill inside a worktree being removed (a process dies only when its cwd sits under that worktree). The port pass cannot see a watcher child that stopped listening, and once the directory is gone the cwd string is the only identification left. Override to add your own stack's binaries; keep the operator's shell and editor out of the list |
 | `WT_MAX_SLOT` | `99` | Highest allocatable worktree slot (`worktree/lib/registry.sh`). Each slot owns a `SLOT_PORT_STEP` (10)-wide port band, so the stock ceiling covers ports up to base+990 and raising it only widens the port space; it never overlaps an existing slot. Raise it only when the workspace genuinely runs that many concurrent worktrees |
@@ -216,7 +217,7 @@ environment variables if you need to change one.
 | `GOVERN_CI_LOG_MAX_LINES` | `120` | Tail bound on the failing-CI excerpt `templates/govern/ci-log.sh` prints (`gh run view --log-failed`, already filtered to failing steps only). `resolve-ticket.sh` prints this excerpt on stderr alongside a red-CI refusal; raising the bound defeats the point, which is bytes, not completeness |
 | `GOVERN_TICKET_ROUTE_GUARD` | `1` (on) | The one-line ticket advisory `templates/hooks/router-posture-guard.sh` adds on a ticket-shaped `Agent` call that is not a worker (Router posture: off in thin). `0` silences it. The guard's one deny, a worker spawning another worker, belongs to Workers and has its own switch, `SHIPLOOP_WORKERS` |
 | `GOVERN_WORKER_ALERTS` | `1` (on) | The stuck-worker alerts in `tools/fleet-monitor.sh`, active only in a session whose directory has a `scripts/lib/workspace.sh` at or above it. For any running subagent of that session, at any depth and of any type, the monitor prints one line per episode when it is silent (inside one tool call longer than that call's timeout plus `GOVERN_WORKER_SILENCE_GRACE_S`, default 300, or, outside a call, nothing written for `GOVERN_WORKER_SILENCE_S`, default 600) or repeating a failure (its last `GOVERN_WORKER_REPEAT_N`, default 5, tool calls are the same Bash command back to back, each with an error result). The line names the subagent and the command or wait, and says the advisor can `SendMessage`, `TaskStop` or leave it. A stopped subagent, a call still inside its timeout, a parent waiting on a running child, and identical commands that succeed never alert. They share the monitor's dedupe and rate limit. A Bash call with no `timeout` is measured against `BASH_DEFAULT_TIMEOUT_MS` (Claude Code's default is 120000 ms), capped at `BASH_MAX_TIMEOUT_MS`. `0` turns off only these alerts |
-| `GOVERN_SWEEP_MIN_AGE` | `86400` (1 day) | The age a worktree must reach before `templates/worktree/rm.sh --sweep` may remove it: a packet-bearing worktree ages by its packet's creation timestamp, a packetless unregistered directory by its mtime. Every other sweep gate (clean, no commits beyond base that did not land through the ticket's merged PR, no live process inside) still applies, so a worktree `govern:resolve` kept because a process was running in it goes once it is idle |
+| `GOVERN_SWEEP_MIN_AGE` | `86400` (1 day) | The age a worktree must reach before `templates/worktree/rm.sh --sweep` may remove it: a packet-bearing worktree ages by its packet's creation timestamp, a packetless unregistered directory by its mtime. Every other sweep gate (clean, no commits beyond base that did not land through the ticket's merged PR, no unsaved commit on the branch it would delete, no live process inside) still applies, so a worktree `govern:resolve` kept because a process was running in it goes once it is idle |
 | `GOVERN_BG_WAIT_GUARD` | `1` (on) | The background-task wait guard (`templates/hooks/agent-progress-guard.sh`, on `SubagentStop` and `TeammateIdle`): a child that stops while a background task it started is still unreported (read from the ledger `bg-task-ledger.sh` writes, through `govern::pending_bg_tasks_for`) is not allowed to lose that result. The hook waits for the task to finish (see `GOVERN_BG_WAIT_HOLD`) and blocks with its id, exit status and last 20 output lines, or blocks with the wait-inside-your-turn remedy. It fires even under `stop_hook_active`; Claude Code's own cap of 8 consecutive stop blocks bounds it. On `TeammateIdle` the reason goes to stderr with exit 2. `0` turns the whole check off. Scaffolded settings also set it in `.claude/settings.json` `env` |
 | `GOVERN_PROPOSAL_GATE` | `1` (on) | `templates/govern/pre-dispatch-check.sh` prints `refuse:` for a ticket that carries no `**Proposed solution:**`, which `govern:dispatch` shows and which the spawn hook reports in `additionalContext` while the spawn proceeds. Deciding what the change is belongs to the advisor session, so a worker handed a bare problem statement re-derives it at the wrong tier. `0` turns the check off |
 | `GOVERN_MERGE_BRANCH_GUARD` | `0` (off) | Opt-in third check of the auto-merge guard (`govern::pr_automerge_allowed`); the author and fork checks always apply. `1` requires the PR head branch must match `GOVERN_MERGE_BRANCH_RE` (default `^(ticket-[0-9]+\|sync-auto-.*)$`), or on a public repo `GOVERN_MERGE_BRANCH_RE_PUBLIC` (default adds `sl-<12 hex>`); a mismatch blocks as `bad-branch` (`merge-pr.sh` exit 5). Unset or `0` leaves only the author and fork checks |
@@ -315,7 +316,7 @@ installed at user level, not a workspace file.
 |---|---|---|
 | Identity and repos | `scripts/lib/workspace.sh`: `META_NAME`, `GITHUB_ORG`, `REPOS`, ports and the knobs in this file's tables | `templates/lib/workspace.sh` |
 | Repo helpers | any of `wsp_repo_slug`, `wsp_repo_localdir`, `wsp_repo_port`, `wsp_repo_cmd`, `wsp_is_merge_repo`, `wsp_is_local_first_repo` defined in `workspace.sh`; the plugin's default stands aside | `templates/lib/workspace-lib.sh` |
-| Own hooks | a file `scripts/hooks/<name>.sh` whose header declares `# event:` and optionally `# matcher:`, `# timeout:`, `# component:` (the switch that turns it off) and `# what:`. `/shiploop:update` registers it in `.claude/settings.json`, the hook runner switches it by its component, and `npm run doctor` lists it with every hand-written entry it finds | `scaffold.sh` (settings-merge), `templates/lib/hub-resolve.sh`, `templates/lib/profile.sh` |
+| Own hooks | a file `scripts/hooks/<name>.sh` whose header declares `# event:` and optionally `# matcher:`, `# timeout:`, `# component:` (a switch name: the hook is on unless it is set to `0`) and `# what:`. `/shiploop:update` registers it in `.claude/settings.json`, the hook runner switches it by its component, and `npm run doctor` lists it with every hand-written entry it finds | `scaffold.sh` (settings-merge), `templates/lib/hub-resolve.sh`, `templates/lib/profile.sh` |
 | Dispatch gate | `wsp_pre_dispatch_gate <N>` in `workspace.sh`, called after the hub's gates: return 0 to proceed, 1 to skip or 2 to refuse, the reason on stdout | `templates/govern/pre-dispatch-check.sh` |
 | Session-scoped hook state | a hook sources the plugin's `lib/session-state.sh` and calls `govern::hook_payload_once` (the payload, read once) and `govern::session_marker <dir> <session_id> [<hours>] [--touch]` (`seen` or `new`) | `templates/lib/session-state.sh` |
 | Rules on touch | `scripts/rules-on-touch.local.sh`, defining `rules_local_triggers` and the text each trigger delivers | `templates/hooks/rules-on-touch.sh` |
@@ -327,9 +328,16 @@ installed at user level, not a workspace file.
 
 Recipes, one line each:
 
-- A hook: write the script, put its header at the top, run `/shiploop:update` (or
-  `scaffold.sh --component settings-merge`), then `npm run doctor` shows it. Deleting the file and
-  updating again removes its entry.
+- A hook: write the script, put its header at the top, run `/shiploop:update` (or, from the plugin
+  folder, `bash scaffold.sh --workspace-dir <workspace> --component settings-merge`), then `npm run
+  doctor` shows it. Deleting the file and updating again removes its entry.
+- A hook's switch: a `# component:` name of your own is on unless set to `0`, in the environment or by
+  an assignment in the workspace config (`export MY_HOOK=0`). A hook with no `# component:` line always runs.
+- Test a hook by hand from the workspace root, the way Claude Code runs it, with its payload on stdin:
+  `echo '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | bash scripts/lib/hub-resolve.sh --hook scripts/hooks/my-hook.sh; echo $?`.
+  It prints nothing and exits `0` when its switch is off.
+- Commit the hook, the workspace config and `.claude/settings.json` together: the settings entry
+  without the file does nothing, and the file without the entry never runs.
 - A gate: define the function, then `npm run govern:pre-dispatch -- <N>` prints the verdict it
   produces. `govern:dispatch` prints no spawn call on a skip or refuse; a direct worker spawn gets
   the verdict as context.
