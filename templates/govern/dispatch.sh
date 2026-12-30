@@ -28,7 +28,8 @@
 #   neither              basis null: a chained follow-up, a retry or a forgotten flag lands here, so
 #                        it never reads as a preference.
 # The same batch again within an hour adds no row; when the earlier row has no basis and this run
-# names one, that row takes it, which is how a forgotten flag is supplied afterwards.
+# names one, that row takes it, which is how a forgotten flag is supplied. That works until the
+# worker starts: from then on the gate skips the ticket.
 #
 # --again is passed to pre-dispatch-check.sh: it lets a ticket that already has a live worker through.
 #
@@ -268,6 +269,6 @@ if [[ "$BASIS" == "override" ]]; then
     printf '\nOverrides from earlier days:\n%s\nIf one points the same way as this pick, run `npm run govern:focus` and propose the lean unless a leaning or declined lean covers it.\n' "$_earlier"
   fi
 elif [[ -z "$BASIS" ]]; then
-  printf '\nIf the operator chose this over tickets you had put first, run this again with --over <N>[,<N>...] (and --why "<their words>" if they gave a reason); if they took your list, with --suggested.\n'
+  printf '\nIf the operator chose this over tickets you had put first, run this again before you spawn it, with --over <N>[,<N>...] (and --why "<their words>" if they gave a reason); if they took your list, with --suggested.\n'
 fi
 exit 0

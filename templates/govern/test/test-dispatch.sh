@@ -16,6 +16,8 @@
 #   9. a picks file that cannot be written does not stop the dispatch.
 #  10. the focus Area and Leanings print under the verdict, Declined does not.
 #  11. --again reaches the gate script, ahead of the batches.
+#  12. against the real gate, a ticket with a live worker is skipped and unrecorded, alone and in a
+#      plan, and --again dispatches it.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -226,6 +228,32 @@ cp -R "$DIR/../lib" "$S/lib"; cp "$DS" "$S/dispatch.sh"
 printf '#!/usr/bin/env bash\necho "skip: gate got: $*"\n' > "$S/pre-dispatch-check.sh"
 assert_contains "$(cd "$CASE_T" && bash "$S/dispatch.sh" 7 --again 8 2>/dev/null)" "gate got: --again 7 8" "11. --again reaches the gate"
 assert_contains "$(cd "$CASE_T" && bash "$S/dispatch.sh" 7 8 2>/dev/null)" "gate got: 7 8" "11. without it the gate gets only the batches"
+rm -rf "$CASE_T"
+
+# 12. --again through the real gate
+setup_case
+export CLAUDE_CONFIG_DIR="$CASE_T/claude"
+run_ds 7 >/dev/null
+SUB="$CLAUDE_CONFIG_DIR/projects/$(printf '%s' "$CASE_T" | sed 's/[^A-Za-z0-9]/-/g')/sess/subagents"; mkdir -p "$SUB"
+jq -nc --arg p "$CASE_T/wt/t7/.dispatch-packet.md" '{type: "user", message: {role: "user", content: "Resolve #7. Read your packet at \($p) first and follow it."}}' > "$SUB/agent-w7.jsonl"
+rm "$CASE_T/governor/picks.jsonl"
+out="$(run_ds 7)"
+assert_contains "$out" "skip: a worker on #7 was active" "12. a ticket with a live worker is skipped"
+assert_not_contains "$out" "subagent_type" "12. no call is printed for it"
+assert_eq "$(rows)" "0" "12. and no pick is recorded"
+out="$(run_ds 7 8)"
+assert_not_contains "$out" 'name: "worker-7"' "12. a plan leaves the live ticket out"
+assert_contains "$out" 'name: "worker-8"' "12. and still dispatches the other"
+touch "$SUB/agent-w7.jsonl"
+out="$(run_ds --again 7)"
+assert_contains "$out" 'name: "worker-7"' "12. --again dispatches it alone"
+sleep 1; touch "$SUB/agent-w7.jsonl"
+out="$(run_ds 7 8)"
+assert_not_contains "$out" 'name: "worker-7"' "12. fixture: the worker still reads as live after that dispatch"
+out="$(run_ds 7 8 --again)"
+assert_contains "$out" 'name: "worker-7"' "12. --again dispatches it in a plan"
+assert_contains "$out" 'name: "worker-8"' "12. beside the other batch"
+unset CLAUDE_CONFIG_DIR
 rm -rf "$CASE_T"
 
 assert_done
