@@ -1003,17 +1003,25 @@ govern::is_validation_ticket_strict() { # ticket-block -> rc 0 only on the headi
 # pointing at /shiploop:validated <N>, never a block. Always exits 0 (a reusable helper must never abort a
 # caller through the "while read hit EOF" exit-status gotcha, hard rule #1).
 govern::tickets_missing_validation_doc() { # [tickets-file] [meta-root] -> "N" lines
-  local f="${1:-$TICKETS_FILE}" meta="${2:-}" n block
+  local f="${1:-$TICKETS_FILE}" meta="${2:-}" n
   [[ -n "$meta" ]] || meta="$(govern::meta_root)"
-  if [[ -f "$f" ]]; then
-    while read -r n; do
-      [[ -n "$n" ]] || continue
-      block="$(govern::ticket_block "$n" "$f" 2>/dev/null || true)"
-      govern::is_validation_ticket "$block" || continue
-      compgen -G "$meta/.claude/shiploop/validation/ticket-$n-"'*.md' >/dev/null 2>&1 && continue
-      printf '%s\n' "$n"
-    done < <(govern::ticket_numbers "$f" | awk '!seen[$0]++')
-  fi
+  [[ -f "$f" ]] || return 0
+  # One scan decides every ticket (the heading marker or the prose tells, the first block of a
+  # repeated number), so the cost does not grow with a parse per ticket.
+  while read -r n; do
+    [[ -n "$n" ]] || continue
+    compgen -G "$meta/.claude/shiploop/validation/ticket-$n-"'*.md' >/dev/null 2>&1 && continue
+    printf '%s\n' "$n"
+  done < <(govern::tickets_scan "$f" | _GV_PROSE_RE="$GOVERN_VALIDATION_PROSE_RE" awk -F'\t' "$_GOVERN_TICKET_RAW_AWK"'
+    BEGIN { re = ENVIRON["_GV_PROSE_RE"] }
+    $2 == "H" {
+      cur = ($1 in seen) ? "" : $1
+      seen[$1] = 1
+      if (cur != "") order[++k] = cur
+      if (cur != "" && $3 ~ /VALIDATION|SPIKE/) hit[cur] = 1
+    }
+    cur != "" && raw() ~ re { hit[cur] = 1 }
+    END { for (i = 1; i <= k; i++) if (order[i] in hit) print order[i] }')
   return 0
 }
 
@@ -1396,7 +1404,7 @@ govern::collect_ticket_prs() {
   # "FULL" set this function promises, even though it was sitting right there in `all`. That silent
   # drop is what let a clean worker resolve (status:"resolved", a real open harness PR) fall through
   # with no PR recognized downstream. Re-scan `all` for any row matching a known harness slug and
-  # emit it too, re-verified still-open via govern::pr_state (verify them here instead of trusting
+  # emit it too, re-verified open or merged via govern::pr_state (verify them here instead of trusting
   # the worker's JSON blind).
   local known_repos
   known_repos="$(govern::_repos_merge_first)"
@@ -1591,7 +1599,8 @@ govern::is_harness_repo() { # repo -> 0/1
 # Verify a reported PR against a harness/meta-repo slug DIRECTLY via govern::pr_view, bypassing the
 # sub-repo-name allowlist scan entirely (that scan is what drops it). Prints
 # "repo<TAB>number<TAB>url" and returns 0 only if $1 matches a known harness slug AND gh confirms the
-# PR is still OPEN there; returns 1 (prints nothing) otherwise.
+# PR is OPEN or MERGED there; returns 1 (prints nothing) otherwise. A merged one stays in the set so a
+# second resolve run books it instead of finding no PR; a closed one is not the ticket's landing.
 govern::harness_pr_verify() { # repo number -> "repo\tnumber\turl"
   local repo="$1" num="$2" slug matched="" state url v
   command -v gh >/dev/null 2>&1 || return 1
@@ -1603,7 +1612,7 @@ govern::harness_pr_verify() { # repo number -> "repo\tnumber\turl"
   [[ -n "$matched" ]] || return 1
   v="$(govern::pr_view "$matched" "$num" 2>/dev/null)" || return 1
   state="$(jq -r "$GOVERN_PR_STATE_JQ" <<<"$v" 2>/dev/null || true)"
-  [[ "$state" == "OPEN" ]] || return 1
+  [[ "$state" == "OPEN" || "$state" == "MERGED" ]] || return 1
   url="$(jq -r '.url // ""' <<<"$v" 2>/dev/null || true)"
   printf '%s\t%s\t%s\n' "$repo" "$num" "$url"
 }
@@ -1854,6 +1863,18 @@ govern::_block_names_pr() { # <block> <num>
   return 1
 }
 
+# govern::_block_landed_pr: does the block's `**Landed:**` line name PR <num> of <repo> (a link, or
+# `repo#num`)? Such a ticket was kept open on purpose after that PR merged: only its unmet clauses remain.
+govern::_block_landed_pr() { # <block> <repo> <slug> <num>
+  local lines re_repo re_slug
+  lines="$(grep -E '^[[:space:]]*[*][*]Landed:[*][*]' <<<"$1" || true)"
+  [[ -n "$lines" ]] || return 1
+  re_repo="$(printf '%s' "$2" | sed 's/[.]/[.]/g')"
+  re_slug="$(printf '%s' "$3" | sed 's/[.]/[.]/g')"
+  grep -qiE "(^|[^[:alnum:]_.-])((${re_slug}/pull/)|((${re_repo})?#))$4([^0-9]|\$)" <<<"$lines" || return 1
+  return 0
+}
+
 # govern::ticket_merged_pr — the mirror probe: a PR for ticket N already MERGED on origin while
 # its queue block is still open (the PR was merged from OUTSIDE govern:resolve, so no bookkeeping
 # ever deleted the block). Reads every PR on the ticket's head branches (`ticket-<N>`, plus the
@@ -1863,6 +1884,8 @@ govern::_block_names_pr() { # <block> <num>
 # heading's first commit in the queue file's history cannot be this ticket's work and is ignored,
 # unless the block itself names the ref explicitly (govern::_block_names_pr). A ref with no merge
 # timestamp, or a queue with no committed history at all, is inconclusive and likewise ignored.
+# A ref the block's `**Landed:**` line names is ignored too: that ticket stays open for the clauses
+# the PR did not meet, and must dispatch again.
 # Emits one `<repo>#<num> <url>` line per trusted MERGED ref; EMPTY output when none found or the
 # probe is inconclusive (no gh, gh/network error): fail-open, so an environment that cannot
 # verify never blocks a dispatch.
@@ -1892,6 +1915,7 @@ govern::ticket_merged_pr() { # <N> [tickets-file]
           block="$(govern::ticket_block "$n" "$tf")"
           grounded=1
         fi
+        govern::_block_landed_pr "$block" "$repo" "$slug" "$num" && continue
         if ! govern::_block_names_pr "$block" "$num"; then
           # No explicit mention: the merge must postdate the block's first commit. Both stamps are
           # strict ISO-8601, so a lexicographic compare orders them; an empty stamp on either side
@@ -2336,31 +2360,60 @@ govern::session_spend_read() { # <transcript.jsonl> -> one JSON object, "" when 
   return 0
 }
 
+# govern::book_unresolved_report <N> <govern-dir>: when a saved report for the ticket says anything but
+# "resolved", run resolve-ticket.sh on it, which writes its history row and moves it aside. An advisor
+# may dispatch a ticket again without ever resolving the failed attempt, and the failure streak counts
+# rows. resolve-ticket.sh stays the one writer; without it beside the caller this does nothing.
+govern::book_unresolved_report() {
+  local f="$GOVERNOR_DIR/reports/$1.json" st
+  [[ -s "$f" && -f "$2/resolve-ticket.sh" ]] || return 0
+  st="$(jq -r 'if type == "object" then (.status // "failed") else "failed" end' "$f" 2>/dev/null || true)"
+  [[ -n "$st" && "$st" != "resolved" ]] || return 0
+  bash "$2/resolve-ticket.sh" "$1" </dev/null >/dev/null || true
+  return 0
+}
+
 # The two one-line spend facts the advisor sees at its decision moments. Both read what spend.sh
 # sums (the history row, the session's spend row), so a line and a total cannot drift. Each prints
 # nothing when its data is absent.
 #   ticket line:  #N cost: X tokens, Y min worker, Z min CI wait, R retries
+#                 ("time on the session" for direct work; "worker counted on #M" when another
+#                 ticket's row holds the shared worker's figures)
 #   session line: This session: T tokens[ (model A, model B)], Yh open (delta since last stop +D tokens, +Mm); tickets resolved here: N
-govern::spend_ticket_line() { # <N> -> one line from the ticket's rows in the history, "" without an elapsedMs
+#
+# jq over one ticket's rows, oldest first. A row with a `mode` counts only the agents no earlier row
+# counted, so such rows add up; a row without one restates the ticket's whole figure, so the last of
+# those stands for all of them.
+GOVERN_SPEND_JQ='
+  def _ticket_sum(f): [ (map(select(has("mode") | not)) | last | f), (.[] | select(has("mode")) | f) ]
+    | map(numbers) | if length > 0 then add else null end;
+  def ticket_tokens: _ticket_sum(.tokens.total?);
+  def ticket_elapsed: _ticket_sum(if .spendOf? == null then .elapsedMs? else null end);'
+
+govern::spend_ticket_line() { # <N> -> one line from the ticket's rows in the history, "" when they hold no time
   local n="${1:-}" f="${TICKET_HISTORY_FILE:-}"
   [[ "$n" =~ ^[0-9]+$ && -n "$f" && -s "$f" ]] || return 0
   command -v jq >/dev/null 2>&1 || return 0
-  jq -rs --argjson n "$n" '
+  jq -rs --argjson n "$n" "$GOVERN_SPEND_JQ"'
     def commas: tostring | [scan("\\d")] | reverse | [ range(0; length; 3) as $i | (.[$i:$i+3] | reverse | join("")) ] | reverse | join(",");
     def ep: sub("\\.[0-9]+Z$"; "Z") | try fromdateiso8601 catch null;
     def min1: (. / 60000 * 10 | round / 10);
     [ .[] | select(type == "object" and .ticket == $n) ] as $r
     | ($r | last) as $l
-    | select($l != null and ($l.elapsedMs | type) == "number")
+    | select($l != null)
+    | ($r | ticket_tokens) as $tok | ($r | ticket_elapsed) as $el
     | (if ($l.prCreatedAt | type) == "string" and ($l.prMergedAt | type) == "string"
        then (($l.prMergedAt | ep) as $m | ($l.prCreatedAt | ep) as $c
              | if $m != null and $c != null then (($m - $c) * 1000) else null end)
        else null end) as $ci
-    | "#\($n) cost: "
-      + (if ($l.tokens | type) == "object" and ($l.tokens.total | type) == "number" then "\($l.tokens.total | commas) tokens, " else "" end)
-      + "\($l.elapsedMs | min1) min worker"
-      + (if $ci != null then ", \($ci | min1) min CI wait" else "" end)
-      + ", \(($r | length) - 1) retries"' "$f" 2>/dev/null | tail -1
+    | select($el != null or $ci != null or $l.mode == "direct" or $l.spendOf != null)
+    | "#\($n) cost: " + ([
+        (if $tok != null then "\($tok | commas) tokens" else empty end),
+        (if $el != null then "\($el | min1) min worker" else empty end),
+        (if $l.mode == "direct" then "time on the session" else empty end),
+        (if $l.spendOf != null and $l.spendOf != $n then "worker counted on #\($l.spendOf)" else empty end),
+        (if $ci != null then "\($ci | min1) min CI wait" else empty end),
+        "\(($r | length) - 1) retries" ] | join(", "))' "$f" 2>/dev/null | tail -1
   return 0
 }
 

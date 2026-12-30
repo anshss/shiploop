@@ -48,7 +48,7 @@ switch overrides it (`templates/lib/profile.sh` holds the table, the hook runner
 | Spend record | `SHIPLOOP_SPEND_AWARENESS` | on | on |
 | Lesson pipeline | `SHIPLOOP_LESSONS` | off | on |
 | Main-checkout check | `SHIPLOOP_MAIN_CHECK` | off | on |
-| Post-merge gate | `GOVERN_POST_MERGE_GATE` | off | as configured |
+| Post-merge gate (checks the merged tree before the merge) | `GOVERN_POST_MERGE_GATE` | off | as configured |
 | Externalize lane | `GOVERN_EXTERNALIZE_LANE` | off | as configured |
 | Worktree bootstrap | the file `scripts/lib/worktree-bootstrap.sh` | absent; worktree:new prints the install commands | as configured |
 

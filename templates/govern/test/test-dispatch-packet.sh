@@ -5,6 +5,7 @@
 #   1. single ticket: worktree created (named t<N>), packet written with the ticket block verbatim,
 #      the Worktree line; stdout is exactly the packet path then
 #      the one-line dispatch prompt.
+#      A saved report that is not resolved is put on the ledger first (1a).
 #   2. --adopt reuse: a second call for the SAME tickets does not error on "path already exists"
 #      and reuses the same packet path.
 #   3. a named GROUP: the worktree is keyed on the PRIMARY (first-named) ticket, both ticket blocks
@@ -109,6 +110,16 @@ assert_not_contains "$pcontent1" "Wall-clock cap" "1. the packet carries no wall
 assert_not_contains "$pcontent1" "Operator rules" "1. a workspace whose preferences.md holds only the seed text adds no Operator rules section"
 assert_not_contains "$pcontent1" "Created:" "1. the packet has no Created: line (the PACKET-CREATED stamp carries the time)"
 assert_not_contains "$pcontent1" "Role:" "1. the packet has no Role: line"
+rm -rf "$CASE_T"
+
+# 1a. a failed attempt nobody resolved is on the ledger before the ticket is dispatched again
+setup_case
+mkdir -p "$CASE_T/governor/reports"; printf '{"status":"failed"}' > "$CASE_T/governor/reports/7.json"
+run_dp 7 >/dev/null; run_dp 7 >/dev/null
+assert_eq "$(jq -c '[.ticket, .status]' "$CASE_T/governor/ticket-history.jsonl" 2>/dev/null)" '[7,"failed"]' "1a. a saved failed report is booked once, on the next dispatch"
+assert_eq "$(ls "$CASE_T/governor/reports" | grep -c '^7\.[0-9]*\.json$')" "1" "1a. ...and moved aside"
+printf '{"status":"resolved"}' > "$CASE_T/governor/reports/7.json"; run_dp 7 >/dev/null
+assert_eq "$([[ -e "$CASE_T/governor/reports/7.json" ]] && echo kept)" "kept" "1a. a resolved report is left for resolve"
 rm -rf "$CASE_T"
 
 # 1b. an answered escalation's rule line reaches the packet under "## Operator rules"

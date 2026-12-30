@@ -165,4 +165,41 @@ assert_contains "$out4" "refusing to tear it down" "4. the refusal names itself 
 assert_eq "$(git -C "$T4/wt/ticket-9" log -1 --format=%s)" "root work never reported" "4. the unreported commit is still sitting on the worktree, untouched"
 rm -rf "$T4"
 
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+# 5. what blocks a pick and what does not: an untracked file does not, a tracked edit does
+# ══════════════════════════════════════════════════════════════════════════════════════════════
+setup_case; T5="$CASE_T"
+( cd "$T5" && git checkout -q -b scratch && mkdir -p scripts \
+    && echo one > scripts/one.txt && git add -A && git commit -qm one \
+    && echo two > scripts/two.txt && git add -A && git commit -qm two && git checkout -q main )
+SHA5A="$(git -C "$T5" rev-parse scratch~1)"; SHA5B="$(git -C "$T5" rev-parse scratch)"
+report5="$(printf '{"status":"resolved","rootScope":{"worktree":"t9","commits":["%s","%s"]}}' "$SHA5A" "$SHA5B")"
+mkdir -p "$T5/research"; echo notes > "$T5/research/notes.md"
+echo "# local edit" >> "$T5/bin/land-resolution.sh"
+PREHEAD5="$(git -C "$T5" rev-parse HEAD)"
+out5="$(run_rt "$T5" 9 "$report5")"; rc5=$?
+assert_eq "$rc5" "10" "5. an uncommitted edit to a tracked file refuses (exit 10)"
+assert_eq "$(git -C "$T5" rev-parse HEAD)" "$PREHEAD5" "5. ...before any pick"
+git -C "$T5" show HEAD:bin/land-resolution.sh > "$T5/bin/land-resolution.sh"
+
+# 6. The first commit is already on main under another id, as an interrupted run leaves it.
+( cd "$T5" && git cherry-pick -x "$SHA5A" >/dev/null 2>&1 )
+out5="$(run_rt "$T5" 9 "$report5")"; rc5=$?
+assert_eq "$rc5" "0" "5. an untracked root file does not block root commits"
+assert_eq "$(cat "$T5/research/notes.md")" "notes" "5. ...and is left alone"
+assert_contains "$out5" "1 commit(s) already on main, counted as landed" "6. a commit whose patch is already on main is counted as landed"
+assert_eq "$(git -C "$T5" log --format=%s | command grep -cx one)" "1" "6. ...and is not picked twice"
+assert_eq "$(cat "$T5/scripts/two.txt" 2>/dev/null)" "two" "6. ...while the other commit is picked"
+if block_present "$T5"; then assert_eq present absent "6. the ticket is booked"
+else assert_eq absent absent "6. the ticket is booked"; fi
+rm -rf "$T5"
+
+# 7. A `commits` that is not a list must not read as "nothing to pick".
+setup_case; T7="$CASE_T"
+out7="$(run_rt "$T7" 9 '{"status":"resolved","rootScope":{"worktree":"t9","commits":"abc1234"}}')"; rc7=$?
+assert_eq "$rc7" "10" "7. rootScope.commits given as a string refuses (exit 10)"
+if block_present "$T7"; then assert_eq present present "7. ...and the queue block survives"
+else assert_eq absent present "7. ...and the queue block survives"; fi
+rm -rf "$T7"
+
 assert_done

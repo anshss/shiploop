@@ -8,8 +8,8 @@
 # refused with exit 12. Covers:
 #   1. two filings in a row with the seq file outside the repo both exit 0 and both are committed;
 #   2. a seq file the repo tracks is still committed alongside the tickets file;
-#   3. negative control: the same sequence against a copy of file-ticket.sh without the
-#      untracked-seq fallback leaves filing one uncommitted and refuses filing two with exit 12.
+#   3. negative control: the same sequence with a publisher that treats a path git cannot take as an
+#      error leaves filing one uncommitted (exit 19, no number) and refuses filing two with exit 12.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/assert.sh"
@@ -71,15 +71,15 @@ assert_eq "${r3%%|*}" "0" "2. filing with a tracked seq file exits 0"
 assert_contains "$(git -C "$T2" show --name-only --format= HEAD)" "governor/.ticket-seq" "2. the tracked seq file is part of the filing commit"
 assert_eq "$(git -C "$T2" status --porcelain)" "" "2. nothing is left uncommitted"
 
-# 3. Negative control: without the fallback line the first filing stays uncommitted and the
-#    second refuses with exit 12.
+# 3. Negative control: with a copied lib/common.sh whose govern::_publish_skippable never skips a path,
+#    the outside seq file fails the first filing, and the block it leaves uncommitted refuses the second.
 mkdir -p "$T/neg"
-ln -s "$(cd "$DIR/../lib" && pwd)" "$T/neg/lib"
-sed '/git ls-files --error-unmatch -- "\$SEQ_FILE"/d' "$FILE_TICKET" > "$T/neg/file-ticket.sh"
-assert_eq "$(( $(wc -l < "$FILE_TICKET") - $(wc -l < "$T/neg/file-ticket.sh") ))" "1" "3. the control copy drops exactly the fallback line"
+cp -R "$DIR/../lib" "$T/neg/lib"; cp "$FILE_TICKET" "$T/neg/file-ticket.sh"
+awk '{ print } /^govern::_publish_skippable\(\)/ { print "  return 1" }' "$DIR/../lib/common.sh" > "$T/neg/lib/common.sh"
+assert_eq "$(( $(wc -l < "$T/neg/lib/common.sh") - $(wc -l < "$DIR/../lib/common.sh") ))" "1" "3. the control copy gains exactly the one line"
 Q3="$T3/queue"; mk_queue_repo "$Q3"
 r4="$(file_one "$T/neg/file-ticket.sh" "$Q3" "$T/governor/.ticket-seq-neg" "control first filing")"
-assert_eq "${r4%%|*}" "0" "3. control: the first filing still appends (exit 0)"
+assert_eq "$r4" "19|" "3. control: the first filing exits 19 and prints no number"
 assert_eq "$(git -C "$Q3" status --porcelain -- tickets.md)" "M  tickets.md" "3. control: the first filing is left staged but uncommitted"
 r5="$(file_one "$T/neg/file-ticket.sh" "$Q3" "$T/governor/.ticket-seq-neg" "control second filing")"
 assert_eq "${r5%%|*}" "12" "3. control: the second filing is refused with exit 12"

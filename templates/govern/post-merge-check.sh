@@ -1,69 +1,68 @@
 #!/usr/bin/env bash
-# post-merge-check.sh: the merged-ref gate behind "landed".
+# post-merge-check.sh: is the tree a merge would PRODUCE still good? resolve-ticket.sh asks this for
+# each PR right before it merges it.
 #
-# Worktree-green is not merged-green when PRs stack: each PR's CI ran on ITS OWN branch base, so a
-# squash-merge can silently resolve a stacked conflict to the stale-base side and drop the other
-# PR's lines (the stacked-PR clobber). CI on the branches says nothing about the tree a merge
-# PRODUCES. This script runs a configurable check command against the POST-MERGE ref (freshly
-# fetched origin/main, in a throwaway detached worktree) so the resolve path can refuse to bookkeep
-# "landed" on a merged-but-broken main.
+# Green on its own branch is not green once merged: each PR's CI ran on that PR's own base, so a
+# squash-merge can resolve a stacked conflict to the stale side and drop the other PR's lines, and two
+# PRs can each be green and break together. No CI run saw that tree. This script builds it, freshly
+# fetched origin/main with the PR's head merged in, in a throwaway detached worktree, and runs the
+# configured check command there while the PR is still open: a failure means main never sees it.
 #
-# Usage:  post-merge-check.sh <repo> <pr>          (the <pr> arg is only used in messages)
+# Usage:  post-merge-check.sh <repo> <pr>
 #
-# Configuration:
+# Configuration ("post-merge" in the names is the tree being checked, not when the check runs):
 #   GOVERN_POST_MERGE_GATE   1 (default) = gate on; 0 = always pass. Kill switch.
-#   GOVERN_POST_MERGE_CMD    the check command, run with cwd = a fresh temp checkout of merged
-#                            origin/main. Empty (default) = gate ARMED but INERT — there is nothing
-#                            to run, so the gate passes with a note. Set it to turn the gate on
-#                            (workspace.sh seeds the value; note a fresh temp checkout has no
-#                            node_modules, so prefer a dependency-free command or have the command
-#                            install/point at deps).
-#   GOVERN_LABS_FILE         export-only: if eval/labs/select.js exists in the temp checkout, this
-#                            script selects the lab set from the merged sha's FIRST-PARENT diff and
-#                            hands the file to $CMD via this variable (empty/unset = run the full
-#                            suite). The first-parent diff is used because the PR branch does not
-#                            exist at gate time and first-parent survives squash and fast-forward
-#                            merges; select.js owns every forced-full rule (gate machinery,
-#                            fixtures, an explicit full request) and over-selects by design. A
-#                            missing or failing selector falls back to the full suite: failing
-#                            toward MORE labs is the safe direction. A $CMD that never reads the
-#                            variable is unaffected.
+#   GOVERN_POST_MERGE_CMD    the check command, run with cwd = the throwaway checkout of the merged
+#                            tree. Empty (default) = nothing to run, so the gate passes with a note.
+#                            A fresh checkout has no node_modules: prefer a dependency-free command, or
+#                            one that installs or points at its own. HEAD there is origin/main; the
+#                            PR's changes are in the index and the files.
+#   GOVERN_POST_MERGE_SELECT a selector script's path inside the repo; empty (default) = always the
+#                            full check. When the merged tree has that file it runs as
+#                            `<selector> --changed <file>` (a .js, .cjs or .mjs file through node,
+#                            anything else directly, so it must be executable). <file> lists the paths
+#                            the merge changes on origin/main, one per line; the selector prints the
+#                            tests to run, one per line. A missing or failing selector means the full
+#                            check: failing toward MORE tests is the safe direction.
+#   GOVERN_LABS_FILE         export-only: the file holding the selector's output, handed to the check
+#                            command. Unset = run everything; set to an empty file = the selector
+#                            picked nothing. A command that never reads it is unaffected.
 #   GOVERN_ECHO=1            print what would run, touch nothing, exit 0 (dry-run convention).
-#   GOVERN_POST_MERGE_CACHE  1 (default) = reuse a recorded PASS verdict when repo, merged sha and
-#                            the full key (check command, the selected lab list or `full`, env-strip config)
-#                            all match and the record is younger than the TTL; a landing batch
-#                            resolves several PRs against the SAME merged ref, and re-proving an
-#                            unchanged ref is duplicated wall clock. 0 = always run the gate in
-#                            full. PASSes only are ever recorded; any mismatch, expiry or corrupt
-#                            record runs the gate exactly as before.
-#   GOVERN_POST_MERGE_CACHE_TTL  seconds a recorded PASS stays reusable (default 1800, sized to one
-#                            landing batch whose resolves land minutes apart).
+#   GOVERN_POST_MERGE_CACHE  1 (default) = reuse a recorded PASS for the identical merged tree and the
+#                            identical key (check command, selected tests or `full`, env-strip config).
+#                            0 = always run, and record nothing. governor/.post-merge-cache/<repo>
+#                            (runtime state, gitignored) is an append-only run log, one line per real
+#                            run, pass or fail: tree, key hash, epoch, PR, selected test count (or
+#                            `full`), rc, seconds. Only an rc 0 line is ever reused; a line that is
+#                            corrupt or does not match is ignored.
+#   GOVERN_POST_MERGE_CACHE_TTL  seconds a recorded PASS stays reusable. 0 (default) = no expiry: a
+#                            PASS answers for one exact tree, and any other merge makes another tree.
 #   GOVERN_GATE_ENV_STRIP    comma-separated extra VARIABLE PREFIXES (no spaces, e.g. AWS_,STRIPE_)
 #                            stripped from the check command's environment on top of the fixed
 #                            GOVERN_/WSP_ strip. A workspace whose own knobs live under another
 #                            prefix lists that prefix here.
 #
-# Child-env sanitization: the gate's children (the lab selector and the check command) must prove
-# MERGED MAIN, not "merged main as seen through whatever env the session calling the resolve
-# happened to carry". Every GOVERN_*/WSP_* variable (kill switches included) and any
-# GOVERN_GATE_ENV_STRIP prefix is removed from the env both receive; this script's OWN knob reads
-# (gate/cmd/echo/cache knobs) keep coming from the parent env untouched. The selector runs under
-# the same strip because a lab selection steered by an ambient var would run the check command
-# against the wrong lab set. GOVERN_LABS_FILE is the one deliberate handoff, exported to
-# the child only when a selector actually produced labs (empty and unset both mean "full suite",
-# the documented contract), so a no-selection gate child sees zero stripped-namespace vars at all.
+# Child environment: the selector and the check command must judge the merged tree, not the merged tree
+# as seen through whatever the calling session exported. Every GOVERN_*/WSP_* variable and every
+# GOVERN_GATE_ENV_STRIP prefix is removed from what both receive; this script reads its own knobs from
+# the parent environment first. GOVERN_LABS_FILE is the one deliberate handoff.
 #
 # Exit codes:
 #   0   passed (or gate off, or no command configured)
-#   7   the check command FAILED on the merged ref — caller must NOT bookkeep "landed"
-#   8   could not build a trustworthy merged checkout (fetch failure / missing ref / worktree
-#       add failed) — FAIL-CLOSED: an unverifiable merged ref never counts as a pass
+#   7   the check command FAILED on the merged tree: the caller must NOT merge
+#   8   no trustworthy merged tree (fetch failure, missing ref, a conflict, a git too old to build one,
+#       worktree failure). FAIL-CLOSED: an unverifiable tree never counts as a pass
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$DIR/lib/common.sh"
 
 REPO="${1:?repo required}"
-PR="${2:-}"
+PR="${2:?pr number required}"
+
+pmc_refuse() { # <message>
+  echo "[govern ERROR] post-merge-check: $1" >&2
+  exit 8
+}
 
 if [[ "${GOVERN_POST_MERGE_GATE:-1}" != "1" ]]; then
   govern::log "post-merge-check: GOVERN_POST_MERGE_GATE=0 — gate off, passing"
@@ -80,29 +79,16 @@ if [[ -z "$CMD" ]]; then
   govern::log "post-merge-check: GOVERN_POST_MERGE_CMD empty — gate armed but inert (nothing to run), passing"
   exit 0
 fi
+[[ "$PR" =~ ^[0-9]+$ ]] || pmc_refuse "'$PR' is not a PR number, so there is no head to merge"
 
 localdir="$(govern::repo_localdir "$REPO")"
-if ! { [[ -d "$localdir/.git" ]] || [[ -f "$localdir/.git" ]]; }; then
-  echo "[govern ERROR] post-merge-check: no checkout of '$REPO' at $localdir to resolve the merged ref through" >&2
-  exit 8
-fi
+[[ -d "$localdir/.git" || -f "$localdir/.git" ]] \
+  || pmc_refuse "no checkout of '$REPO' at $localdir to build the merged tree through"
 
 if [[ "${GOVERN_ECHO:-0}" == "1" ]]; then
-  printf 'WOULD RUN (post-merge check on %s merged main): %s\n' "$REPO" "$CMD"
+  printf 'WOULD RUN (check on %s main + PR #%s): %s\n' "$REPO" "$PR" "$CMD"
   exit 0
 fi
-
-# Resolve the merged ref through a FRESH fetch — the whole point is to check what origin/main is
-# NOW, post-merge, not what some checkout last saw. A fetch failure is exit 8 (fail-closed), never
-# a silent pass.
-if ! git -C "$localdir" fetch --quiet --prune origin main >/dev/null 2>&1; then
-  echo "[govern ERROR] post-merge-check: fetch of origin main failed for $REPO — cannot verify the merged ref" >&2
-  exit 8
-fi
-sha="$(git -C "$localdir" rev-parse --verify origin/main)" || {
-  echo "[govern ERROR] post-merge-check: no origin/main ref on $REPO after fetch" >&2
-  exit 8
-}
 
 # GOVERN_GATE_ENV_STRIP entries become a regex alternation and a variable-name filter, so each
 # must be a plain identifier prefix. An empty entry (a trailing comma) is dropped; any other
@@ -113,18 +99,15 @@ if [[ -n "${GOVERN_GATE_ENV_STRIP:-}" ]]; then
   IFS=',' read -r -a strip_entries <<<"$GOVERN_GATE_ENV_STRIP"
   for strip_entry in ${strip_entries[@]+"${strip_entries[@]}"}; do
     [[ -z "$strip_entry" ]] && continue
-    if ! [[ "$strip_entry" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-      echo "[govern ERROR] post-merge-check: GOVERN_GATE_ENV_STRIP entry '$strip_entry' is not a variable-name prefix (letters, digits, underscore; no leading digit); refusing to run the gate with a strip list that would not apply" >&2
-      exit 8
-    fi
+    [[ "$strip_entry" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
+      || pmc_refuse "GOVERN_GATE_ENV_STRIP entry '$strip_entry' is not a variable-name prefix (letters, digits, underscore; no leading digit); refusing to run the gate with a strip list that would not apply"
     strip_extra="${strip_extra:+$strip_extra|}$strip_entry"
   done
   [[ -n "$strip_extra" ]] && strip_re="$strip_extra|$strip_re"
 fi
 
-# The strip as `env -u` arguments, built once from the final pattern and shared by every gate child
-# (the lab selector and the check command): the same variable-name filter as the check-command strip,
-# so a malformed name in the environment is skipped rather than misread as an argument.
+# The strip as `env -u` arguments, built once and shared by both children (the selector and the check
+# command). A malformed name in the environment is skipped rather than misread as an argument.
 sargs=()
 while IFS= read -r sv; do
   [[ "$sv" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
@@ -132,91 +115,124 @@ while IFS= read -r sv; do
 done < <(env | grep -E "^(${strip_re})" | cut -d= -f1)
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/govern-post-merge-check.XXXXXX")"
+# The PR head is fetched into a ref of this run's own, removed on exit, so the checkout keeps nothing.
+headref="refs/shiploop/merged-tree-check/$PR-$$"
 cleanup() {
   git -C "$localdir" worktree remove --force "$tmp/check" >/dev/null 2>&1 || true
+  git -C "$localdir" update-ref -d "$headref" >/dev/null 2>&1 || true
   rm -rf "$tmp"
 }
 trap cleanup EXIT
 
-if ! git -C "$localdir" worktree add --detach "$tmp/check" "$sha" >/dev/null 2>&1; then
-  echo "[govern ERROR] post-merge-check: could not materialize merged main ($sha) for $REPO at $tmp/check" >&2
-  exit 8
-fi
+# Both ends come from a FRESH fetch: what origin/main and the PR are now, not what this checkout last
+# saw. GitHub serves every PR's head at refs/pull/<N>/head, a fork's included.
+git -C "$localdir" fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main" \
+    "+refs/pull/$PR/head:$headref" >/dev/null 2>&1 \
+  || pmc_refuse "fetch of origin main and PR #$PR's head failed for $REPO: cannot verify the merged tree"
+sha="$(git -C "$localdir" rev-parse -q --verify "refs/remotes/origin/main^{commit}")" \
+  || pmc_refuse "no origin/main ref on $REPO after fetch"
+head_sha="$(git -C "$localdir" rev-parse -q --verify "$headref^{commit}")" \
+  || pmc_refuse "PR #$PR's head could not be read on $REPO after fetch"
 
-# Lab selection (see GOVERN_LABS_FILE above): select the lab set from the merged sha's
-# FIRST-PARENT diff (the PR branch does not exist at gate time; first-parent survives squash and
-# fast-forward merges). The eval/labs/select.js lookup applies when present (a fleet with no
-# selector configured sees no selection at all). Selector missing or failing leaves the file empty
-# = full suite: failing toward MORE labs is the safe direction.
+# `merge-tree --write-tree` computes the merge without a commit, a branch or an identity. Merging main
+# with itself can only fail when this git does not have it, which would otherwise read as a conflict.
+if ! git -C "$localdir" merge-tree --write-tree "$sha" "$sha" >/dev/null 2>&1; then
+  pmc_refuse "$(git --version 2>/dev/null || echo 'this git') has no 'merge-tree --write-tree': building the merged tree needs git 2.38 or newer. Upgrade git, or set GOVERN_POST_MERGE_GATE=0 to merge unchecked"
+fi
+mtrc=0
+git -C "$localdir" merge-tree --write-tree "$sha" "$head_sha" >"$tmp/merge.out" 2>"$tmp/merge.err" || mtrc=$?
+if [[ "$mtrc" -ne 0 ]]; then
+  mt_msg="$(cat "$tmp/merge.out" "$tmp/merge.err")"
+  mt_msg="${mt_msg//$'\n'/ }"
+  if [[ "$mtrc" -eq 1 ]]; then mt_what="CONFLICTS"; else mt_what="failed (git rc $mtrc)"; fi
+  pmc_refuse "merging $REPO#$PR (${head_sha:0:12}) into origin/main (${sha:0:12}) $mt_what, so there is no merged tree to check: ${mt_msg:0:300}"
+fi
+merged_tree=""
+IFS= read -r merged_tree <"$tmp/merge.out" || true
+[[ -n "$merged_tree" ]] || pmc_refuse "git printed no merged tree for $REPO#$PR"
+
+git -C "$localdir" worktree add --detach "$tmp/check" "$sha" >/dev/null 2>&1 \
+  || pmc_refuse "could not check out origin/main ($sha) for $REPO at $tmp/check"
+git -C "$tmp/check" read-tree -u --reset "$merged_tree" >/dev/null 2>&1 \
+  || pmc_refuse "could not put the merged tree ($merged_tree) into $tmp/check"
+
+# Test selection (GOVERN_POST_MERGE_SELECT), from what the merge changes on origin/main.
 labsfile=""
-if [ -f "$tmp/check/eval/labs/select.js" ]; then
-  git -C "$tmp/check" diff --name-only "${sha}^1" "$sha" > "$tmp/changed.txt" 2>/dev/null || true
-  if ( cd "$tmp/check" && env ${sargs[@]+"${sargs[@]}"} node eval/labs/select.js --changed "$tmp/changed.txt" \
-       > "$tmp/labs.txt" 2> "$tmp/select.log" ); then
+select="${GOVERN_POST_MERGE_SELECT:-}"
+if [[ -n "$select" && -f "$tmp/check/$select" ]]; then
+  git -C "$tmp/check" diff --name-only "$sha" "$merged_tree" >"$tmp/changed.txt" 2>/dev/null \
+    || pmc_refuse "could not list what PR #$PR changes on $REPO"
+  case "$select" in
+    *.js|*.cjs|*.mjs) select_cmd=(node "./$select") ;;
+    *)                select_cmd=("./$select") ;;
+  esac
+  if ( cd "$tmp/check" && env ${sargs[@]+"${sargs[@]}"} "${select_cmd[@]}" --changed "$tmp/changed.txt" \
+       >"$tmp/labs.txt" 2>"$tmp/select.log" </dev/null ); then
     labsfile="$tmp/labs.txt"
-    govern::log "post-merge-check: lab selection: $(tail -n 1 "$tmp/select.log")"
+    govern::log "post-merge-check: selected $(grep -c . "$labsfile" || true) test(s) with $select: $(tail -n 1 "$tmp/select.log")"
   else
-    govern::log "post-merge-check: selector failed; falling back to the full lab suite"
+    govern::log "post-merge-check: selector $select failed; running the full check"
   fi
+elif [[ -n "$select" ]]; then
+  govern::log "post-merge-check: no $select in $REPO's merged tree; running the full check"
 fi
 
-# ── PASS reuse: a recorded PASS for THIS (repo, merged sha, check command, selected lab set,
-# env-strip config) within the TTL is reused instead of re-proving an unchanged ref (a landing
-# batch resolves several PRs against the same merged main, and a full gate is slow enough that
-# running it twice against one sha is waste). The decision comes after lab selection because the
-# selected set is what the child runs: a selector whose output changes between calls (an input read
-# from the environment, a forced-full request) must not reuse a verdict recorded for a smaller
-# set. No selection file keys as the fixed marker `full`. One record per repo in
-# governor/.post-merge-cache/ (runtime state, gitignored). PASSes only are ever recorded, and a
-# mismatched, expired or corrupt record is IGNORED, never trusted: the only thing a stale entry
-# can do is fail to apply.
+# PASS reuse. Decided after the selection, because the selected tests are what the command runs: a
+# selector whose answer changed must not reuse a verdict recorded for a smaller set.
 CACHE_ENABLED=1
-[[ "${GOVERN_POST_MERGE_CACHE:-1}" == "0" ]] && CACHE_ENABLED=0
-cmdhash=""
+[[ "${GOVERN_POST_MERGE_CACHE:-1}" != "0" ]] || CACHE_ENABLED=0
 cachefile="$GOVERNOR_DIR/.post-merge-cache/$REPO"
+key=""
+labs_count="full"
 if [[ "$CACHE_ENABLED" == "1" ]]; then
-  if [[ -n "$labsfile" ]]; then labs_key="$(cat "$labsfile" 2>/dev/null || true)"; else labs_key="full"; fi
-  cmdhash="$(printf '%s\0%s\0%s' "$CMD" "$labs_key" "${GOVERN_GATE_ENV_STRIP:-}" \
+  labs_key="full"
+  if [[ -n "$labsfile" ]]; then
+    labs_key="selected:$(cat "$labsfile")"
+    labs_count="$(grep -c . "$labsfile" || true)"
+  fi
+  key="$(printf '%s\0%s\0%s' "$CMD" "$labs_key" "${GOVERN_GATE_ENV_STRIP:-}" \
     | { shasum -a 256 2>/dev/null || sha256sum 2>/dev/null; } | awk '{print $1}')"
 fi
 if [[ "$CACHE_ENABLED" == "1" && -s "$cachefile" ]]; then
-  cline="$(cat "$cachefile" 2>/dev/null || true)"
-  read -r c_sha c_hash c_ts _crest <<<"$cline" || true
   now="$(date +%s)"
-  ttl="${GOVERN_POST_MERGE_CACHE_TTL:-1800}"
-  if [[ "$c_sha" == "$sha" && "$c_hash" == "$cmdhash" && "$c_ts" =~ ^[0-9]+$ ]] \
-     && (( now - c_ts >= 0 && now - c_ts < ttl )); then
-    cached_at="$(date -r "$c_ts" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date -d "@$c_ts" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || printf '%ss' "$c_ts")"
-    govern::log "post-merge-check: reuse PASS on $sha (cached at $cached_at)"
+  ttl="${GOVERN_POST_MERGE_CACHE_TTL:-0}"
+  [[ "$ttl" =~ ^[0-9]+$ ]] || ttl=0
+  reuse_ts=""
+  while read -r c_tree c_key c_ts _c_pr _c_labs c_rc _c_rest; do
+    [[ "$c_rc" == "0" && "$c_tree" == "$merged_tree" && "$c_key" == "$key" && "$c_ts" =~ ^[0-9]+$ ]] || continue
+    if [[ "$ttl" -gt 0 ]]; then
+      (( now - c_ts >= 0 && now - c_ts < ttl )) || continue
+    fi
+    reuse_ts="$c_ts"
+  done <"$cachefile"
+  if [[ -n "$reuse_ts" ]]; then
+    cached_at="$(date -r "$reuse_ts" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date -d "@$reuse_ts" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || printf '%ss' "$reuse_ts")"
+    govern::log "post-merge-check: reuse PASS on merged tree $merged_tree (recorded at $cached_at)"
     exit 0
   fi
 fi
 
-govern::log "post-merge-check: running GOVERN_POST_MERGE_CMD on merged $REPO main ($sha)${PR:+, PR #$PR}"
-# Namespaces stripped from the CHILD env only (see "Child-env sanitization" in the header): this
-# script's own knobs above were already read from the parent env; the check command must not see
-# the calling session's, and the selector ran under the same strip. The list was built and
-# validated before the gate ran.
+govern::log "post-merge-check: running GOVERN_POST_MERGE_CMD on $REPO main (${sha:0:12}) + PR #$PR (${head_sha:0:12}), merged tree $merged_tree"
 stripped_n="$(env | grep -cE "^(${strip_re})" || true)"
 govern::log "post-merge-check: sanitized gate child env (stripped $stripped_n var(s) matching ${strip_re})"
-if (
+run_start="$(date +%s)"
+rc=0
+(
   cd "$tmp/check"
   if [[ -n "$labsfile" ]]; then
     env ${sargs[@]+"${sargs[@]}"} GOVERN_LABS_FILE="$labsfile" bash -c "$CMD"
   else
     env ${sargs[@]+"${sargs[@]}"} bash -c "$CMD"
   fi
-); then
-  govern::log "post-merge-check: PASS on merged ref ($sha)"
-  if [[ "$CACHE_ENABLED" == "1" ]] && mkdir -p "$GOVERNOR_DIR/.post-merge-cache" 2>/dev/null; then
-    cache_tmp="$(mktemp "$GOVERNOR_DIR/.post-merge-cache/${REPO}.XXXXXX" 2>/dev/null || true)"
-    if [[ -n "$cache_tmp" ]] && printf '%s %s %s\n' "$sha" "$cmdhash" "$(date +%s)" >"$cache_tmp" 2>/dev/null; then
-      mv -f "$cache_tmp" "$cachefile" 2>/dev/null || rm -f "$cache_tmp" 2>/dev/null || true
-    fi
-  fi
-  exit 0
-else
-  rc=$?
-  govern::log "post-merge-check: FAIL (rc=$rc) on merged $REPO main ($sha): $CMD"
+) || rc=$?
+if [[ "$CACHE_ENABLED" == "1" ]] && mkdir -p "$(dirname "$cachefile")" 2>/dev/null; then
+  now="$(date +%s)"
+  printf '%s %s %s %s %s %s %s\n' "$merged_tree" "$key" "$now" "$PR" "$labs_count" "$rc" "$((now - run_start))" \
+    >>"$cachefile" 2>/dev/null || true
+fi
+if [[ "$rc" -ne 0 ]]; then
+  govern::log "post-merge-check: FAIL (rc=$rc) on the merged tree of $REPO#$PR: $CMD"
   exit 7
 fi
+govern::log "post-merge-check: PASS on the merged tree of $REPO#$PR"
+exit 0
